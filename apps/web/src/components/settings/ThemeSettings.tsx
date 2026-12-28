@@ -29,6 +29,7 @@ import {
   IRIS_THEME,
   OCEAN_THEME,
 } from "../../themePalette";
+import { YOYO_THEMES } from "../../yoyo/appearance/yoyoThemes";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -769,6 +770,15 @@ export function ThemeLibrary({
       .entries(),
   ];
 
+  // Saved and published themes win id resolution, so a Yoyo theme they replace gets no second card.
+  const bundledThemes = [
+    ...MAINTAINER_THEMES,
+    ...YOYO_THEMES.filter(
+      (yoyoTheme) =>
+        ![...customThemes, ...environmentThemes].some((theme) => theme.id === yoyoTheme.id),
+    ),
+  ];
+
   const renderPairGrid = () => (
     <div
       className="grid w-full gap-2"
@@ -792,7 +802,7 @@ export function ThemeLibrary({
           theme={standardTheme}
         />
       ))}
-      {MAINTAINER_THEMES.map((maintainerTheme) => {
+      {bundledThemes.map((maintainerTheme) => {
         const card = getThemeCardDefinition(maintainerTheme);
         return (
           <ThemeLibraryCard

@@ -7,6 +7,7 @@ import { useCustomThemes } from "../hooks/useCustomThemes";
 import { useEnvironmentThemeDefinitions } from "../hooks/useEnvironmentTheme";
 import { useTheme } from "../hooks/useTheme";
 import { getThemeDefinition } from "../themePalette";
+import { YOYO_THEMES } from "../yoyo/appearance/yoyoThemes";
 import {
   ADDON_ICON_CLASS,
   ITEM_ICON_CLASS,
@@ -45,7 +46,7 @@ function useThemeCards() {
   const seen = new Set<string>();
   return [
     ...STANDARD_THEME_CARDS.map((card) => ({ ...card, id: null })),
-    ...[...BUILT_IN_THEMES, ...customThemes, ...environmentThemes]
+    ...[...BUILT_IN_THEMES, ...customThemes, ...environmentThemes, ...YOYO_THEMES]
       .filter((definition) => {
         if (seen.has(definition.id)) return false;
         seen.add(definition.id);

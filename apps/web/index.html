@@ -122,6 +122,90 @@
               chrome: "oklch(0.225975 0.031062 293.741)",
             },
           },
+          "yoyo-chapter-three": {
+            light: {
+              background: "oklch(0.963535 0.006717 97.352)",
+              foreground: "oklch(0.22728 0.003823 286.092)",
+              accent: "oklch(0.539157 0.120325 125.32)",
+              chrome: "oklch(0.963535 0.006717 97.352)",
+            },
+            dark: {
+              background: "oklch(0.227206 0.00814 84.59)",
+              foreground: "oklch(0.927811 0.020695 91.59)",
+              accent: "oklch(0.618302 0.134274 127.39)",
+              chrome: "oklch(0.227206 0.00814 84.59)",
+            },
+          },
+          "yoyo-led-dot": {
+            light: {
+              background: "oklch(0.963535 0.006717 97.352)",
+              foreground: "oklch(0.22728 0.003823 286.092)",
+              accent: "oklch(0.666712 0.222597 34.173)",
+              chrome: "oklch(0.963535 0.006717 97.352)",
+            },
+            dark: {
+              background: "oklch(0.182204 0 0)",
+              foreground: "oklch(0.932172 0.010329 81.795)",
+              accent: "oklch(0.666712 0.222597 34.173)",
+              chrome: "oklch(0.182204 0 0)",
+            },
+          },
+          "yoyo-graphite": {
+            light: {
+              background: "oklch(0.933956 0.004161 91.448)",
+              foreground: "oklch(0.218626 0.003861 286.076)",
+              accent: "oklch(0.543079 0.143423 35.866)",
+              chrome: "oklch(0.933956 0.004161 91.448)",
+            },
+            dark: {
+              background: "oklch(0.192583 0.005995 285.823)",
+              foreground: "oklch(0.946672 0.002667 286.349)",
+              accent: "oklch(0.673432 0.131597 41.247)",
+              chrome: "oklch(0.192583 0.005995 285.823)",
+            },
+          },
+          "yoyo-paper": {
+            light: {
+              background: "oklch(0.929182 0.026679 87.856)",
+              foreground: "oklch(0.216968 0.008575 59.184)",
+              accent: "oklch(0.434168 0.134655 29.867)",
+              chrome: "oklch(0.929182 0.026679 87.856)",
+            },
+            dark: {
+              background: "oklch(0.203473 0.010066 67.21)",
+              foreground: "oklch(0.913908 0.036137 89.45)",
+              accent: "oklch(0.655863 0.141829 35.143)",
+              chrome: "oklch(0.203473 0.010066 67.21)",
+            },
+          },
+          "yoyo-catppuccin": {
+            light: {
+              background: "oklch(0.957761 0.005767 264.532)",
+              foreground: "oklch(0.43547 0.043008 279.325)",
+              accent: "oklch(0.55467 0.250346 297.016)",
+              chrome: "oklch(0.957761 0.005767 264.532)",
+            },
+            dark: {
+              background: "oklch(0.242867 0.030357 283.911)",
+              foreground: "oklch(0.87866 0.042552 272.277)",
+              accent: "oklch(0.787146 0.11867 304.769)",
+              chrome: "oklch(0.242867 0.030357 283.911)",
+            },
+          },
+          "yoyo-nord": {
+            light: {
+              background: "oklch(0.951276 0.007445 260.732)",
+              foreground: "oklch(0.324374 0.022945 264.182)",
+              accent: "oklch(0.594359 0.077246 254.028)",
+              chrome: "oklch(0.951276 0.007445 260.732)",
+            },
+            dark: {
+              background: "oklch(0.324374 0.022945 264.182)",
+              foreground: "oklch(0.951276 0.007445 260.732)",
+              accent: "oklch(0.774643 0.062249 217.469)",
+              chrome: "oklch(0.324374 0.022945 264.182)",
+            },
+          },
         };
         const BUILT_IN_THEME_MODES = Object.fromEntries(
           Object.entries(BUILT_IN_THEME_PALETTES).map(([id, palettes]) => [
@@ -232,8 +316,8 @@
           const themeId =
             storedTheme === null ? "" : (LEGACY_THEME_IDS[storedTheme] ?? storedTheme);
           const legacyMode = isLegacyT3ChatDark ? "dark" : null;
-          const builtInModes = BUILT_IN_THEME_MODES[themeId] ?? null;
-          const customTheme = builtInModes ? null : findCustomTheme(themeId);
+          const customTheme = findCustomTheme(themeId);
+          const builtInModes = customTheme ? null : (BUILT_IN_THEME_MODES[themeId] ?? null);
           const themeModes =
             builtInModes ??
             (customTheme
@@ -278,8 +362,8 @@
             const candidate = isRecord(halvesRaw) ? halvesRaw[wantedMode] : null;
             if (typeof candidate === "string") {
               const halfId = LEGACY_THEME_IDS[candidate] ?? candidate;
-              const halfBuiltIn = BUILT_IN_THEME_MODES[halfId] ?? null;
-              const halfCustom = halfBuiltIn ? null : findCustomTheme(halfId);
+              const halfCustom = findCustomTheme(halfId);
+              const halfBuiltIn = halfCustom ? null : (BUILT_IN_THEME_MODES[halfId] ?? null);
               const halfModes =
                 halfBuiltIn ??
                 (halfCustom
