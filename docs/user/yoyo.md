@@ -1,0 +1,55 @@
+# Yoyo in T3 Code
+
+Yoyo collects what your projects need from you and shows it on one page inside T3 Code. It needs the T3 Code desktop app 0.1.17 or newer on macOS, and this repository as your [custom frontend](./custom-frontends.md).
+
+Two programs run beside T3 Code on your Mac. The **bridge** belongs to Yoyo and reads its records. The **companion** belongs to this frontend. It starts when you log in and connects the page to the bridge.
+
+## Set it up
+
+1. Follow the [development guide](../operations/00_development.md) to set up Vite+, then build from the root of your checkout.
+
+   ```sh
+   vp i
+   (cd apps/web && APP_VERSION=0.1.17 vp build)
+   (cd apps/yoyo-companion && vp pack)
+   ```
+
+   Set `APP_VERSION` to the version of your desktop app.
+
+2. In the desktop app, open **View → Use Custom Frontend…**, choose the full path of `apps/web/dist`, then **Trust and Use**. Choose the folder, not a development server URL. The companion can't work with a development server.
+
+3. Install the companion with the path of the `t3-native-bridge.py` script in your Yoyo installation.
+
+   ```sh
+   node apps/yoyo-companion/dist/companion.mjs install --bridge /path/to/t3-native-bridge.py
+   ```
+
+   Add `--t3-home PATH` if your T3 Code data is not in `~/.t3`, and `--python PATH` to choose another Python.
+
+4. Choose **Yoyo** at the bottom of the sidebar, or **Open Yoyo** in the command palette.
+
+Run `install` again after you update this frontend, move Yoyo or update Node.
+
+## Approve a window
+
+The first time a window opens Yoyo, macOS asks whether to allow it. The dialog and the page show the same code. Choose **Allow** only if you just opened Yoyo and both codes match. The code tells you that the request comes from the window in front of you and not from another program.
+
+An approval lasts until the window reloads or closes. You also need a new one after the companion restarts. If you refuse or miss the dialog, nothing asks again until you choose **Ask again**.
+
+## Turn on the hub
+
+**Turn on the hub** opens a new conversation with the text already in the message box. Nothing happens until you send it.
+
+## If the connection is lost
+
+Running tasks continue, and you can still answer questions in their conversations. The page tries again every 30 seconds while it is open. **Show details** names the reason. If the companion is not running, install it again as above.
+
+## Check, disconnect or remove
+
+| Command                                                  | What it does                                                                                   |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `node apps/yoyo-companion/dist/companion.mjs status`     | Shows whether the companion is running and whether it finds the bridge and the frontend folder |
+| `node apps/yoyo-companion/dist/companion.mjs disconnect` | Ends the approval of every window                                                              |
+| `node apps/yoyo-companion/dist/companion.mjs uninstall`  | Stops the companion and removes every file that it installed                                   |
+
+To go back to the normal T3 Code interface, choose **View → Restore Bundled Frontend**. This does not remove the companion, so run `uninstall` too if you no longer need it. Your Yoyo records stay.
