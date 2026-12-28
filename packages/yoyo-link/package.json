@@ -1,0 +1,31 @@
+{
+  "name": "@t3tools/yoyo-link",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./bridge": {
+      "types": "./src/bridge.ts",
+      "import": "./src/bridge.ts"
+    },
+    "./companion": {
+      "types": "./src/companion.ts",
+      "import": "./src/companion.ts"
+    },
+    "./pairing": {
+      "types": "./src/pairing.ts",
+      "import": "./src/pairing.ts"
+    }
+  },
+  "scripts": {
+    "test": "vp test run --config ../../vite.config.ts --dir ."
+  },
+  "dependencies": {
+    "effect": "catalog:",
+    "jose": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}
