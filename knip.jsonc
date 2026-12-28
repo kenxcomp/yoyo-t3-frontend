@@ -119,6 +119,8 @@
         "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"],
         // The page's public list of modules, also for tests.
         "src/yoyo/YoyoPage.tsx": ["exports"],
+        // `useYoyoFacts` is for the Yoyo modules that show a thread; none exists yet.
+        "src/yoyo/connection/runtime.ts": ["exports"],
       },
       // Primitives that the Yoyo hub, retry and models modules adopt next; nothing renders them yet.
       "ignore": [

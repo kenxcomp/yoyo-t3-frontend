@@ -17,7 +17,7 @@ import { makeYoyoSession, type YoyoSession } from "./session";
 const PUBLISH_FACTS_EVERY_MS = 45_000;
 
 /** The state of the one session of this window. It never has a secret. */
-export const yoyoSessionStateAtom = Atom.make<YoyoSessionState>({ status: "starting" }).pipe(
+const yoyoSessionStateAtom = Atom.make<YoyoSessionState>({ status: "starting" }).pipe(
   Atom.keepAlive,
   Atom.withLabel("yoyo-session-state"),
 );
@@ -50,7 +50,7 @@ const inSession = <A, E>(run: (session: YoyoSession) => Effect.Effect<A, E>): Pr
 };
 
 /** A rejected promise has a `YoyoRequestError`. */
-export const yoyoActions = {
+const yoyoActions = {
   setPageOpen: (open: boolean) => inSession((session) => session.setPageOpen(open)),
   askAgain: () => inSession((session) => session.askAgain),
   reconnect: () => inSession((session) => session.reconnect),
