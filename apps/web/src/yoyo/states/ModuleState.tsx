@@ -17,12 +17,13 @@ export function ModuleState(props: { readonly view: YoyoModule; readonly hub: Yo
   return (
     <div data-yoyo="module enter">
       <h1 data-yoyo="title">{m(MODULE_LABELS[props.view])}</h1>
-      <p data-yoyo="lead">
-        {props.view === "hub" && isHubUnreadable(props.hub) ? (
+      {props.view === "hub" && isHubUnreadable(props.hub) ? (
+        <p data-yoyo="lead">
           <T>The hub can't be read right now.</T>
-        ) : (
-          <T>This part isn't built yet.</T>
-        )}
+        </p>
+      ) : null}
+      <p data-yoyo="lead">
+        <T>This part isn't built yet.</T>
       </p>
     </div>
   );
