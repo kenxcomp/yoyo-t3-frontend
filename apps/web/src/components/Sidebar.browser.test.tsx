@@ -1591,7 +1591,8 @@ it("YP-02 shows Yoyo only when supported and opens /yoyo", async () => {
   const { useYoyoSupported } = await import("../yoyo/useYoyoSupported");
   const supported = vi.mocked(useYoyoSupported);
   const footer = (isElectron: boolean) => (
-    <SharedTooltipProvider>
+    // The menu is memoized without props, so a changed mock needs a new mount.
+    <SharedTooltipProvider key={String(isElectron)}>
       <SidebarProvider>
         <SidebarChromeFooter isElectron={isElectron} />
       </SidebarProvider>

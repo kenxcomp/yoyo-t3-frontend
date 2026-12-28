@@ -88,7 +88,11 @@ it("YP-01 puts the first-use instruction in a new draft and leaves the user's dr
     instructionText,
   );
   expect(router.state.location.pathname).toBe(`/draft/${created!.draftId}`);
-  expect(send).not.toHaveBeenCalled();
+  // The test runner talks to this page over its own socket.
+  const appSockets = send.mock.contexts.filter(
+    (socket) => !(socket instanceof WebSocket && socket.url.includes("/__vitest")),
+  );
+  expect(appSockets).toEqual([]);
   expect(fetch).not.toHaveBeenCalled();
 });
 
