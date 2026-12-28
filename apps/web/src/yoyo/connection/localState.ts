@@ -22,6 +22,7 @@ import {
   buildYoyoContexts,
   buildYoyoRuns,
   runnableProviders,
+  scannedModels,
   threadCheckout,
 } from "./facts";
 import { YoyoLocalState } from "./transport";
@@ -100,10 +101,7 @@ class SnapshotKey extends Data.Class<{
   readonly cwd: string;
 }> {}
 
-/**
- * Asks the server for the workspace snapshot, as the composer does. Null if the request fails. Not
- * every driver scans folders. Then there is no snapshot, and the machine's models are valid.
- */
+/** Asks the server for the workspace snapshot, as the composer does. Null if that fails. */
 const readWorkspaceModels = ({ environmentId, instanceId, cwd }: SnapshotKey) =>
   serverEnvironment.refreshProviders
     .run(appAtomRegistry, {
@@ -112,12 +110,12 @@ const readWorkspaceModels = ({ environmentId, instanceId, cwd }: SnapshotKey) =>
     })
     .pipe(
       Effect.timeout(SNAPSHOT_LIMIT),
-      Effect.map(({ providers }) => {
-        const provider = providers.find((candidate) => candidate.instanceId === instanceId);
-        if (provider === undefined) return null;
-        const snapshot = provider.workspaceSnapshots?.find((candidate) => candidate.cwd === cwd);
-        return { models: snapshot?.models };
-      }),
+      Effect.map(({ providers }) =>
+        scannedModels(
+          providers.find((candidate) => candidate.instanceId === instanceId),
+          cwd,
+        ),
+      ),
       Effect.catchCause(() => Effect.succeed(null)),
     );
 

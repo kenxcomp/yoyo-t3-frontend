@@ -64,6 +64,8 @@ export interface Pairing {
   readonly selection: FrontendSelection | null;
   /** All lease calls of this renderer, one after another in the order of their arrival. */
   readonly leaseQueue: Semaphore.Semaphore;
+  /** All context registrations of this renderer. The bridge keeps what it finishes last. */
+  readonly contextQueue: Semaphore.Semaphore;
   active: PairedSocket | null;
   held: HeldLease | null;
   ended: boolean;
@@ -122,6 +124,7 @@ export const makePairings = (services: {
         keys: input.keys,
         selection,
         leaseQueue: Semaphore.makeUnsafe(1),
+        contextQueue: Semaphore.makeUnsafe(1),
         active: null,
         held: null,
         ended: false,

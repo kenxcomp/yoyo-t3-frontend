@@ -18,7 +18,13 @@ import { BRIDGE_BODY_LIMIT_BYTES } from "@t3tools/yoyo-link/bridge";
 import { expect, it } from "vite-plus/test";
 
 import { makeThreadFixture, makeThreadProjectionFixture } from "../../test-fixtures";
-import { buildYoyoCatalog, buildYoyoContexts, buildYoyoRuns, encodeYoyoFacts } from "./facts";
+import {
+  buildYoyoCatalog,
+  buildYoyoContexts,
+  buildYoyoRuns,
+  encodeYoyoFacts,
+  scannedModels,
+} from "./facts";
 import { catalog } from "./testkit/fixtures";
 
 const projectId = ProjectId.make("local-primary");
@@ -88,6 +94,18 @@ it("YR-08 lists only runnable checkout providers and uses checkout-specific mode
   };
   expect(buildYoyoCatalog(input)).toEqual(catalog);
   expect(buildYoyoCatalog({ ...input, checkoutModels: new Map() })).toBeNull();
+});
+
+it("YR-08 tells a driver without folder scans from a scan that failed", () => {
+  const scan = { cwd: "/checkout", checkedAt: "", slashCommands: [], skills: [] };
+  const { models } = provider("opencode");
+  const read = (workspaceSnapshots?: ServerProvider["workspaceSnapshots"]) =>
+    scannedModels(provider("opencode", workspaceSnapshots && { workspaceSnapshots }), "/checkout");
+  expect(read()).toEqual({ models: undefined });
+  expect(read([scan])).toEqual({ models: undefined });
+  expect(read([{ ...scan, models }])).toEqual({ models });
+  expect(read([{ ...scan, modelsPending: true }])).toBeNull();
+  expect(read([{ ...scan, models, modelsPending: true }])).toEqual({ models });
 });
 
 it("YR-08 sends only valid local context rows in recency order", () => {

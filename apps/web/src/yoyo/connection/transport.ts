@@ -21,6 +21,8 @@ export class CompanionSocketClosed extends Schema.TaggedError<CompanionSocketClo
 
 export interface CompanionSocket {
   readonly send: (text: string) => Effect.Effect<void, CompanionSocketClosed>;
+  /** False from the moment of the close, while `receive` can still hand out older messages. */
+  readonly isOpen: () => boolean;
   /** The next message, in order. Fails once the socket is closed and nothing is left. */
   readonly receive: Effect.Effect<string, CompanionSocketClosed>;
 }

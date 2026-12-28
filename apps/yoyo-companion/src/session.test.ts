@@ -379,3 +379,48 @@ it.effect("YC-15 a connect expiring during start never issues or delivers a leas
     expect(env.bridge.calls.filter(({ op }) => op === "lease.issue")).toHaveLength(1);
   }),
 );
+
+const threadsOf = (checkout: string) => ({
+  threads: [{ threadId: "thread", projectId: "project", checkout }],
+});
+const threadIn = (checkout: string) => ({ projects: [], ...threadsOf(checkout) });
+
+it.effect("YC-15 contexts of a replaced socket reach the bridge before those of the new one", () =>
+  Effect.gen(function* () {
+    const env = yield* sessionScenario;
+    const { renderer } = yield* approve(env);
+    yield* renderer.send({ type: "contexts", contexts: threadIn("/old") });
+    const unblock = env.bridge.hold("context.register");
+    yield* renderer.connect(renderer.sid, 1);
+    yield* env.bridge.next("context.register");
+    yield* renderer.close;
+    const resumed = yield* begin(env.endpoint, renderer.keys, true);
+    yield* resumed.expectMessage("paired");
+    yield* resumed.send({ type: "contexts", contexts: threadIn("/new") });
+    yield* resumed.connect(resumed.sid, 1);
+    yield* env.starter.next;
+    yield* env.starter.next;
+    // A round trip of its own gives a registration that does not wait the time to arrive.
+    yield* begin(env.endpoint);
+    unblock();
+    expect(yield* env.bridge.replied("context.register")).toMatchObject(threadsOf("/old"));
+    expect(yield* env.bridge.replied("context.register")).toMatchObject(threadsOf("/new"));
+    yield* resumed.credentials;
+  }),
+);
+
+it.effect("YC-15 contexts that the bridge refused are sent again with the next renewal", () =>
+  Effect.gen(function* () {
+    const env = yield* sessionScenario;
+    const { renderer } = yield* approve(env);
+    yield* renderer.connect(renderer.sid, 1);
+    yield* renderer.credentials;
+    yield* env.bridge.next("context.register");
+    env.bridge.refuseOnce("context.register");
+    yield* renderer.send({ type: "contexts", contexts: threadIn("/moved") });
+    expect(yield* env.bridge.next("context.register")).toMatchObject(threadsOf("/moved"));
+    yield* TestClock.adjust(15_000);
+    yield* renderer.alive(yield* renderer.tick);
+    expect(yield* env.bridge.next("context.register")).toMatchObject(threadsOf("/moved"));
+  }),
+);

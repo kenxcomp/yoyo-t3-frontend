@@ -146,6 +146,17 @@ export const runnableProviders = (input: {
       );
 
 /**
+ * What a scan of the checkout says about the models. Null if it failed. Not every driver scans
+ * folders. Then there is no snapshot, and the machine's models are valid.
+ */
+export const scannedModels = (provider: ServerProvider | undefined, cwd: string) => {
+  if (provider === undefined) return null;
+  const snapshot = provider.workspaceSnapshots?.find((candidate) => candidate.cwd === cwd);
+  const models = snapshot?.models;
+  return models === undefined && snapshot?.modelsPending === true ? null : { models };
+};
+
+/**
  * The runnable providers of one checkout, by the rules of the server's `providerConstraints`.
  * `checkoutModels` has the models of the checkout's workspace snapshot. An instance that is
  * missing there is left out. Null if nothing can run.

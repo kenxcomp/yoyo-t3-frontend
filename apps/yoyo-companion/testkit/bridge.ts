@@ -42,6 +42,7 @@ export const fakeBridge = Effect.fn("TestBridge.open")(function* (input: {
   const arrivals = new Map<string, ReturnType<typeof inbox<Request>>>();
   const replies = new Map<string, ReturnType<typeof inbox<Request>>>();
   const held = new Map<string, Promise<void>>();
+  const refused = new Set<string>();
   const leases = new Map<string, { consumer: unknown; expires: number }>();
   let serial = 0;
   let draining = false;
@@ -57,6 +58,7 @@ export const fakeBridge = Effect.fn("TestBridge.open")(function* (input: {
   const reply = (request: Request) => {
     if (request.op === "status") return { ok: true, service, draining };
     if (draining) return failed("draining");
+    if (refused.delete(String(request.op))) return failed("busy");
     if (request.op === "context.register") return { ok: true, repositories: [], skipped: [] };
     if (request.instanceId !== service.instanceId) return failed("instance_changed");
     const expires = clock.currentTimeMillisUnsafe() + 45_000;
@@ -162,6 +164,9 @@ export const fakeBridge = Effect.fn("TestBridge.open")(function* (input: {
       const gate = Promise.withResolvers<void>();
       held.set(op, gate.promise);
       return gate.resolve;
+    },
+    refuseOnce: (op: string) => {
+      refused.add(op);
     },
     draining: () => {
       draining = true;

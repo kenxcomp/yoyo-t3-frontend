@@ -6,6 +6,7 @@ import {
   signPayload,
 } from "@t3tools/yoyo-link/pairing";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -89,14 +90,38 @@ export const makeLeaseKeeper = (services: {
     if (reason === "frontend_changed") socket.close();
   });
 
-  /** Everything before the lease. It can take long, and an interruption leaves nothing behind. */
+  /**
+   * Waits for its turn and for the bridge. A request that the bridge already has keeps its turn when
+   * the caller goes away, so it can never finish after a newer one.
+   */
+  const register = Effect.fnUntraced(function* (
+    pairing: Pairing,
+    socket: PairedSocket,
+    connection: BridgeConnection,
+  ) {
+    const answer = yield* Deferred.make<void, BridgeUnavailable>();
+    const turn = Effect.gen(function* () {
+      if (!isActive(pairing, socket)) return;
+      const { contexts } = socket;
+      yield* bridge.registerContexts(connection, contexts);
+      socket.registered = contexts;
+    });
+    services.fork(
+      pairing.contextQueue.withPermit(turn).pipe(
+        Effect.exit,
+        Effect.flatMap((exit) => Deferred.done(answer, exit)),
+        Effect.asVoid,
+      ),
+    );
+    yield* Deferred.await(answer);
+  });
+
+  /** Everything before the lease. It can take long, and an interruption leaves no lease behind. */
   const prepare = Effect.fnUntraced(function* (pairing: Pairing, socket: PairedSocket) {
     const problem = yield* frontendProblem(pairing);
     if (problem !== null) return yield* new BridgeUnavailable({ reason: problem });
     const connection = yield* bridge.connect;
-    const { contexts } = socket;
-    yield* bridge.registerContexts(connection, contexts);
-    socket.registered = contexts;
+    yield* register(pairing, socket, connection);
     return connection;
   });
 
@@ -124,9 +149,9 @@ export const makeLeaseKeeper = (services: {
     while (socket.registered !== socket.contexts) {
       const { held } = pairing;
       if (held === null || held.socket !== socket || !hasLease(pairing, held)) return;
-      const { contexts } = socket;
-      yield* bridge.registerContexts(held.bridge, contexts).pipe(Effect.ignore);
-      socket.registered = contexts;
+      const registered = yield* Effect.result(register(pairing, socket, held.bridge));
+      // The next renewal tries again.
+      if (Result.isFailure(registered)) return;
     }
   });
 
@@ -251,7 +276,9 @@ export const makeLeaseKeeper = (services: {
   return {
     connect,
     renew: Effect.fn("LeaseKeeper.renew")((pairing, socket, tick) =>
-      pairing.leaseQueue.withPermit(Effect.uninterruptible(renewInTurn(pairing, socket, tick))),
+      pairing.leaseQueue
+        .withPermit(Effect.uninterruptible(renewInTurn(pairing, socket, tick)))
+        .pipe(Effect.andThen(shareContexts(pairing, socket))),
     ),
     shareContexts,
     revoke: Effect.fn("LeaseKeeper.revoke")((pairing, socket) =>

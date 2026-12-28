@@ -114,10 +114,10 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
       signPayload("proof", keys.sign, { sid, nonce, companionThumbprint }),
     );
     yield* send({ type: "prove", proof });
-    return { send, receive, sid, code, reply: yield* receive };
+    return { isOpen: socket.isOpen, send, receive, sid, code, reply: yield* receive };
   });
 
-  const { send, receive, sid, code, ...answered } = yield* handshake.pipe(
+  const { isOpen, send, receive, sid, code, ...answered } = yield* handshake.pipe(
     Effect.timeoutOrElse({ duration: HANDSHAKE_LIMIT, orElse: () => unreachable }),
   );
   let reply: CompanionMessage = answered.reply;
@@ -151,6 +151,8 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
     );
     if (payload.sid !== sid || payload.audience !== keys.sign.thumbprint) return yield* untrusted;
     const now = yield* Clock.currentTimeMillis;
+    // The companion revokes the lease with the socket, so credentials that are left over are void.
+    if (!isOpen()) return;
     if (open === null || payload.requestNonce !== open.requestNonce || now >= payload.expires) {
       return;
     }
@@ -167,7 +169,7 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
     if (tick.sid !== sid) return yield* untrusted;
     if (tick.counter <= lastTick) return;
     lastTick = tick.counter;
-    if (!input.onTick()) return;
+    if (!isOpen() || !input.onTick()) return;
     const answer = yield* trusted(signPayload("alive", keys.sign, tick));
     yield* send({ type: "alive", answer });
   });

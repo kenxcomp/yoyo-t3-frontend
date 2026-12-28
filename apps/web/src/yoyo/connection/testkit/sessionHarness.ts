@@ -87,6 +87,7 @@ const makeSocket = Effect.fn("SessionHarness.makeSocket")(function* (port: numbe
     isClosed: () => closed,
     close,
     renderer: {
+      isOpen: () => !closed,
       send: (text: string) =>
         Effect.suspend(() =>
           closed

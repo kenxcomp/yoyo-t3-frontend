@@ -378,6 +378,18 @@ it.effect("YR-10 ignores a held HTTP response and credentials from a superseded 
   }),
 );
 
+it.effect("YR-10 ignores credentials that are read after their socket has closed", () =>
+  Effect.gen(function* () {
+    const test = yield* harness();
+    const { socket, protocol, attempt } = yield* pair(test);
+    const credentials = yield* protocol.credential(attempt.requestNonce);
+    yield* socket.send(credentials);
+    yield* socket.close;
+    yield* test.state((state) => state.status === "offline");
+    expect(test.calls).toHaveLength(0);
+  }),
+);
+
 it.effect("YR-11 replaces the companion pin and waits for explicit approval", () =>
   Effect.gen(function* () {
     const test = yield* harness();
