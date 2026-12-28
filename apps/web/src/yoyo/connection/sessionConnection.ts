@@ -79,14 +79,17 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     readonly stopTimer: () => void;
   } | null = null;
 
-  const lose = (ending: Ending) => {
-    // Waiting fibers can resume inside these calls, so everything is reset before them.
+  const dropBridge = () => {
     const lost = bridge;
-    const notify = onLoss;
     bridge = null;
     isReady = false;
-    onLoss = null;
     lost?.drop();
+  };
+  const lose = (ending: Ending) => {
+    // Waiting fibers can resume inside these calls, so everything is reset before them.
+    const notify = onLoss;
+    onLoss = null;
+    dropBridge();
     notify?.(ending);
   };
   yield* Effect.addFinalizer(() => Effect.sync(() => bridge?.drop()));
@@ -171,6 +174,7 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
         // An old lease can also end while the next one is on its way.
         if (bridge !== null) lose(offline("bridge_failed", "at_once"));
       },
+      onClose: dropBridge,
       onEnd: (ending) => {
         const isIdle = onLoss === null;
         lose(ending);
@@ -203,7 +207,10 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
       capability: greet(held, to.consumerId),
       contexts: readContexts(held),
       hub: readHub(held),
-    }).pipe(Effect.mapError(requestEnded));
+    }).pipe(
+      // What has ended the connection also ends this attempt, and knows the reason.
+      Effect.catch((error) => (bridge === held ? requestEnded(error) : Effect.never)),
+    );
     if (bridge !== held) return yield* Effect.never;
     view = { instanceId, ...next, facts: "pending" };
     isReady = true;

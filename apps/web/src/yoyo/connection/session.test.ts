@@ -390,6 +390,24 @@ it.effect("YR-10 ignores credentials that are read after their socket has closed
   }),
 );
 
+it.effect("YR-10 a closed socket ends the credentials before older messages are read", () =>
+  Effect.gen(function* () {
+    const test = yield* harness();
+    const { socket, protocol } = yield* ready(test);
+    const held = Promise.withResolvers<Response>();
+    test.respond(({ path }) => (path === "/v1/hub" ? held.promise : undefined));
+    yield* test.session.refreshHub.pipe(Effect.forkScoped);
+    const { init } = yield* test.request("GET", "/v1/hub");
+    // Its decryption keeps the session from the close that follows.
+    yield* socket.send(yield* protocol.credential("older-request"));
+    yield* socket.close;
+    expect(init.signal?.aborted).toBe(true);
+    const target = { checkoutId: "bridge-first-checkout", threadId: "thread-recent" };
+    expect(yield* test.session.publishFacts(target)).toBe("unavailable");
+    expect(test.calls).toHaveLength(5);
+  }),
+);
+
 it.effect("YR-11 replaces the companion pin and waits for explicit approval", () =>
   Effect.gen(function* () {
     const test = yield* harness();

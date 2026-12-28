@@ -146,14 +146,14 @@ export const runnableProviders = (input: {
       );
 
 /**
- * What a scan of the checkout says about the models. Null if it failed. Not every driver scans
- * folders. Then there is no snapshot, and the machine's models are valid.
+ * What a scan of the checkout says about the models. Null if it failed. A pending snapshot keeps
+ * the models of an older scan, and those can be gone. Not every driver scans folders. Then there
+ * is no snapshot, and the machine's models are valid.
  */
 export const scannedModels = (provider: ServerProvider | undefined, cwd: string) => {
   if (provider === undefined) return null;
   const snapshot = provider.workspaceSnapshots?.find((candidate) => candidate.cwd === cwd);
-  const models = snapshot?.models;
-  return models === undefined && snapshot?.modelsPending === true ? null : { models };
+  return snapshot?.modelsPending === true ? null : { models: snapshot?.models };
 };
 
 /**

@@ -409,6 +409,26 @@ it.effect("YC-15 contexts of a replaced socket reach the bridge before those of 
   }),
 );
 
+it.effect("YC-15 a superseded connect gives up its waiting registration", () =>
+  Effect.gen(function* () {
+    const env = yield* sessionScenario;
+    const { renderer } = yield* approve(env);
+    const unblock = env.bridge.hold("context.register");
+    yield* renderer.connect(renderer.sid, 1);
+    yield* env.starter.next;
+    yield* env.bridge.next("context.register");
+    for (const counter of [2, 3]) {
+      yield* renderer.connect(renderer.sid, counter);
+      yield* env.starter.next;
+      // A round trip of its own gives the registration the time to join the line.
+      yield* begin(env.endpoint);
+    }
+    unblock();
+    yield* renderer.credentials;
+    expect(env.bridge.calls.filter(({ op }) => op === "context.register")).toHaveLength(2);
+  }),
+);
+
 it.effect("YC-15 contexts that the bridge refused are sent again with the next renewal", () =>
   Effect.gen(function* () {
     const env = yield* sessionScenario;

@@ -77,12 +77,21 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
   /** True if the window still uses its lease. Only then is the tick answered. */
   readonly onTick: () => boolean;
   readonly onLeaseLost: () => void;
+  /** The socket is closed. `onEnd` follows after the messages that came before. */
+  readonly onClose: () => void;
   readonly onEnd: (ending: Ending) => void;
 }) {
   const { transport, pin, keys } = input;
+  let isClosed = false;
+  const onClose = () => {
+    isClosed = true;
+    input.onClose();
+  };
 
   const handshake = Effect.gen(function* () {
-    const socket = yield* transport.openSocket(input.port).pipe(Effect.mapError(() => unreachable));
+    const socket = yield* transport
+      .openSocket(input.port, onClose)
+      .pipe(Effect.mapError(() => unreachable));
     const send = (message: RendererMessage) =>
       socket.send(encodeRendererMessage(message)).pipe(Effect.mapError(() => unreachable));
     const receive = socket.receive.pipe(
@@ -114,10 +123,10 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
       signPayload("proof", keys.sign, { sid, nonce, companionThumbprint }),
     );
     yield* send({ type: "prove", proof });
-    return { isOpen: socket.isOpen, send, receive, sid, code, reply: yield* receive };
+    return { send, receive, sid, code, reply: yield* receive };
   });
 
-  const { isOpen, send, receive, sid, code, ...answered } = yield* handshake.pipe(
+  const { send, receive, sid, code, ...answered } = yield* handshake.pipe(
     Effect.timeoutOrElse({ duration: HANDSHAKE_LIMIT, orElse: () => unreachable }),
   );
   let reply: CompanionMessage = answered.reply;
@@ -152,7 +161,7 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
     if (payload.sid !== sid || payload.audience !== keys.sign.thumbprint) return yield* untrusted;
     const now = yield* Clock.currentTimeMillis;
     // The companion revokes the lease with the socket, so credentials that are left over are void.
-    if (!isOpen()) return;
+    if (isClosed) return;
     if (open === null || payload.requestNonce !== open.requestNonce || now >= payload.expires) {
       return;
     }
@@ -169,7 +178,7 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
     if (tick.sid !== sid) return yield* untrusted;
     if (tick.counter <= lastTick) return;
     lastTick = tick.counter;
-    if (!isOpen() || !input.onTick()) return;
+    if (!input.onTick()) return;
     const answer = yield* trusted(signPayload("alive", keys.sign, tick));
     yield* send({ type: "alive", answer });
   });

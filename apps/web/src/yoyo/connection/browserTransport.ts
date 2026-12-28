@@ -36,33 +36,42 @@ const readEndpoint = Effect.gen(function* () {
   );
 });
 
-const openSocket = Effect.fnUntraced(function* (port: number) {
+const openSocket = Effect.fnUntraced(function* (port: number, onClose: () => void) {
   const inbox = yield* Queue.dropping<string, CompanionSocketClosed>(UNREAD_MESSAGES);
+  let isReleased = false;
   const socket = yield* Effect.acquireRelease(
     Effect.try({
       try: () => new WebSocket(`ws://127.0.0.1:${port}${COMPANION_PATH}`, COMPANION_SUBPROTOCOL),
       catch: (cause) => new CompanionSocketClosed({ cause }),
     }),
-    (opened) => Effect.sync(() => opened.close()),
+    (opened) =>
+      Effect.sync(() => {
+        isReleased = true;
+        opened.close();
+      }),
   );
+  const closed = new CompanionSocketClosed({});
+  const end = () => {
+    Queue.failCauseUnsafe(inbox, Cause.fail(closed));
+    if (!isReleased) onClose();
+  };
   socket.addEventListener("message", (event: MessageEvent<unknown>) => {
-    if (typeof event.data !== "string" || !Queue.offerUnsafe(inbox, event.data)) socket.close();
+    if (typeof event.data === "string" && Queue.offerUnsafe(inbox, event.data)) return;
+    socket.close();
+    end();
   });
   const opened = Effect.callback<void, CompanionSocketClosed>((resume) => {
     socket.addEventListener("open", () => resume(Effect.void));
     socket.addEventListener("close", () => {
-      const closed = new CompanionSocketClosed({});
-      Queue.failCauseUnsafe(inbox, Cause.fail(closed));
+      end();
       resume(Effect.fail(closed));
     });
   });
   yield* opened;
-  const isOpen = () => socket.readyState === WebSocket.OPEN;
   return {
-    isOpen,
     send: (text: string) =>
       Effect.suspend(() => {
-        if (!isOpen()) return new CompanionSocketClosed({});
+        if (socket.readyState !== WebSocket.OPEN) return closed;
         socket.send(text);
         return Effect.void;
       }),

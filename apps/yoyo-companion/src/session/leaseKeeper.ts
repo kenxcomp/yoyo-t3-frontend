@@ -91,8 +91,10 @@ export const makeLeaseKeeper = (services: {
   });
 
   /**
-   * Waits for its turn and for the bridge. A request that the bridge already has keeps its turn when
-   * the caller goes away, so it can never finish after a newer one.
+   * Waits for its turn and for the bridge. When the caller goes away, a request that the bridge
+   * already has keeps its turn, so it does not finish after a newer one. A waiting one is dropped.
+   * After a timeout the bridge can still finish late. A thread is then listed under its old checkout
+   * until the next registration. This is accepted, because the bridge never reports that end.
    */
   const register = Effect.fnUntraced(function* (
     pairing: Pairing,
@@ -100,8 +102,9 @@ export const makeLeaseKeeper = (services: {
     connection: BridgeConnection,
   ) {
     const answer = yield* Deferred.make<void, BridgeUnavailable>();
+    let isAwaited = true;
     const turn = Effect.gen(function* () {
-      if (!isActive(pairing, socket)) return;
+      if (!isAwaited || !isActive(pairing, socket)) return;
       const { contexts } = socket;
       yield* bridge.registerContexts(connection, contexts);
       socket.registered = contexts;
@@ -113,7 +116,13 @@ export const makeLeaseKeeper = (services: {
         Effect.asVoid,
       ),
     );
-    yield* Deferred.await(answer);
+    yield* Deferred.await(answer).pipe(
+      Effect.onInterrupt(() =>
+        Effect.sync(() => {
+          isAwaited = false;
+        }),
+      ),
+    );
   });
 
   /** Everything before the lease. It can take long, and an interruption leaves no lease behind. */

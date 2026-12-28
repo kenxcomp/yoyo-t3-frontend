@@ -71,23 +71,26 @@ export const refusal = (instanceId: string, code: keyof typeof refusalStatus) =>
   );
 };
 
-const makeSocket = Effect.fn("SessionHarness.makeSocket")(function* (port: number) {
+const makeSocket = Effect.fn("SessionHarness.makeSocket")(function* (
+  port: number,
+  onClose: () => void,
+) {
   const fromRenderer = yield* Queue.unbounded<string>();
   const toRenderer = yield* Queue.unbounded<string, CompanionSocketClosed>();
   const sent: RendererMessage[] = [];
   let closed = false;
-  const close = Effect.gen(function* () {
+  const end = Effect.gen(function* () {
     closed = true;
     yield* Queue.fail(toRenderer, new CompanionSocketClosed());
   });
-  yield* Effect.addFinalizer(() => close);
+  const close = end.pipe(Effect.andThen(Effect.sync(onClose)));
+  yield* Effect.addFinalizer(() => end);
   return {
     port,
     sent,
     isClosed: () => closed,
     close,
     renderer: {
-      isOpen: () => !closed,
       send: (text: string) =>
         Effect.suspend(() =>
           closed
@@ -210,12 +213,12 @@ export const harness = Effect.fn("SessionHarness.make")(function* () {
       endpointReads += 1;
       return endpoint;
     }),
-    openSocket: (port) =>
+    openSocket: (port, onClose) =>
       Effect.gen(function* () {
         socketAttempts += 1;
         yield* Queue.offer(attempts, socketAttempts);
         if (failOpening) return yield* new CompanionSocketClosed();
-        const socket = yield* makeSocket(port);
+        const socket = yield* makeSocket(port, onClose);
         opened.push(socket);
         yield* Queue.offer(sockets, socket);
         return socket.renderer;

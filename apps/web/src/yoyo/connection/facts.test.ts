@@ -105,7 +105,7 @@ it("YR-08 tells a driver without folder scans from a scan that failed", () => {
   expect(read([scan])).toEqual({ models: undefined });
   expect(read([{ ...scan, models }])).toEqual({ models });
   expect(read([{ ...scan, modelsPending: true }])).toBeNull();
-  expect(read([{ ...scan, models, modelsPending: true }])).toEqual({ models });
+  expect(read([{ ...scan, models, modelsPending: true }])).toBeNull();
 });
 
 it("YR-08 sends only valid local context rows in recency order", () => {

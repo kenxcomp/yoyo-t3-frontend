@@ -21,8 +21,6 @@ export class CompanionSocketClosed extends Schema.TaggedError<CompanionSocketClo
 
 export interface CompanionSocket {
   readonly send: (text: string) => Effect.Effect<void, CompanionSocketClosed>;
-  /** False from the moment of the close, while `receive` can still hand out older messages. */
-  readonly isOpen: () => boolean;
   /** The next message, in order. Fails once the socket is closed and nothing is left. */
   readonly receive: Effect.Effect<string, CompanionSocketClosed>;
 }
@@ -33,9 +31,13 @@ export class YoyoTransport extends Context.Service<
   {
     /** Reads the endpoint file from the app's own origin, never from a cache. */
     readonly readEndpoint: Effect.Effect<EndpointFile, EndpointUnavailable>;
-    /** Closing the scope closes the socket. */
+    /**
+     * Closing the scope closes the socket. `onClose` reports any other end at once, while
+     * `receive` can still hand out older messages.
+     */
     readonly openSocket: (
       port: number,
+      onClose: () => void,
     ) => Effect.Effect<CompanionSocket, CompanionSocketClosed, Scope.Scope>;
     /** `fetch`, called with a string URL and with headers as a plain record. */
     readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
