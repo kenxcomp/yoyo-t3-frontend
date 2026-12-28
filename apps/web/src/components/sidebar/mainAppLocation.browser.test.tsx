@@ -168,3 +168,13 @@ describe("main app return location", () => {
     await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherThreadPath));
   });
 });
+
+it("YP-03 returns from /yoyo to the conversation", async () => {
+  await using screen = await render(<ReturnControls />, { router: THREAD_PATH });
+  const router = screen.router!;
+  using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+
+  await settled(router, router.navigate({ href: "/yoyo" }));
+  await userEvent.click(screen.getByRole("button", { name: "Back to app" }));
+  expect(router.state.location.pathname).toBe(THREAD_PATH);
+});

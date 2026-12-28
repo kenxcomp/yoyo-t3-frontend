@@ -93,6 +93,7 @@ vi.mock("../commandPaletteBus", () => ({
   openCommandPalette: vi.fn(),
   isCommandPaletteOpen: () => false,
 }));
+vi.mock("../yoyo/useYoyoSupported", () => ({ useYoyoSupported: vi.fn(() => false) }));
 vi.mock("./sidebar/SidebarChrome", () => ({
   SidebarChromeHeader: () => null,
   SidebarChromeFooter: () => null,
@@ -1582,4 +1583,31 @@ describe("sidebar thread project name", () => {
       .element(screen.getByRole("button", { name: "Thread 0, storefront" }))
       .toBeInTheDocument();
   });
+});
+
+it("YP-02 shows Yoyo only when supported and opens /yoyo", async () => {
+  const { SidebarChromeFooter } =
+    await vi.importActual<typeof import("./sidebar/SidebarChrome")>("./sidebar/SidebarChrome");
+  const { useYoyoSupported } = await import("../yoyo/useYoyoSupported");
+  const supported = vi.mocked(useYoyoSupported);
+  const footer = (isElectron: boolean) => (
+    <SharedTooltipProvider>
+      <SidebarProvider>
+        <SidebarChromeFooter isElectron={isElectron} />
+      </SidebarProvider>
+    </SharedTooltipProvider>
+  );
+  supported.mockReturnValue(false);
+  await using screen = await render(footer(false));
+  const yoyo = screen.getByRole("button", { name: "Yoyo", exact: true });
+  try {
+    expect(yoyo.elements()).toHaveLength(0);
+    supported.mockReturnValue(true);
+    await screen.rerender(footer(true));
+    expect(yoyo.element()).toBeVisible();
+    await userEvent.click(yoyo);
+    expect(screen.router!.state.location.pathname).toBe("/yoyo");
+  } finally {
+    supported.mockReset();
+  }
 });
