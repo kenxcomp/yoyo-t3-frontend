@@ -1,13 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 
+import { useServerConfigs } from "../state/entities";
 import { localEnvironmentIdAtom } from "../state/primaryEnvironment";
-import { environmentServerConfigsAtom } from "../state/server";
 import { isYoyoSupported } from "./support";
 
 export function useYoyoSupported(): boolean {
   const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
-  const serverConfigs = useAtomValue(environmentServerConfigsAtom);
+  const serverConfigs = useServerConfigs();
   const config = localEnvironmentId === null ? undefined : serverConfigs.get(localEnvironmentId);
   return isYoyoSupported({
     hasDesktopBridge: window.desktopBridge !== undefined,

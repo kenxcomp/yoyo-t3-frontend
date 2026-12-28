@@ -10,9 +10,8 @@ import {
   useNewThreadHandler,
 } from "../hooks/useHandleNewThread";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { readProjects } from "../state/entities";
+import { readProjects, useServerConfigs } from "../state/entities";
 import { localEnvironmentIdAtom } from "../state/primaryEnvironment";
-import { environmentServerConfigsAtom } from "../state/server";
 import { useUiStateStore } from "../uiStateStore";
 import type { YoyoSessionState } from "./connection/model";
 import { openHubDraft, showMissingProject } from "./openHubDraft";
@@ -43,7 +42,7 @@ function readLocalProjectRef() {
 /** On a reload the page is there before the local server has told its version. */
 function useVersionPending(): boolean {
   const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
-  const serverConfigs = useAtomValue(environmentServerConfigsAtom);
+  const serverConfigs = useServerConfigs();
   return (
     window.desktopBridge !== undefined &&
     isMacPlatform(navigator.platform) &&
