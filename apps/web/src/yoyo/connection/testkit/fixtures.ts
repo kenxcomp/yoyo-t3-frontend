@@ -56,7 +56,7 @@ export const catalog = {
       displayName: "Codex",
       canRunChildTask: true,
       canRunCrossProviderChildTask: true,
-      models: [{ id: "gpt-5.4", label: "GPT-5.4" }],
+      models: [{ id: "gpt-5.4", label: "GPT-5.4 Codex" }],
     },
   ],
 };

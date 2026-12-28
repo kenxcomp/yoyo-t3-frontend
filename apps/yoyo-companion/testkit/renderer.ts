@@ -146,9 +146,23 @@ export const openRenderer = Effect.fn("TestRenderer.open")(function* (
     yield* send(message);
     return message;
   });
+  /** The pong shows that all earlier messages arrived, and one signature check gives them time. */
+  const settled = Effect.gen(function* () {
+    yield* Effect.promise(
+      () =>
+        new Promise<void>((resolve) => {
+          ws.once("pong", () => resolve());
+          ws.ping();
+        }),
+    );
+    const payload = { sid: yield* randomNonce, counter: 1, nonce: yield* randomNonce };
+    const answer = yield* signPayload("alive", keys.sign, payload);
+    yield* verifyPayload("alive", keys.sign.publicKey, answer);
+  });
   return {
     keys,
     status,
+    settled,
     pause: Effect.sync(() => ws.pause()),
     resume: Effect.sync(() => ws.resume()),
     send,

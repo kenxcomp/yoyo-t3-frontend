@@ -4,9 +4,8 @@ import { generateSigningKey } from "@t3tools/yoyo-link/pairing";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as TestClock from "effect/testing/TestClock";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- The fixture inspects or creates files directly through the OS.
-import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The fixture inspects or creates files directly through the OS.
 import * as NodeFSP from "node:fs/promises";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The fixture inspects or creates files directly through the OS.
@@ -14,6 +13,7 @@ import * as NodePath from "node:path";
 import { expect } from "vite-plus/test";
 
 import { temporaryHome } from "../testkit/home.ts";
+import { inbox } from "../testkit/inbox.ts";
 import * as DesktopFrontend from "./DesktopFrontend.ts";
 import * as EndpointPublisher from "./EndpointPublisher.ts";
 import * as Installation from "./Installation.ts";
@@ -117,8 +117,18 @@ it.effect.each(["foreign plist", "symlink", "non-directory"] as const)(
     }),
 );
 
-it.effect("YC-14 the running publisher restores the endpoint after a frontend rebuild", () =>
-  Effect.gen(function* () {
+it.effect("YC-14 the running publisher restores the endpoint after a frontend rebuild", () => {
+  const events = inbox<unknown>();
+  const eventLogger = Logger.make(({ message }) => events.push(message));
+  // macOS can lose a file event while another watch starts, and then the 60-second pass repairs it.
+  const published = Effect.gen(function* () {
+    expect(yield* events.take).toEqual(["endpoint_published"]);
+  }).pipe(
+    Effect.raceFirst(
+      Effect.forever(TestClock.adjust("60 seconds").pipe(Effect.andThen(Effect.yieldNow))),
+    ),
+  );
+  return Effect.gen(function* () {
     const env = yield* temporaryHome();
     const value = yield* endpoint;
     const path = NodePath.join(env.frontend, ENDPOINT_FILE_NAME);
@@ -127,35 +137,16 @@ it.effect("YC-14 the running publisher restores the endpoint after a frontend re
     );
     yield* Effect.gen(function* () {
       const publisher = yield* EndpointPublisher.EndpointPublisher;
-      yield* publisher.sync(value);
-      expect(JSON.parse(yield* read(path))).toEqual(value);
-      const watchPublication = Effect.acquireRelease(
-        Effect.sync(() => {
-          const published = Promise.withResolvers<void>();
-          const watcher = NodeFS.watch(env.frontend, (_event, file) => {
-            if (file !== ENDPOINT_FILE_NAME) return;
-            void NodeFSP.readFile(path, "utf8").then(
-              () => published.resolve(),
-              () => undefined,
-            );
-          });
-          return { watcher, published: Effect.promise(() => published.promise) };
-        }),
-        ({ watcher }) => Effect.sync(() => watcher.close()),
-      );
-      yield* rmEffect(path);
-      const initial = yield* watchPublication;
       const running = yield* Effect.forkScoped(publisher.keepPublished(value));
-      yield* initial.published;
-      const rebuilt = yield* watchPublication;
+      yield* published;
+      expect(JSON.parse(yield* read(path))).toEqual(value);
       yield* rmEffect(path);
-      yield* TestClock.adjust(60_000);
-      yield* rebuilt.published;
+      yield* published;
       expect(JSON.parse(yield* read(path))).toEqual(value);
       yield* Fiber.interrupt(running);
     }).pipe(Effect.provide(layer));
-  }),
-);
+  }).pipe(Effect.provide(Logger.layer([eventLogger])));
+});
 
 const rmEffect = (path: string) => Effect.promise(() => NodeFSP.rm(path));
 

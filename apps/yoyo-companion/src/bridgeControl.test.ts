@@ -117,27 +117,18 @@ it.effect("YC-16 registration sends the frozen bridge request with ordered workt
 it.effect("YC-16 oversized registration removes oldest threads before oldest projects", () =>
   Effect.gen(function* () {
     const env = yield* bridgeScenario();
-    const longPath = "/" + "雪".repeat(4095);
-    const projects = Array.from({ length: 85 }, (_, index) => ({
+    // The longest texts that the bridge accepts for a project and for a checkout.
+    const projects = Array.from({ length: 400 }, (_, index) => ({
       ...fixture.contexts.projects[0]!,
       id: `p${index}`,
-      workspaceRoot: longPath,
-      title: "雪".repeat(1000),
+      workspaceRoot: "/" + "雪".repeat(499),
+      title: "雪".repeat(500),
     }));
     const threads = Array.from({ length: 3 }, (_, index) => ({
       threadId: `t${index}`,
-      projectId: "p84",
-      checkout: longPath,
+      projectId: "p334",
+      checkout: "/" + "雪".repeat(4095),
     }));
-    const registrations = yield* Effect.gen(function* () {
-      const control = yield* BridgeControl;
-      const connection = yield* control.connect;
-      yield* control.registerContexts(connection, { projects: projects.slice(0, 67), threads });
-      const first = yield* env.bridge.next("context.register");
-      yield* control.registerContexts(connection, { projects, threads });
-      const second = yield* env.bridge.next("context.register");
-      return [first, second] as const;
-    }).pipe(Effect.provide(env.bridgeLayer));
     const request = (remainingProjects: typeof projects, remainingThreads: typeof threads) => ({
       op: "context.register",
       version: 1,
@@ -146,13 +137,26 @@ it.effect("YC-16 oversized registration removes oldest threads before oldest pro
       ],
       threads: remainingThreads,
     });
-    const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value) + "\n");
-    const limit = 1024 * 1024;
-    expect(registrations[0]).toEqual(request(projects.slice(0, 67), threads.slice(2)));
-    expect(registrations[1]).toEqual(request(projects.slice(17), []));
-    expect(size(registrations[0])).toBeLessThanOrEqual(limit);
-    expect(size(registrations[1])).toBeLessThanOrEqual(limit);
-    expect(size(request(projects.slice(0, 67), threads.slice(1)))).toBeGreaterThan(limit);
-    expect(size(request(projects.slice(16), []))).toBeGreaterThan(limit);
+    const fits = (value: unknown) => Buffer.byteLength(JSON.stringify(value) + "\n") <= 1024 * 1024;
+    const someProjects = projects.slice(0, 335);
+    const registrations = yield* Effect.gen(function* () {
+      const control = yield* BridgeControl;
+      const connection = yield* control.connect;
+      yield* control.registerContexts(connection, { projects: someProjects, threads });
+      const first = yield* env.bridge.next("context.register");
+      yield* control.registerContexts(connection, { projects, threads });
+      const second = yield* env.bridge.next("context.register");
+      return [first, second] as const;
+    }).pipe(Effect.provide(env.bridgeLayer));
+
+    expect(registrations[0]).toEqual(request(someProjects, threads.slice(2)));
+    expect(fits(registrations[0])).toBe(true);
+    expect(fits(request(someProjects, threads.slice(1)))).toBe(false);
+
+    const droppedProjects = projects.findIndex((_, index) =>
+      fits(request(projects.slice(index), [])),
+    );
+    expect(droppedProjects).toBeGreaterThan(0);
+    expect(registrations[1]).toEqual(request(projects.slice(droppedProjects), []));
   }),
 );

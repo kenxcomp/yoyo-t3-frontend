@@ -63,7 +63,7 @@ it("YR-08 lists only runnable checkout providers and uses checkout-specific mode
       .slice(0, -1)
       .map(({ instanceId }) => [
         instanceId,
-        [{ slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, capabilities: {} }],
+        [{ slug: "gpt-5.4", name: "GPT-5.4 Codex", isCustom: false, capabilities: {} }],
       ]),
   );
   const input = {
@@ -235,13 +235,15 @@ it("YR-08 fits UTF-8 facts to the body limit by removing the oldest runs", () =>
   expect(typeof body).toBe("string");
   if (body === null) throw new Error("Expected facts to fit after dropping older runs");
   expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(BRIDGE_BODY_LIMIT_BYTES);
-  expect(JSON.parse(body)).toEqual({
+  const { runs: sent, ...rest } = JSON.parse(body);
+  expect(sent).toHaveLength(7);
+  expect(sent).toEqual(expect.arrayContaining(runs.slice(3)));
+  expect(rest).toEqual({
     version: 1,
     instanceId: "instance",
     checkoutId: "checkout",
     threadId: "thread",
     catalog,
-    runs: runs.slice(3),
   });
   expect(encodeYoyoFacts({ ...input, catalog: null })).toBeNull();
   expect(

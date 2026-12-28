@@ -30,22 +30,63 @@ export const bridgeScenario = Effect.fn("TestScenario.bridge")(function* (short 
   return { home, bridge, starter, bridgeLayer, frontendLayer };
 });
 
-export const sessionScenario = Effect.gen(function* () {
+/** `renewalsWaitFor` holds back the result of each renewal, without the time limit of a control call. */
+export const sessionScenarioWith = Effect.fn("TestScenario.session")(function* (options: {
+  readonly renewalsWaitFor?: Effect.Effect<void>;
+}) {
   yield* TestClock.setTime(1_000_000);
   const scenario = yield* bridgeScenario();
   const approvals = controlledApproval();
+  let renewals = 0;
+  const frontendReaders: Array<() => void> = [];
+  const frontendLayer = Layer.effect(
+    DesktopFrontend.DesktopFrontend,
+    Effect.map(DesktopFrontend.DesktopFrontend, (frontend) =>
+      DesktopFrontend.DesktopFrontend.of({
+        ...frontend,
+        read: frontend.read.pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              for (const notify of frontendReaders.splice(0)) notify();
+            }),
+          ),
+        ),
+      }),
+    ),
+  ).pipe(Layer.provide(scenario.frontendLayer));
+  const bridgeLayer = Layer.effect(
+    BridgeControl.BridgeControl,
+    Effect.map(BridgeControl.BridgeControl, (bridge) =>
+      BridgeControl.BridgeControl.of({
+        ...bridge,
+        renewLease: (connection, lease) =>
+          Effect.suspend(() => {
+            renewals++;
+            return bridge.renewLease(connection, lease);
+          }).pipe(Effect.ensuring(options.renewalsWaitFor ?? Effect.void)),
+      }),
+    ),
+  ).pipe(Layer.provide(scenario.bridgeLayer));
   const layer = SessionServer.layer.pipe(
-    Layer.provide(Layer.mergeAll(scenario.bridgeLayer, scenario.frontendLayer, approvals.layer)),
+    Layer.provide(Layer.mergeAll(bridgeLayer, frontendLayer, approvals.layer)),
   );
   const scope = yield* Scope.fork(yield* Scope.Scope);
   const context = yield* Layer.buildWithScope(layer, scope);
   return {
     ...scenario,
     approvals,
+    renewals: () => renewals,
+    /** Each renewal reads the frontend first, so this shows when a waiting one gets its turn. */
+    nextFrontendRead: () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      frontendReaders.push(resolve);
+      return Effect.promise(() => promise);
+    },
     endpoint: Context.get(context, SessionServer.SessionServer).endpoint,
     stop: Scope.close(scope, Exit.void),
   };
 });
+export const sessionScenario = sessionScenarioWith({});
 
 export const begin = Effect.fn("TestScenario.begin")(function* (
   endpoint: Effect.Success<typeof sessionScenario>["endpoint"],

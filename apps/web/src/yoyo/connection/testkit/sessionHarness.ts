@@ -193,6 +193,7 @@ interface Request {
 export const harness = Effect.fn("SessionHarness.make")(function* () {
   const signer = yield* generateSigningKey();
   const sockets = yield* Queue.unbounded<Socket>();
+  const attempts = yield* Queue.unbounded<number>();
   const opened: Socket[] = [];
   const requests = yield* Queue.unbounded<Request>();
   const calls: Request[] = [];
@@ -211,6 +212,7 @@ export const harness = Effect.fn("SessionHarness.make")(function* () {
     openSocket: (port) =>
       Effect.gen(function* () {
         socketAttempts += 1;
+        yield* Queue.offer(attempts, socketAttempts);
         if (failOpening) return yield* new CompanionSocketClosed();
         const socket = yield* makeSocket(port);
         opened.push(socket);
@@ -272,6 +274,8 @@ export const harness = Effect.fn("SessionHarness.make")(function* () {
     request,
     signer,
     attempts: () => socketAttempts,
+    /** The number of the next attempt that no one has waited for. */
+    attempt: Queue.take(attempts),
     endpointReads: () => endpointReads,
     socket: Queue.take(sockets),
     setEndpoint: (publicKey: PairingKey["publicKey"], port: number) => {

@@ -136,19 +136,18 @@ it.effect("YR-03 reconnects immediately, then only retries an open page every 30
     yield* socket.close;
     yield* test.state((state) => state.status === "offline");
     expect(test.snapshots.some((state) => state.status === "reconnecting")).toBe(true);
-    expect(test.attempts()).toBe(2);
+    expect([yield* test.attempt, yield* test.attempt]).toEqual([1, 2]);
     yield* TestClock.adjust(60_000);
     expect(test.attempts()).toBe(2);
 
     yield* test.session.setPageOpen(true);
-    yield* TestClock.adjust(0);
-    expect(test.attempts()).toBe(3);
+    expect(yield* test.attempt).toBe(3);
     yield* TestClock.adjust(29_999);
     expect(test.attempts()).toBe(3);
     yield* TestClock.adjust(1);
-    expect(test.attempts()).toBe(4);
+    expect(yield* test.attempt).toBe(4);
     yield* TestClock.adjust(30_000);
-    expect(test.attempts()).toBe(5);
+    expect(yield* test.attempt).toBe(5);
     yield* test.session.setPageOpen(false);
     test.failOpening(false);
     yield* test.session.reconnect;

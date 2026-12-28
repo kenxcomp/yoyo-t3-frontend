@@ -5,7 +5,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
 
 import { openRenderer, rendererKeys } from "../testkit/renderer.ts";
-import { approve, begin, sessionScenario } from "../testkit/scenario.ts";
+import { approve, begin, sessionScenario, sessionScenarioWith } from "../testkit/scenario.ts";
 
 it.effect("YC-01 the approval code matches and the renderer can decrypt credentials", () =>
   Effect.gen(function* () {
@@ -175,24 +175,32 @@ it.effect(
 
 it.effect("YC-06 an alive answer that grows stale behind a held renewal cannot renew", () =>
   Effect.gen(function* () {
-    const env = yield* sessionScenario;
+    const held = Promise.withResolvers<void>();
+    const env = yield* sessionScenarioWith({
+      renewalsWaitFor: Effect.promise(() => held.promise),
+    });
+    yield* Effect.addFinalizer(() => Effect.sync(() => held.resolve()));
     const { renderer } = yield* approve(env);
     yield* renderer.connect(renderer.sid, 1);
     yield* renderer.credentials;
     yield* TestClock.adjust(15_000);
-    const unblock = env.bridge.hold("lease.renew");
     yield* renderer.alive(yield* renderer.tick);
     yield* env.bridge.next("lease.renew");
+    yield* env.bridge.replied("lease.renew");
     yield* TestClock.adjust(15_000);
     yield* renderer.alive(yield* renderer.tick);
+    yield* renderer.settled;
     yield* TestClock.adjust(31_000);
-    unblock();
-    yield* env.bridge.replied("lease.renew");
+    const staleTurn = env.nextFrontendRead();
+    held.resolve();
+    yield* staleTurn;
+    yield* renderer.settled;
+    expect(env.renewals()).toBe(1);
     yield* renderer.connect(renderer.sid, 2);
     let next = yield* renderer.next;
     while (next?.type === "tick") next = yield* renderer.next;
     expect(next?.type).toBe("credentials");
-    expect(env.bridge.calls.filter(({ op }) => op === "lease.renew")).toHaveLength(1);
+    expect(env.approvals.dialogs).toHaveLength(1);
   }),
 );
 
@@ -245,7 +253,7 @@ it.effect(
       const replacement = yield* begin(env.endpoint, renderer.keys, true);
       yield* replacement.expectMessage("paired");
       yield* resumed.closed;
-      yield* Effect.ignore(resumed.send({ type: "release" }));
+      yield* Effect.exit(resumed.send({ type: "release" }));
       yield* replacement.connect(replacement.sid, 1);
       yield* replacement.credentials;
       expect(env.approvals.dialogs).toHaveLength(2);
