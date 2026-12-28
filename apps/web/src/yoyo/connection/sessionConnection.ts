@@ -1,0 +1,329 @@
+import { BRIDGE_CONTRACT_VERSION } from "@t3tools/yoyo-link/bridge";
+import type { CredentialsPayload, YoyoContexts } from "@t3tools/yoyo-link/companion";
+import {
+  generateEncryptionKey,
+  generateSigningKey,
+  keyThumbprint,
+} from "@t3tools/yoyo-link/pairing";
+import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as FiberSet from "effect/FiberSet";
+import * as Scope from "effect/Scope";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+
+import { type BridgeConnection, makeBridgeConnection } from "./bridgeConnection";
+import { readContexts, readHub, sayHello } from "./bridgeRoutes";
+import {
+  type CompanionLink,
+  type CompanionPin,
+  openCompanionLink,
+  type WindowKeys,
+} from "./companionLink";
+import { approval, AttemptEnded, type Ending, offline, offlineReason } from "./ending";
+import type { YoyoConnectionView, YoyoSessionState } from "./model";
+import type { YoyoRequestError } from "./requestError";
+import { YoyoLocalState, YoyoTransport } from "./transport";
+
+const RETRY_AFTER = "30 seconds";
+/** So many losses without one hello in between are no restart. The next attempts then wait. */
+const LOSSES_IN_A_ROW = 10;
+
+export interface ReadyConnection {
+  readonly bridge: BridgeConnection;
+  readonly view: YoyoConnectionView;
+}
+
+const contextsKey = (contexts: YoyoContexts) => JSON.stringify(contexts);
+const ended = (ending: Ending) => new AttemptEnded({ ending });
+const requestEnded = (error: YoyoRequestError) => ended(offline(offlineReason(error.reason)));
+
+/**
+ * The connection of this window: one loop makes one attempt after another. Everything that ends
+ * an attempt or a ready connection goes through `lose`, which first forgets the credentials.
+ */
+export const makeSessionConnection = Effect.fnUntraced(function* (input: {
+  /** Runs once beside each ready connection. `sent` are the contexts of its attempt. */
+  readonly publishFirstFacts: (
+    ready: ReadyConnection,
+    sent: YoyoContexts,
+  ) => Effect.Effect<"published" | "unavailable">;
+}) {
+  const transport = yield* YoyoTransport;
+  const local = yield* YoyoLocalState;
+  const sessionScope = yield* Effect.scope;
+  const runFork = yield* FiberSet.makeRuntime<never>();
+  const state = yield* SubscriptionRef.make<YoyoSessionState>({ status: "starting" });
+  const show = (next: YoyoSessionState) => SubscriptionRef.set(state, next);
+
+  let isStarted = false;
+  let isPageOpen = false;
+  let keys: WindowKeys | null = null;
+  let pin: CompanionPin | null = null;
+  let link: { readonly to: CompanionLink; readonly scope: Scope.Closeable } | null = null;
+  let sentContexts: string | null = null;
+  let attempts = 0;
+  let lossesInARow = 0;
+  let offlineSince: number | null = null;
+  /** The last view, also while the connection is lost. */
+  let view: YoyoConnectionView | null = null;
+  let bridge: BridgeConnection | null = null;
+  let isReady = false;
+  let greeted: BridgeConnection | null = null;
+  let onLoss: ((ending: Ending) => void) | null = null;
+  let rest: {
+    readonly ending: Ending;
+    readonly wake: (mayAsk: boolean) => void;
+    readonly stopTimer: () => void;
+  } | null = null;
+
+  const lose = (ending: Ending) => {
+    // Waiting fibers can resume inside these calls, so everything is reset before them.
+    const lost = bridge;
+    const notify = onLoss;
+    bridge = null;
+    isReady = false;
+    onLoss = null;
+    lost?.drop();
+    notify?.(ending);
+  };
+  yield* Effect.addFinalizer(() => Effect.sync(() => bridge?.drop()));
+
+  const closeLink = Effect.suspend(() => {
+    const closing = link;
+    link = null;
+    sentContexts = null;
+    return closing === null ? Effect.void : Scope.close(closing.scope, Exit.void);
+  });
+
+  const updateView = Effect.fnUntraced(function* (
+    of: BridgeConnection,
+    change: Partial<YoyoConnectionView>,
+  ) {
+    if (!isReady || bridge !== of || view === null) return;
+    view = { ...view, ...change };
+    yield* show({ status: "ready", view });
+  });
+
+  const greet = Effect.fnUntraced(
+    function* (of: BridgeConnection, consumerId: string) {
+      greeted = of;
+      return yield* sayHello(of, consumerId);
+    },
+    (effect, of) =>
+      Effect.ensuring(
+        effect,
+        Effect.sync(() => {
+          if (greeted === of) greeted = null;
+        }),
+      ),
+  );
+  const greetAgain = (of: BridgeConnection, consumerId: string) =>
+    greet(of, consumerId).pipe(
+      Effect.flatMap((capability) => {
+        lossesInARow = 0;
+        const isSame =
+          capability.mode === view?.capability.mode && capability.reason === view.capability.reason;
+        return isSame ? Effect.void : updateView(of, { capability });
+      }),
+      Effect.ignore,
+    );
+
+  const adopt = (credentials: CredentialsPayload) => {
+    if (credentials.service.contractVersion !== BRIDGE_CONTRACT_VERSION) return null;
+    bridge = makeBridgeConnection({ transport, credentials, onLost: lose });
+    return bridge;
+  };
+
+  const openLink = Effect.fnUntraced(function* (mayAsk: boolean) {
+    yield* closeLink;
+    const endpoint = yield* transport.readEndpoint.pipe(
+      Effect.mapError((error) => ended(offline(error.reason))),
+    );
+    const thumbprint = yield* keyThumbprint(endpoint.publicKey).pipe(
+      Effect.mapError(() => ended(offline("endpoint_invalid"))),
+    );
+    const isRestarted = pin !== null && pin.thumbprint !== thumbprint;
+    pin = { publicKey: endpoint.publicKey, thumbprint };
+    if (isRestarted) return yield* ended(approval("companion_restarted"));
+    keys ??= yield* Effect.all({
+      sign: generateSigningKey(),
+      encrypt: generateEncryptionKey(),
+    }).pipe(Effect.orDie);
+    const consumerId = keys.sign.thumbprint;
+    const scope = yield* Scope.fork(sessionScope);
+    const to = yield* openCompanionLink({
+      transport,
+      port: endpoint.port,
+      pin,
+      keys,
+      locale: yield* local.locale,
+      resumeOnly: !mayAsk,
+      onApproval: (step, code) => show({ status: "approval", step, code }),
+      onTick: () => {
+        if (bridge === null) return false;
+        if (greeted !== bridge) runFork(greetAgain(bridge, consumerId));
+        return true;
+      },
+      onLeaseLost: () => {
+        // An old lease can also end while the next one is on its way.
+        if (bridge !== null) lose(offline("bridge_failed", "at_once"));
+      },
+      onEnd: (ending) => {
+        const isIdle = onLoss === null;
+        lose(ending);
+        if (isIdle) runFork(closeLink);
+      },
+    }).pipe(
+      Scope.provide(scope),
+      Effect.onError(() => Scope.close(scope, Exit.void)),
+    );
+    link = { to, scope };
+    return to;
+  });
+
+  const attempt = Effect.fnUntraced(function* (mayAsk: boolean) {
+    const to = link?.to.isOpen() === true ? link.to : yield* openLink(mayAsk);
+    if (view === null) yield* show({ status: "connecting" });
+    const contexts = yield* local.contexts;
+    sentContexts = contextsKey(contexts);
+    yield* to.sendContexts(contexts);
+    attempts += 1;
+    const held = yield* to.connect(attempts, adopt);
+    if (held === null) return yield* ended(offline("contract_unsupported", "manual"));
+    const { instanceId } = held;
+    if (view !== null && view.instanceId !== instanceId) {
+      // Its handles belong to the instance that is gone.
+      view = { ...view, instanceId, contexts: { repositories: [] }, facts: "pending" };
+      yield* show({ status: "reconnecting", view });
+    }
+    const next = yield* Effect.all({
+      capability: greet(held, to.consumerId),
+      contexts: readContexts(held),
+      hub: readHub(held),
+    }).pipe(Effect.mapError(requestEnded));
+    if (bridge !== held) return yield* Effect.never;
+    view = { instanceId, ...next, facts: "pending" };
+    isReady = true;
+    offlineSince = null;
+    yield* show({ status: "ready", view });
+    runFork(
+      input
+        .publishFirstFacts({ bridge: held, view }, contexts)
+        .pipe(Effect.flatMap((facts) => updateView(held, { facts }))),
+    );
+  });
+
+  /** Waits for the user, the page or the timer. True if the user has asked for a dialog. */
+  const waitForWake = Effect.fnUntraced(function* (ending: Ending) {
+    const woken = yield* Deferred.make<boolean>();
+    const wake = (mayAsk: boolean) => {
+      Deferred.doneUnsafe(woken, Effect.succeed(mayAsk));
+    };
+    const retries = ending.status === "offline" && ending.next !== "manual" && isPageOpen;
+    const timer = retries
+      ? yield* Effect.sleep(RETRY_AFTER).pipe(
+          Effect.andThen(Effect.sync(() => wake(false))),
+          Effect.forkChild({ startImmediately: true }),
+        )
+      : null;
+    rest = { ending, wake, stopTimer: () => timer?.interruptUnsafe() };
+    if (ending.status === "approval") {
+      yield* showApproval(ending);
+    } else {
+      offlineSince ??= yield* Clock.currentTimeMillis;
+      yield* show({ status: "offline", since: offlineSince, reason: ending.reason });
+    }
+    const mayAsk = yield* Deferred.await(woken);
+    rest = null;
+    if (timer !== null) yield* Fiber.interrupt(timer);
+    return mayAsk;
+  });
+  /** Nothing of the old pairing is shown again. */
+  const showApproval = ({ step }: Ending & { readonly status: "approval" }) => {
+    view = null;
+    offlineSince = null;
+    return show({ status: "approval", step, code: null });
+  };
+
+  const run = Effect.gen(function* () {
+    // Only a click may open a dialog, and the first visit of the page is one.
+    let mayAsk = true;
+    while (true) {
+      yield* show(view === null ? { status: "starting" } : { status: "reconnecting", view });
+      const lost = yield* Deferred.make<never, AttemptEnded>();
+      onLoss = (ending) => Deferred.doneUnsafe(lost, Effect.fail(ended(ending)));
+      let wasReady = false;
+      const { ending }: AttemptEnded = yield* attempt(mayAsk).pipe(
+        Effect.catchDefect(() =>
+          Effect.logError("An attempt of the Yoyo session failed unexpectedly.").pipe(
+            Effect.andThen(ended(offline("companion_unreachable"))),
+          ),
+        ),
+        Effect.raceFirst(Deferred.await(lost)),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            wasReady = true;
+          }),
+        ),
+        Effect.andThen(Deferred.await(lost)),
+        Effect.flip,
+      );
+      lose(ending);
+      if (link?.to.isOpen() === false) yield* closeLink;
+      mayAsk = false;
+      const isAtOnce = ending.status === "offline" && ending.next === "at_once";
+      if (wasReady && isAtOnce && lossesInARow < LOSSES_IN_A_ROW) {
+        lossesInARow += 1;
+        continue;
+      }
+      mayAsk = yield* waitForWake(ending);
+    }
+  });
+
+  /** Changed contexts of an open page. The companion passes them on at once. */
+  const shareContexts = Effect.gen(function* () {
+    if (!isPageOpen || sentContexts === null) return;
+    const contexts = yield* local.contexts;
+    const text = contextsKey(contexts);
+    if (link === null || sentContexts === null || text === sentContexts) return;
+    sentContexts = text;
+    yield* link.to.sendContexts(contexts).pipe(Effect.ignore);
+  });
+
+  return {
+    state,
+    ready: (): ReadyConnection | null =>
+      isReady && bridge !== null && view !== null ? { bridge, view } : null,
+    updateView,
+    shareContexts,
+    setPageOpen: Effect.fnUntraced(function* (open: boolean) {
+      isPageOpen = open;
+      if (!open) return rest?.stopTimer();
+      if (!isStarted) {
+        isStarted = true;
+        runFork(run);
+        return;
+      }
+      if (rest?.ending.status === "offline" && rest.ending.next !== "manual") rest.wake(false);
+      yield* shareContexts;
+    }),
+    askAgain: Effect.sync(() => rest?.wake(true)),
+    reconnect: Effect.sync(() => {
+      if (rest?.ending.status === "offline") rest.wake(false);
+    }),
+    release: Effect.gen(function* () {
+      if (!isStarted) return;
+      const ending = approval("pairing_ended");
+      lose(ending);
+      if (link !== null) yield* link.to.release;
+      yield* closeLink;
+      if (rest === null) return;
+      rest.stopTimer();
+      rest = { ...rest, ending };
+      yield* showApproval({ status: "approval", step: "pairing_ended" });
+    }),
+  };
+});

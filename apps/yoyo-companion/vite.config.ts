@@ -7,6 +7,7 @@ export default defineConfig({
     clean: true,
     // `install` copies one file, so nothing may stay outside of it.
     deps: { alwaysBundle: () => true, onlyBundle: false },
+    banner: { js: "#!/usr/bin/env node\n" },
     outputOptions: { codeSplitting: false },
   },
 });
