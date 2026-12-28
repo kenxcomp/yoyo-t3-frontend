@@ -100,7 +100,10 @@ class SnapshotKey extends Data.Class<{
   readonly cwd: string;
 }> {}
 
-/** Asks the server for the workspace snapshot, as the composer does. Null without one. */
+/**
+ * Asks the server for the workspace snapshot, as the composer does. Null if the request fails. Not
+ * every driver scans folders. Then there is no snapshot, and the machine's models are valid.
+ */
 const readWorkspaceModels = ({ environmentId, instanceId, cwd }: SnapshotKey) =>
   serverEnvironment.refreshProviders
     .run(appAtomRegistry, {
@@ -111,8 +114,9 @@ const readWorkspaceModels = ({ environmentId, instanceId, cwd }: SnapshotKey) =>
       Effect.timeout(SNAPSHOT_LIMIT),
       Effect.map(({ providers }) => {
         const provider = providers.find((candidate) => candidate.instanceId === instanceId);
-        const snapshot = provider?.workspaceSnapshots?.find((candidate) => candidate.cwd === cwd);
-        return snapshot === undefined ? null : { models: snapshot.models };
+        if (provider === undefined) return null;
+        const snapshot = provider.workspaceSnapshots?.find((candidate) => candidate.cwd === cwd);
+        return { models: snapshot?.models };
       }),
       Effect.catchCause(() => Effect.succeed(null)),
     );
