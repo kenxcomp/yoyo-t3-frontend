@@ -1,4 +1,5 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import type { HubAnswer, HubItem } from "@t3tools/yoyo-link/hub";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -10,7 +11,9 @@ import { useEffect, useState } from "react";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import * as BrowserAttempts from "../delivery/browserAttempts";
+import type { CleanupTask, Delivery, Submission } from "../delivery/delivery";
 import * as T3ThreadAccess from "../delivery/t3ThreadAccess";
+import type { ConversationTarget } from "../modulePlace";
 import * as BrowserTransport from "./browserTransport";
 import * as LocalState from "./localState";
 import type { YoyoSessionState } from "./model";
@@ -24,6 +27,12 @@ const yoyoSessionStateAtom = Atom.make<YoyoSessionState>({ status: "starting" })
   Atom.withLabel("yoyo-session-state"),
 );
 
+const NO_DELIVERIES: ReadonlyMap<string, Delivery> = new Map();
+const yoyoDeliveriesAtom = Atom.make(NO_DELIVERIES).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("yoyo-deliveries"),
+);
+
 const made = Deferred.makeUnsafe<YoyoSession>();
 let isMade = false;
 
@@ -35,6 +44,12 @@ const keepSession = Effect.gen(function* () {
     runFork(session.release);
   });
   yield* Deferred.succeed(made, session);
+  yield* SubscriptionRef.changes(session.deliveries.state).pipe(
+    Stream.runForEach((deliveries) =>
+      Effect.sync(() => appAtomRegistry.set(yoyoDeliveriesAtom, deliveries)),
+    ),
+    Effect.forkScoped,
+  );
   yield* SubscriptionRef.changes(session.state).pipe(
     Stream.runForEach((state) =>
       Effect.sync(() => appAtomRegistry.set(yoyoSessionStateAtom, state)),
@@ -67,6 +82,19 @@ const yoyoActions = {
   askAgain: () => inSession((session) => session.askAgain),
   reconnect: () => inSession((session) => session.reconnect),
   refreshHub: () => inSession((session) => session.refreshHub),
+  refreshGroups: () => inSession((session) => session.refreshGroups),
+  watchModule: (module: "hub" | "groups" | null) =>
+    inSession((session) => session.watchModule(module)),
+  conversationOf: (target: ConversationTarget) =>
+    inSession((session) => session.conversationOf(target)),
+  prepareAnswer: (item: HubItem, answer: HubAnswer) =>
+    inSession((session) => session.deliveries.prepareAnswer(item, answer)),
+  submit: (submission: Submission) => inSession((session) => session.deliveries.submit(submission)),
+  checkAgain: (key: string) => inSession((session) => session.deliveries.checkAgain(key)),
+  lookAgain: (key: string) => inSession((session) => session.deliveries.lookAgain(key)),
+  lookAtCleanup: (task: CleanupTask) => inSession((session) => session.wrapUp.look(task)),
+  startCleanup: (...given: Parameters<YoyoSession["wrapUp"]["start"]>) =>
+    inSession((session) => session.wrapUp.start(...given)),
   enableInstruction: () => inSession((session) => session.enableInstruction),
   publishFacts: (target: YoyoFactsTarget) => inSession((session) => session.publishFacts(target)),
   operation: (operationId: string) => inSession((session) => session.operation(operationId)),
@@ -75,6 +103,14 @@ const yoyoActions = {
 export function useYoyoSession() {
   return { state: useAtomValue(yoyoSessionStateAtom), actions: yoyoActions };
 }
+
+export const useYoyoDeliveries = (): ReadonlyMap<string, Delivery> =>
+  useAtomValue(yoyoDeliveriesAtom);
+
+const HUB_IDLE_ATOM = Atom.make(false).pipe(Atom.withLabel("yoyo-hub-working:none"));
+
+/** Whether the hub's conversation has an active or queued run. Its button enables itself. */
+export const useHubWorking = (_threadId: string | null): boolean => useAtomValue(HUB_IDLE_ATOM);
 
 export interface YoyoFactsTarget {
   readonly checkoutId: string;
