@@ -121,12 +121,9 @@ const writeNewVersion = Effect.fnUntraced(function* (target: string, payload: Pa
     prefix: `${STAGING_PREFIX}${payload.manifest.id}-`,
   });
   yield* Effect.gen(function* () {
-    // First, because it names what a later run may remove if this one ends too early.
-    yield* writeNewFile(
-      path.join(staging, MANIFEST_FILE_NAME),
-      new TextEncoder().encode(payload.manifestText),
-      MANIFEST_MODE,
-    );
+    // First and in one step, because it proves to a later run which files here are ours.
+    const manifest = path.join(staging, MANIFEST_FILE_NAME);
+    yield* writeFileAtomically(manifest, payload.manifestText, MANIFEST_MODE);
     for (const folder of payloadFolders(payload.manifest.files)) {
       yield* fileSystem.makeDirectory(path.join(staging, folder));
     }
@@ -153,10 +150,6 @@ const repairVersion = Effect.fnUntraced(function* (target: string, payload: Payl
     yield* fileSystem.makeDirectory(path.dirname(at), { recursive: true });
     yield* writeFileAtomically(at, yield* contentOf(payload, file), modeOf(file));
   }
-  if ((yield* readManifest(target))?.manifest.id !== payload.manifest.id) {
-    const at = path.join(target, MANIFEST_FILE_NAME);
-    yield* writeFileAtomically(at, payload.manifestText, MANIFEST_MODE);
-  }
   if (damaged.length > 0) yield* requireIntact(target, payload);
 });
 
@@ -168,7 +161,8 @@ export const ensureVersion = Effect.fn("Payload.ensureVersion")(function* (paylo
   const target = path.join(versions, payload.manifest.id);
   const write = Effect.gen(function* () {
     yield* fileSystem.makeDirectory(versions, { recursive: true });
-    const isNew = (yield* entryAt(target)) === null;
+    // An empty folder is replaced too, and the system refuses that for any other one.
+    const isNew = (yield* readManifest(target)) === null;
     yield* isNew ? writeNewVersion(target, payload) : repairVersion(target, payload);
   });
   yield* onPath(target, write);

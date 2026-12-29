@@ -69,10 +69,11 @@ looks at what is really there and finishes it.
 - **`uninstall` keeps a version folder that a process still names**, and never ends a bridge that doesn't
   run from our own folder. A bridge is asked by its instance ID, because another one can have taken its
   place since the check.
-- **A name or a place never proves that a file is ours.** Setup replaces or removes something only if its
-  content, a manifest or the text of a link proves it, and keeps and names the rest. That is why the
-  manifest is the first file of a new version folder. The only exceptions are the temporary names of
-  setup itself, `<file>.yoyo-tmp` and the ones of its lock.
+- **A name or a place never proves that a file is ours, and neither does a file beside it.** Setup
+  replaces or removes something only if its own content or the text of a link proves it, and keeps and
+  names the rest. For a version folder the manifest is that proof, so it is the first file that is written
+  and the last one that is removed. The only exceptions are the temporary names of setup itself,
+  `<file>.yoyo-tmp` and the ones of its lock.
 - **Python always runs without writing bytecode.** The bridge can be the user's own installation, and its
   owner may compare or update that folder with Git.
 

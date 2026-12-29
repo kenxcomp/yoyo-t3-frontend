@@ -13,7 +13,7 @@ import { CompanionSettings } from "../src/CompanionConfig.ts";
 import { CompanionHost } from "../src/CompanionHost.ts";
 import { installedPaths } from "../src/installedPaths.ts";
 import { renderLaunchAgent } from "../src/launchAgent.ts";
-import { LaunchControl } from "../src/LaunchControl.ts";
+import { LAUNCH_AGENT_LABEL, LaunchControl } from "../src/LaunchControl.ts";
 import * as SetupModule from "../src/setup/Setup.ts";
 import { SetupError, type SetupErrorReason } from "../src/setup/SetupError.ts";
 import { temporaryHome } from "./home.ts";
@@ -149,6 +149,8 @@ const encodeManual = Schema.encodeSync(
 );
 const decodeSettings = Schema.decodeUnknownEffect(Schema.fromJsonString(CompanionSettings));
 
+export const MANUAL_BUNDLE = `export const label = "${LAUNCH_AGENT_LABEL}";\n`;
+
 export const seedManual = Effect.fn("SetupFixture.seedManual")(function* (
   env: SetupFixture,
   python = env.python,
@@ -164,7 +166,7 @@ export const seedManual = Effect.fn("SetupFixture.seedManual")(function* (
       },
     ),
   );
-  yield* put(env.paths.manualBundle, "export {};\n");
+  yield* put(env.paths.manualBundle, MANUAL_BUNDLE);
   yield* put(env.paths.manualConfig, encodeManual({ bridge, python, t3Home }), 0o600);
   yield* put(
     env.paths.plist,
@@ -259,6 +261,7 @@ export const recoverUninstall = Effect.fn("SetupFixture.recoverUninstall")(funct
       env.paths.setup,
       env.paths.lock,
       NodePath.join(env.paths.versions, version, "setup"),
+      NodePath.join(env.paths.versions, version, "manifest.json"),
     ];
     expect(
       left

@@ -129,7 +129,7 @@ it.live.each(["companion.mjs", "config.json", "manifest.json"])(
       const file = NodePath.join(env.paths.versions, env.payload.id, name);
       yield* put(file, "keep me\n");
       const before = yield* snapshot(env.home);
-      yield* refusal(env.install(), "foreign_file", file);
+      yield* refusal(env.install(), "foreign_file", NodePath.dirname(file));
       expect(yield* snapshot(env.home)).toEqual(before);
     }),
 );

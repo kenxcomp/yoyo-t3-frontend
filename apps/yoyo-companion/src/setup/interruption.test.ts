@@ -15,6 +15,7 @@ import { cutServices } from "../../testkit/setupCuts.ts";
 import {
   absent,
   installedState,
+  MANUAL_BUNDLE,
   put,
   read,
   recoverUninstall,
@@ -66,7 +67,7 @@ const invariant = Effect.fn("SetupFixture.invariant")(function* (
   if (plist) {
     const text = yield* read(env.paths.plist);
     if (text.includes(env.paths.manualBundle)) {
-      expect(yield* read(env.paths.manualBundle)).toBe("export {};\n");
+      expect(yield* read(env.paths.manualBundle)).toBe(MANUAL_BUNDLE);
     } else {
       const named = payloads.find(({ id }) =>
         text.includes(NodePath.join(env.paths.versions, id, "companion.mjs")),
@@ -292,8 +293,12 @@ it.live("YB-13 rejects a parallel setup and takes over a stale lock", () =>
       yield* Deferred.succeed(resume, undefined);
       yield* Fiber.join(pending);
     }
-    for (const file of [env.paths.published, env.paths.lock]) {
-      yield* put(file, "my own notes\n", 0o600);
+    const shaped = JSON.stringify({ path: "my own", thumbprint: "notes" });
+    for (const [file, text] of [
+      [env.paths.published, shaped],
+      [env.paths.lock, "my own notes\n"],
+    ] as const) {
+      yield* put(file, text, 0o600);
       yield* refusal(env.install(), "foreign_file", file);
       yield* remove(file);
     }

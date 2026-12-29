@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import { CONFIG_FILE_NAME } from "../CompanionConfig.ts";
@@ -8,32 +9,21 @@ import { entryAt, TEMPORARY_SUFFIX } from "../files.ts";
 import { installedPaths } from "../installedPaths.ts";
 import { onPath } from "./onPath.ts";
 import { isVersionId } from "./ownPaths.ts";
-import {
-  BUNDLE_FILE_NAME,
-  MANIFEST_FILE_NAME,
-  type PayloadFile,
-  SETUP_FILE_NAME,
-} from "./payload.ts";
+import { BUNDLE_FILE_NAME, MANIFEST_FILE_NAME, SETUP_FILE_NAME } from "./payload.ts";
 import { payloadFolders, readManifest, stagedVersion } from "./payloadFiles.ts";
 import { isRehearsal, removeRehearsedLinks } from "./SkillLinks.ts";
 
 const PYTHON_CACHE = "__pycache__";
 /** `<module>.<interpreter>.pyc`, and with a number at the end while Python writes it. */
 const CACHED_MODULE = /^([^.]+)\.[\w-]+(?:\.opt-[0-9a-z]+)?\.pyc(?:\.\d+)?$/u;
+/** The third and the fourth byte of each compiled file, whatever the version of Python is. */
+const CACHE_MAGIC = "\r\n";
 /**
- * Removed at the end, so that an interrupted removal can start again from them: the manifest proves
- * that a folder is ours, and `<root>/setup` proves it for the one whose program it runs. That command
- * looks for the bundle and then starts the setup file, so the setup file goes last.
+ * Removed at the end, so that an interrupted removal can start again from them: `<root>/setup` looks
+ * for the bundle and then starts the setup file, and the manifest proves until the end that the
+ * folder is ours.
  */
-const KEPT_LONGEST = [CONFIG_FILE_NAME, SETUP_FILE_NAME, BUNDLE_FILE_NAME, MANIFEST_FILE_NAME];
-const KEPT_LONGEST_BY_SETUP = [
-  CONFIG_FILE_NAME,
-  MANIFEST_FILE_NAME,
-  BUNDLE_FILE_NAME,
-  SETUP_FILE_NAME,
-];
-/** What an interrupted removal can leave after the manifest. */
-const KEPT_AFTER_MANIFEST = [BUNDLE_FILE_NAME, SETUP_FILE_NAME];
+const KEPT_LONGEST = [CONFIG_FILE_NAME, BUNDLE_FILE_NAME, SETUP_FILE_NAME, MANIFEST_FILE_NAME];
 
 interface VersionContent {
   readonly files: Array<string>;
@@ -42,11 +32,28 @@ interface VersionContent {
   readonly foreign: Array<string>;
 }
 
-/** Whether Python made the file in a cache folder from a script of ours. */
-const isCacheOf = (files: ReadonlySet<string>, cache: string, name: string) => {
-  const module = CACHED_MODULE.exec(name)?.[1];
-  return module !== undefined && files.has(`${cache.slice(0, -PYTHON_CACHE.length)}${module}.py`);
-};
+/** Whether Python made the file in a cache folder of this version from one of its scripts. */
+const isCompiled = Effect.fnUntraced(function* (
+  folder: string,
+  files: ReadonlySet<string>,
+  relative: string,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const cache = path.dirname(relative);
+  const module = CACHED_MODULE.exec(path.basename(relative))?.[1];
+  if (path.basename(cache) !== PYTHON_CACHE || module === undefined) return false;
+  if (!files.has(path.join(path.dirname(cache), `${module}.py`))) return false;
+  const start = yield* Effect.scoped(
+    fileSystem
+      .open(path.join(folder, relative), { flag: "r", noFollow: true })
+      .pipe(Effect.flatMap((file) => file.readAlloc(4))),
+  );
+  return Option.match(start, {
+    onNone: () => true,
+    onSome: (bytes) => new TextDecoder("latin1").decode(bytes.subarray(2)) === CACHE_MAGIC,
+  });
+});
 
 /** Sorts what is in a version folder, without following a link. All paths are relative. */
 const contentOf = Effect.fnUntraced(function* (
@@ -65,10 +72,11 @@ const contentOf = Effect.fnUntraced(function* (
       const written = relative.endsWith(TEMPORARY_SUFFIX)
         ? relative.slice(0, -TEMPORARY_SUFFIX.length)
         : relative;
-      const isOurFile =
-        files.has(relative) || files.has(written) || (isCache && isCacheOf(files, at, name));
       const isOurFolder = folders.has(relative) || (name === PYTHON_CACHE && !isCache);
-      if (type === "File" && isOurFile) {
+      if (
+        type === "File" &&
+        (files.has(relative) || files.has(written) || (yield* isCompiled(folder, files, relative)))
+      ) {
         content.files.push(relative);
       } else if (type === "Directory" && isOurFolder) {
         content.folders.push(relative);
@@ -91,47 +99,36 @@ export const removeOwnFolder = Effect.fnUntraced(function* (folder: string) {
   return left.map((name) => path.join(folder, name));
 });
 
-/** Removes the known files of a folder of ours. Returns what somebody else put there, which stays. */
-const removeKnown = Effect.fnUntraced(function* (
-  folder: string,
-  listed: ReadonlyArray<PayloadFile>,
-  keptLongest: ReadonlyArray<string>,
-) {
+/**
+ * Removes a finished or unfinished version if its manifest proves that it is the one with this ID.
+ * Returns what somebody else put there, which stays.
+ */
+const removeVersion = Effect.fn("RemoveVersions.one")(function* (folder: string, id: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const found = yield* readManifest(folder);
+  if (found?.manifest.id !== id) {
+    const unfinished = path.join(folder, `${MANIFEST_FILE_NAME}${TEMPORARY_SUFFIX}`);
+    if ((yield* entryAt(unfinished))?.type === "File") yield* fileSystem.remove(unfinished);
+    return (yield* removeOwnFolder(folder)).length > 0 ? [folder] : [];
+  }
+  const { files } = found.manifest;
   const content = yield* contentOf(
     folder,
-    new Set([...listed.map((file) => file.path), ...keptLongest]),
-    new Set(payloadFolders(listed)),
+    new Set([...files.map((file) => file.path), ...KEPT_LONGEST]),
+    new Set(payloadFolders(files)),
   );
   const remove = (relative: string) => fileSystem.remove(path.join(folder, relative));
-  for (const file of content.files) if (!keptLongest.includes(file)) yield* remove(file);
+  for (const file of content.files) if (!KEPT_LONGEST.includes(file)) yield* remove(file);
   for (const inner of content.folders.toReversed()) {
     if (!content.foreign.some((entry) => entry.startsWith(`${inner}/`))) yield* remove(inner);
   }
-  for (const file of keptLongest) if (content.files.includes(file)) yield* remove(file);
+  for (const file of KEPT_LONGEST) if (content.files.includes(file)) yield* remove(file);
   if (content.foreign.length === 0) yield* fileSystem.remove(folder);
   return content.foreign.map((entry) => path.join(folder, entry));
 });
 
-const removeVersion = Effect.fn("RemoveVersions.one")(function* (
-  folder: string,
-  isNamedBySetup: boolean,
-) {
-  const path = yield* Path.Path;
-  const found = yield* readManifest(folder);
-  if (found?.manifest.id === path.basename(folder)) {
-    const keptLongest = isNamedBySetup ? KEPT_LONGEST_BY_SETUP : KEPT_LONGEST;
-    return yield* removeKnown(folder, found.manifest.files, keptLongest);
-  }
-  if (isNamedBySetup) return yield* removeKnown(folder, [], KEPT_AFTER_MANIFEST);
-  return (yield* removeOwnFolder(folder)).length > 0 ? [folder] : [];
-});
-
-/**
- * Takes away what an ended run left among the versions. The name alone proves nothing, so only what
- * the manifest in it lists, or links of ours, go. Returns the rest, and null for another folder.
- */
+/** Takes away what an ended run left. Returns the rest, and null if the folder is something else. */
 const removeUnfinishedFolder = Effect.fnUntraced(function* (folder: string) {
   const path = yield* Path.Path;
   const name = path.basename(folder);
@@ -141,11 +138,7 @@ const removeUnfinishedFolder = Effect.fnUntraced(function* (folder: string) {
     return yield* removeOwnFolder(folder);
   }
   const version = stagedVersion(name);
-  if (version === null) return null;
-  const found = yield* readManifest(folder);
-  const listed = found?.manifest.id === version ? found.manifest.files : [];
-  // The manifest itself can be cut in the middle.
-  return yield* removeKnown(folder, listed, [MANIFEST_FILE_NAME]);
+  return version === null ? null : yield* removeVersion(folder, version);
 });
 
 export const removeUnfinished = Effect.fn("RemoveVersions.unfinished")(function* () {
@@ -180,10 +173,12 @@ export const removeVersions = Effect.fn("RemoveVersions.all")(function* (input: 
     } else if (name === input.namedBySetup) {
       last.push(at);
     } else if (!input.used.includes(name)) {
-      foreign.push(...(yield* onPath(at, removeVersion(at, false))));
+      foreign.push(...(yield* onPath(at, removeVersion(at, name))));
     }
   }
   if (input.used.length > 0) return foreign;
-  for (const at of last) foreign.push(...(yield* onPath(at, removeVersion(at, true))));
+  for (const at of last) {
+    foreign.push(...(yield* onPath(at, removeVersion(at, path.basename(at)))));
+  }
   return foreign;
 });

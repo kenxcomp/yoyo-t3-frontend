@@ -57,7 +57,11 @@ const SMALL_FILE = { maxBytes: 64 * 1024 };
 /** T3 reads it for the page, and it holds nothing secret. */
 const ENDPOINT_FILE_MODE = 0o644;
 
-const PublishedRecord = Schema.Struct({ path: Schema.String, thumbprint: Schema.String });
+const PublishedRecord = Schema.Struct({
+  path: Schema.String.check(Schema.isEndingWith(`/${ENDPOINT_FILE_NAME}`)),
+  /** SHA-256 in Base64url. */
+  thumbprint: Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u)),
+});
 type PublishedRecord = typeof PublishedRecord.Type;
 const decodeRecord = Schema.decodeUnknownOption(Schema.fromJsonString(PublishedRecord));
 export const isPublishedRecord = (text: string) => Option.isSome(decodeRecord(text));

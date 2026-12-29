@@ -9,6 +9,7 @@ import { expect } from "vite-plus/test";
 import { listing, realPackage } from "../../testkit/payload.ts";
 import { pythonStart, scriptAt, statusOf } from "../../testkit/pythonBridge.ts";
 import { absent, installedState, link, put, refusal, setupFixture } from "../../testkit/setup.ts";
+import * as Log from "../log.ts";
 import { uninstallSummary } from "./summary.ts";
 import { Setup } from "./Setup.ts";
 
@@ -67,23 +68,33 @@ it.live("YB-06 keeps files of others in folders and under names that setup uses 
     const cached = NodePath.join(scripts, "__pycache__/t3-native-bridge.cpython-311.pyc");
     const own = [
       NodePath.join(versions, ".new-backup/notes"),
+      NodePath.join(versions, `.new-${env.payload.id}-abc124/manifest.json`),
       NodePath.join(versions, `.new-${env.payload.id}-abc123/notes`),
       NodePath.join(versions, ".new-skills-abc123/skills/notes"),
       NodePath.join(scripts, "__pycache__/notes"),
       NodePath.join(scripts, "__pycache__/notes.cpython-311.pyc"),
+      NodePath.join(scripts, "__pycache__/t3-native-bridge.cpython-312.pyc"),
       NodePath.join(support, "companion.mjs"),
-      NodePath.join(support, "config.json"),
       NodePath.join(logs, "companion.log"),
     ];
-    for (const file of own) yield* put(file, "keep me\n", 0o600);
-    yield* put(cached, "bytecode");
+    // The second line of the log and the settings beside the program are of the kind that is ours.
+    const started = "2026-01-01T00:00:00.000Z started\n";
+    for (const file of own) yield* put(file, `2026-01-01T00:00:00Z keep me\n${started}`, 0o600);
+    const settings = { bridge: "bridge", python: env.python, t3Home: env.config.t3Home };
+    yield* put(env.paths.manualConfig, JSON.stringify(settings), 0o600);
+    yield* put(cached, "\u000b\u000c\r\nbytecode");
     const kept = Effect.forEach(own, snapshot);
     const before = yield* kept;
     yield* env.install();
+    // What the helper does with its log when it starts.
+    yield* Log.logEvent("started").pipe(
+      Effect.provide(Log.layer.pipe(Layer.provide(env.hostLayer()))),
+    );
     expect(yield* kept).toEqual(before);
     const report = yield* env.uninstall;
     expect(yield* kept).toEqual(before);
     yield* absent(cached);
+    yield* absent(env.paths.manualConfig);
     yield* absent(scriptAt(workflow(NodePath.join(versions, env.payload.id))));
     for (const file of own) {
       expect(report.foreignFiles.some((named) => file.startsWith(named))).toBe(true);

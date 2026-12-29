@@ -6,22 +6,31 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import { CompanionHost } from "./CompanionHost.ts";
-import { entryAt, PRIVATE_FILE, PRIVATE_FOLDER, writeFileAtomically } from "./files.ts";
+import {
+  entryAt,
+  PRIVATE_FILE,
+  PRIVATE_FOLDER,
+  readOwnFile,
+  writeFileAtomically,
+} from "./files.ts";
 import { installedPaths } from "./installedPaths.ts";
 
 const LOG_LIMIT_BYTES = 1024 * 1024;
 
-type CompanionEvent =
-  | "started"
-  | "stopped"
-  | "endpoint_published"
-  | "endpoint_failed"
-  | "pairing_approved"
-  | "pairing_refused"
-  | "pairing_ended"
-  | "lease_issued"
-  | "lease_ended"
-  | "connect_failed";
+const EVENTS = [
+  "started",
+  "stopped",
+  "endpoint_published",
+  "endpoint_failed",
+  "pairing_approved",
+  "pairing_refused",
+  "pairing_ended",
+  "lease_issued",
+  "lease_ended",
+  "connect_failed",
+] as const;
+type CompanionEvent = (typeof EVENTS)[number];
+const UNEXPECTED = "unexpected_log";
 
 /** The log holds names of events and closed codes only, never an error, a path or an identifier. */
 export const logEvent = (event: CompanionEvent, code?: string) =>
@@ -34,31 +43,27 @@ const eventLogger = Logger.make<unknown, string>(({ date, message }) => {
   const parts = Array.isArray(message) ? message : [message];
   const [text] = parts;
   const isEvent = parts.length === 1 && typeof text === "string" && EVENT_LINE.test(text);
-  return `${date.toISOString()} ${isEvent ? text : "unexpected_log"}`;
+  return `${date.toISOString()} ${isEvent ? text : UNEXPECTED}`;
 });
 
-const FIRST_LINE = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z [a-z_]+/u;
-/** Whether the file starts like a log of ours, or is empty. */
+const LOG_LINE = new RegExp(
+  `^\\d{4}-\\d{2}-\\d{2}T[\\d:]{8}\\.\\d{3}Z (?:${[...EVENTS, UNEXPECTED].join("|")})(?: [a-z_]+)?$`,
+  "u",
+);
+const READABLE_LOG = { maxBytes: 16 * LOG_LIMIT_BYTES };
+
+/** Whether each line of the file is one of ours. The last one can be cut. */
 export const isOwnLog = Effect.fnUntraced(function* (log: string) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  if ((yield* entryAt(log))?.type !== "File") return false;
-  const start = yield* Effect.scoped(
-    fileSystem
-      .open(log, { flag: "r", noFollow: true })
-      .pipe(Effect.flatMap((file) => file.readAlloc(64))),
-  );
-  return Option.match(start, {
-    onNone: () => true,
-    onSome: (bytes) => FIRST_LINE.test(new TextDecoder().decode(bytes)),
-  });
+  const text = yield* readOwnFile(log, READABLE_LOG).pipe(Effect.orElseSucceed(() => null));
+  if (text === null) return false;
+  const lines = text.split("\n");
+  const rest = lines.pop() ?? "";
+  return lines.every((line) => LOG_LINE.test(line)) && /^[\w:. -]{0,80}$/u.test(rest);
 });
 
 const cutLog = Effect.fnUntraced(function* (log: string) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const info = yield* entryAt(log);
-  if (info === null) return;
-  if (info.type !== "File") return yield* fileSystem.remove(log);
-  const size = Number(info.size);
+  const size = Number((yield* fileSystem.lstat(log)).size);
   if (size <= LOG_LIMIT_BYTES) return;
   const tail = yield* Effect.scoped(
     Effect.gen(function* () {
@@ -78,7 +83,11 @@ export const layer = Layer.unwrap(
     const fileSystem = yield* FileSystem.FileSystem;
     const { log, logs } = installedPaths(yield* CompanionHost, yield* Path.Path);
     yield* fileSystem.makeDirectory(logs, { recursive: true, mode: PRIVATE_FOLDER });
-    yield* cutLog(log);
+    if ((yield* entryAt(log)) !== null) {
+      // Better no log than lines in a file of somebody else.
+      if (!(yield* isOwnLog(log))) return Logger.layer([]);
+      yield* cutLog(log);
+    }
     return Logger.layer([Logger.toFile(eventLogger, log, { mode: PRIVATE_FILE })]);
   }),
 );
