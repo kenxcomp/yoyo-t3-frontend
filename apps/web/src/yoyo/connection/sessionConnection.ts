@@ -1,5 +1,9 @@
 import { BRIDGE_CONTRACT_VERSION, type BridgeContexts } from "@t3tools/yoyo-link/bridge";
-import type { CredentialsPayload, YoyoContexts } from "@t3tools/yoyo-link/companion";
+import {
+  type CredentialsPayload,
+  HELPER_REVISION,
+  type YoyoContexts,
+} from "@t3tools/yoyo-link/companion";
 import {
   generateEncryptionKey,
   generateSigningKey,
@@ -11,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FiberSet from "effect/FiberSet";
+import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -22,7 +27,14 @@ import {
   openCompanionLink,
   type WindowKeys,
 } from "./companionLink";
-import { approval, AttemptEnded, type Ending, offline, offlineReason } from "./ending";
+import {
+  approval,
+  AttemptEnded,
+  type Ending,
+  offline,
+  offlineReason,
+  waitsForHelper,
+} from "./ending";
 import {
   NO_TARGET_READS,
   type PublishedFacts,
@@ -36,6 +48,9 @@ import type { YoyoRequestError } from "./requestError";
 import { YoyoLocalState, YoyoTransport } from "./transport";
 
 const RETRY_AFTER = "30 seconds";
+const LOOK_FOR_HELPER_AFTER = "5 seconds";
+/** After an update of the frontend the helper needs a moment to write its file again. */
+const MISSING_FILE_READS = { times: 2, schedule: Schedule.spaced("1 second") };
 /** The pauses before a failed read of new contexts is repeated: about 2 and 10 seconds later. */
 const READ_AGAIN_AFTER = ["2 seconds", "8 seconds"] as const;
 /** So many losses without one hello in between are no restart. The next attempts then wait. */
@@ -72,6 +87,11 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
 
   let isStarted = false;
   let isPageOpen = false;
+  /** One dialog may open without a click, because the first visit of the page is one. */
+  let mayAsk = true;
+  /** The page keeps its command while the session looks for the helper once more. */
+  let isLookingAgain = false;
+  let wasConnected = false;
   let keys: WindowKeys | null = null;
   let pin: CompanionPin | null = null;
   let link: { readonly to: CompanionLink; readonly scope: Scope.Closeable } | null = null;
@@ -99,7 +119,7 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
   let onLoss: ((ending: Ending) => void) | null = null;
   let rest: {
     readonly ending: Ending;
-    readonly wake: (mayAsk: boolean) => void;
+    readonly wake: (by: "click" | "retry") => void;
     readonly stopTimer: () => void;
   } | null = null;
 
@@ -208,17 +228,28 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     return bridge;
   };
 
-  const openLink = Effect.fnUntraced(function* (mayAsk: boolean) {
+  const showAttempt = Effect.suspend(() => {
+    isLookingAgain = false;
+    return show(view === null ? { status: "starting" } : { status: "reconnecting", view });
+  });
+
+  const openLink = Effect.gen(function* () {
     yield* closeLink;
     const endpoint = yield* transport.readEndpoint.pipe(
+      Effect.retry({
+        ...MISSING_FILE_READS,
+        while: ({ reason }) => reason === "companion_missing",
+      }),
       Effect.mapError((error) => ended(offline(error.reason))),
     );
+    if ((endpoint.helper ?? 0) < HELPER_REVISION) return yield* ended(offline("helper_outdated"));
+    if (isLookingAgain) yield* showAttempt;
     const thumbprint = yield* keyThumbprint(endpoint.publicKey).pipe(
       Effect.mapError(() => ended(offline("endpoint_invalid"))),
     );
     const isRestarted = pin !== null && pin.thumbprint !== thumbprint;
     pin = { publicKey: endpoint.publicKey, thumbprint };
-    if (isRestarted) return yield* ended(approval("companion_restarted"));
+    if (isRestarted && !mayAsk) return yield* ended(approval("companion_restarted"));
     keys ??= yield* Effect.all({
       sign: generateSigningKey(),
       encrypt: generateEncryptionKey(),
@@ -232,6 +263,9 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
       keys,
       locale: yield* local.locale,
       resumeOnly: !mayAsk,
+      onProve: () => {
+        mayAsk = false;
+      },
       onApproval: (step, code) => show({ status: "approval", step, code }),
       onTick: () => {
         if (bridge === null) return false;
@@ -261,8 +295,8 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     return to;
   });
 
-  const attempt = Effect.fnUntraced(function* (mayAsk: boolean) {
-    const to = link?.to.isOpen() === true ? link.to : yield* openLink(mayAsk);
+  const attempt = Effect.gen(function* () {
+    const to = link?.to.isOpen() === true ? link.to : yield* openLink;
     if (view === null) yield* show({ status: "connecting" });
     const sent = yield* local.contexts;
     sentContexts = sent;
@@ -311,6 +345,7 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     };
     shownListing = listing.order;
     isReady = true;
+    wasConnected = true;
     offlineSince = null;
     yield* show({ status: "ready", view });
     runFork(
@@ -323,16 +358,16 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     runFork(readRegistered);
   });
 
-  /** Waits for the user, the page or the timer. True if the user has asked for a dialog. */
+  /** Waits for the user, the page or the timer. */
   const waitForWake = Effect.fnUntraced(function* (ending: Ending) {
-    const woken = yield* Deferred.make<boolean>();
-    const wake = (mayAsk: boolean) => {
-      Deferred.doneUnsafe(woken, Effect.succeed(mayAsk));
+    const woken = yield* Deferred.make<"click" | "retry">();
+    const wake = (by: "click" | "retry") => {
+      Deferred.doneUnsafe(woken, Effect.succeed(by));
     };
     const retries = ending.status === "offline" && ending.next !== "manual" && isPageOpen;
     const timer = retries
-      ? yield* Effect.sleep(RETRY_AFTER).pipe(
-          Effect.andThen(Effect.sync(() => wake(false))),
+      ? yield* Effect.sleep(waitsForHelper(ending) ? LOOK_FOR_HELPER_AFTER : RETRY_AFTER).pipe(
+          Effect.andThen(Effect.sync(() => wake("retry"))),
           Effect.forkChild({ startImmediately: true }),
         )
       : null;
@@ -341,17 +376,12 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
       yield* showApproval(ending);
     } else {
       offlineSince ??= yield* Clock.currentTimeMillis;
-      yield* show({
-        status: "offline",
-        since: offlineSince,
-        reason: ending.reason,
-        wasConnected: false,
-      });
+      const { reason } = ending;
+      yield* show({ status: "offline", since: offlineSince, reason, wasConnected });
     }
-    const mayAsk = yield* Deferred.await(woken);
+    isLookingAgain = (yield* Deferred.await(woken)) === "retry" && waitsForHelper(ending);
     rest = null;
     if (timer !== null) yield* Fiber.interrupt(timer);
-    return mayAsk;
   });
   /** Nothing of the old pairing is shown again. */
   const showApproval = ({ step }: Ending & { readonly status: "approval" }) => {
@@ -361,14 +391,12 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
   };
 
   const run = Effect.gen(function* () {
-    // Only a click may open a dialog, and the first visit of the page is one.
-    let mayAsk = true;
     while (true) {
-      yield* show(view === null ? { status: "starting" } : { status: "reconnecting", view });
+      if (!isLookingAgain) yield* showAttempt;
       const lost = yield* Deferred.make<never, AttemptEnded>();
       onLoss = (ending) => Deferred.doneUnsafe(lost, Effect.fail(ended(ending)));
       let wasReady = false;
-      const { ending }: AttemptEnded = yield* attempt(mayAsk).pipe(
+      const { ending }: AttemptEnded = yield* attempt.pipe(
         Effect.catchDefect(() =>
           Effect.logError("An attempt of the Yoyo session failed unexpectedly.").pipe(
             Effect.andThen(ended(offline("companion_unreachable"))),
@@ -385,13 +413,12 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
       );
       lose(ending);
       if (link?.to.isOpen() === false) yield* closeLink;
-      mayAsk = false;
       const isAtOnce = ending.status === "offline" && ending.next === "at_once";
       if (wasReady && isAtOnce && lossesInARow < LOSSES_IN_A_ROW) {
         lossesInARow += 1;
         continue;
       }
-      mayAsk = yield* waitForWake(ending);
+      yield* waitForWake(ending);
     }
   });
 
@@ -429,12 +456,16 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
         runFork(run);
         return;
       }
-      if (rest?.ending.status === "offline" && rest.ending.next !== "manual") rest.wake(false);
+      if (rest?.ending.status === "offline" && rest.ending.next !== "manual") rest.wake("retry");
       yield* shareContexts;
     }),
-    askAgain: Effect.sync(() => rest?.wake(true)),
+    askAgain: Effect.sync(() => {
+      if (rest === null) return;
+      mayAsk = true;
+      rest.wake("click");
+    }),
     reconnect: Effect.sync(() => {
-      if (rest?.ending.status === "offline") rest.wake(false);
+      if (rest?.ending.status === "offline") rest.wake("click");
     }),
     release: Effect.gen(function* () {
       if (!isStarted) return;

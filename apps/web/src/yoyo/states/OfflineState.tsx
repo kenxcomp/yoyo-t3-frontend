@@ -3,17 +3,21 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { useClientSettings } from "../../hooks/useSettings";
 import { formatShortTimestamp } from "../../timestampFormat";
 import type { OfflineReason } from "../connection/model";
+import type { SetupCommand } from "../setup/setupCommand";
+import type { SetupReason } from "../setup/setupReason";
 import { YoyoButton } from "../ui/YoyoButton";
 import { BackButton } from "./BackButton";
 import { StateActions, StatePage } from "./StatePage";
 
-const START_COMMAND =
-  "node apps/yoyo-companion/dist/companion.mjs install --bridge <path>/t3-native-bridge.py";
+/** `SetupState` shows the other ones. */
+type LostReason = Exclude<OfflineReason, SetupReason>;
 
-const REASONS: Record<OfflineReason, string> = {
-  companion_missing: msg(
-    "The Yoyo companion is not running, or it does not know this frontend folder. To start it, run this in the folder of the Yoyo frontend, with the path of the bridge:",
-  ),
+const START_HELPER = msg(
+  "The Yoyo helper is not running. To start it, run this in the Terminal app:",
+);
+
+const REASONS: Record<LostReason, string> = {
+  companion_missing: msg("The Yoyo helper is not running."),
   endpoint_invalid: msg("The file that leads to the companion can't be read."),
   development_server: msg(
     "This frontend comes from a development server. Choose its build folder in T3 Code instead.",
@@ -22,13 +26,6 @@ const REASONS: Record<OfflineReason, string> = {
   companion_untrusted: msg("A message did not come from the companion that this window trusts."),
   bridge_unreachable: msg("The Yoyo service does not answer."),
   invalid_response: msg("The Yoyo service sent an answer that this page can't read."),
-  contract_unsupported: msg(
-    "The Yoyo service has another version than this page. Update Yoyo and this frontend, then reconnect.",
-  ),
-  helper_outdated: msg("The Yoyo helper on this Mac is older than this page."),
-  bridge_missing: msg(
-    "The Yoyo service was not found. Install the companion again with the right path.",
-  ),
   bridge_failed: msg("The Yoyo service could not be started."),
   bridge_busy: msg("The Yoyo service is busy."),
   discovery_invalid: msg("The Yoyo service did not pass the safety check."),
@@ -40,7 +37,7 @@ const REASONS: Record<OfflineReason, string> = {
 };
 
 /** An agent on this machine can help with these. The other sentences name their own remedy. */
-const RESTART_HELPS: ReadonlySet<OfflineReason> = new Set([
+const RESTART_HELPS: ReadonlySet<LostReason> = new Set<LostReason>([
   "endpoint_invalid",
   "companion_unreachable",
   "companion_untrusted",
@@ -55,13 +52,19 @@ const RESTART_HELPS: ReadonlySet<OfflineReason> = new Set([
 
 export function OfflineState(props: {
   readonly since: number;
-  readonly reason: OfflineReason;
+  readonly reason: LostReason;
+  readonly setupCommand: SetupCommand | null;
   readonly reconnect: () => void;
   readonly backToApp: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const { reason, setupCommand } = props;
+  const command =
+    reason !== "companion_missing" || setupCommand === null || setupCommand.kind === "without_setup"
+      ? null
+      : setupCommand.command;
   const time = formatShortTimestamp(new Date(props.since).toISOString(), timestampFormat);
   return (
     <StatePage line="broken" title={<T>The local connection is lost</T>}>
@@ -85,17 +88,17 @@ export function OfflineState(props: {
         </summary>
         <div>
           <p>
-            {props.reason === "contract_unsupported"
-              ? gt`The connection ended at ${{ time }}.`
+            {reason === "companion_missing"
+              ? gt`The local service stopped responding at ${{ time }}. It is tried again every few seconds.`
               : gt`The local service stopped responding at ${{ time }}. It is tried again every 30 seconds.`}
           </p>
-          <p>{m(REASONS[props.reason])}</p>
-          {props.reason === "companion_missing" ? (
+          <p>{m(command === null ? REASONS[reason] : START_HELPER)}</p>
+          {command === null ? null : (
             <p>
-              <code>{START_COMMAND}</code>
+              <code>{command}</code>
             </p>
-          ) : null}
-          {RESTART_HELPS.has(props.reason) ? (
+          )}
+          {RESTART_HELPS.has(reason) ? (
             <p>
               <T>If it stays away, ask the agent in any conversation to restart it.</T>
             </p>

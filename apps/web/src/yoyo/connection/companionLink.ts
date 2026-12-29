@@ -76,6 +76,8 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
   readonly keys: WindowKeys;
   readonly locale: CompanionLocale;
   readonly resumeOnly: boolean;
+  /** Runs just before the proof is sent. Nothing before it can make the companion open a dialog. */
+  readonly onProve: () => void;
   readonly onApproval: (step: "queued" | "waiting", code: string) => Effect.Effect<void>;
   /** True if the window still uses its lease. Only then is the tick answered. */
   readonly onTick: () => boolean;
@@ -122,6 +124,7 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
     const proof = yield* trusted(
       signPayload("proof", keys.sign, { sid, nonce, companionThumbprint }),
     );
+    input.onProve();
     yield* send({ type: "prove", proof });
     return { isOpen: socket.isOpen, send, receive, sid, code, reply: yield* receive };
   });

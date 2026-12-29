@@ -10,7 +10,7 @@ export type Ending =
       readonly reason: OfflineReason;
       /**
        * `at_once` allows one attempt without a wait if the session was ready. `later` waits for
-       * the 30 seconds or the user, and `manual` only for the user.
+       * the timer or the user, and `manual` only for the user.
        */
       readonly next: "at_once" | "later" | "manual";
     }
@@ -20,6 +20,10 @@ export const offline = (
   reason: OfflineReason,
   next: "at_once" | "later" | "manual" = "later",
 ): Ending => ({ status: "offline", reason, next });
+/** The user may be running the setup program right now, so these endings are looked at more often. */
+export const waitsForHelper = (ending: Ending): boolean =>
+  ending.status === "offline" &&
+  (ending.reason === "companion_missing" || ending.reason === "helper_outdated");
 export const approval = (step: ApprovalStep): Ending => ({ status: "approval", step });
 
 /** It never leaves this folder, so its shape needs no check of its own. */

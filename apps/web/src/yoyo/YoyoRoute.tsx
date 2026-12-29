@@ -21,6 +21,7 @@ import { placeOfSearch, yoyoSearch } from "./modulePlaceSearch";
 import { openHubDraft, showMissingProject } from "./openHubDraft";
 import { openThread, showNoConversation } from "./openThread";
 import type { YoyoModule } from "./shell/modules";
+import { showsSetupCommand } from "./setup/setupReason";
 import { useSetupCommand } from "./setup/useSetupCommand";
 import { type ModuleTarget, type ShownPlace, wantedTargets } from "./target/target";
 import { type TargetActionsOfSession, useTargets } from "./target/useTargets";
@@ -238,7 +239,7 @@ export function YoyoRoute({ connection }: { readonly connection: YoyoRouteConnec
   const modules = useModules(connection, wanted, postFacts);
   useWatchedModule(supported, view, wanted, connection);
   const { state, actions } = connection;
-  const setupCommand = useSetupCommand(state.status === "offline");
+  const setupCommand = useSetupCommand(supported && showsSetupCommand(state));
 
   const turnOnHub = async () => {
     const projectRef = readLocalProjectRef();

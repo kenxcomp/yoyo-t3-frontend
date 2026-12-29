@@ -17,8 +17,35 @@ export type SetupCommand =
   /** The frontend was built without the setup program. */
   | { readonly kind: "without_setup" };
 
+export const SETUP_PROGRAM = "yoyo-package/setup";
+const USUAL_PROGRAM = `~/.t3-extensions/active/${SETUP_PROGRAM}`;
+
+const withoutEndSlash = (path: string) => path.replace(/\/+$/u, "");
+
+/** fish reads a backslash inside single quotes as an escape, so none stays inside. */
+const quoted = (path: string) => `'${path.replace(/['\\]/gu, (sign) => `'\\${sign}'`)}'`;
+
+const shellPath = (path: string, home: string): string => {
+  if (!/^[A-Za-z0-9._/-]+$/u.test(path)) return quoted(path);
+  const base = `${withoutEndSlash(home)}/`;
+  return path.startsWith(base) ? `~/${path.slice(base.length)}` : path;
+};
+
+/** The setup program adds `userdata` itself. A development app has another folder there. */
+const t3HomeOption = ({ home, stateFolder }: SetupFacts): string => {
+  const parent = /^(?<parent>.*)\/userdata\/*$/u.exec(stateFolder)?.groups?.parent;
+  if (parent === undefined || parent === `${withoutEndSlash(home)}/.t3`) return "";
+  return ` --t3-home ${shellPath(parent || "/", home)}`;
+};
+
 /** The line for the Terminal app. sh, bash, zsh and fish read it alike. */
-export const toSetupCommand = (_facts: SetupFacts | null): SetupCommand => ({
-  kind: "default",
-  command: "",
-});
+export const toSetupCommand = (facts: SetupFacts | null): SetupCommand => {
+  const command = (program: string) =>
+    `sh ${program} install${facts === null ? "" : t3HomeOption(facts)}`;
+  if (facts === null || facts.frontendFolder === null) {
+    return { kind: "default", command: command(USUAL_PROGRAM) };
+  }
+  if (facts.hasSetup === false) return { kind: "without_setup" };
+  const program = `${withoutEndSlash(facts.frontendFolder)}/${SETUP_PROGRAM}`;
+  return { kind: "known", command: command(shellPath(program, facts.home)) };
+};

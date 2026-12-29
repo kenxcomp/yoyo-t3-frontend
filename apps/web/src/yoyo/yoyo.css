@@ -131,6 +131,10 @@
   line-height: 1.8;
   color: var(--yoyo-sub);
 }
+[data-yoyo~="command"] {
+  margin-top: 20px;
+}
+[data-yoyo~="command"] code,
 [data-yoyo~="details"] code {
   font-family: var(--font-mono);
   font-size: 12px;

@@ -9,11 +9,13 @@ import { RetryModule } from "./retry/RetryModule";
 import { ReviewModule } from "./review/ReviewModule";
 import type { YoyoModule } from "./shell/modules";
 import type { SetupCommand } from "./setup/setupCommand";
+import { isSetupReason } from "./setup/setupReason";
 import { YoyoShell } from "./shell/YoyoShell";
 import { ApprovalState } from "./states/ApprovalState";
 import { ConnectingState, StartingState } from "./states/ConnectingState";
 import { OfflineState } from "./states/OfflineState";
 import { OlderT3State } from "./states/OlderT3State";
+import { type SetupCause, SetupState } from "./states/SetupState";
 import type { TargetContext } from "./target/targetContext";
 
 export { YOYO_MODULES, type YoyoModule } from "./shell/modules";
@@ -39,7 +41,8 @@ export interface YoyoPageProps {
 }
 
 /** The whole page from its state. The route connects it to the session. */
-export function YoyoPage({ supported, state, view, modules, targets, actions }: YoyoPageProps) {
+export function YoyoPage(props: YoyoPageProps) {
+  const { supported, state, view, modules, targets, setupCommand, actions } = props;
   const connected = supported ? state : null;
   return (
     <YoyoShell
@@ -56,6 +59,7 @@ export function YoyoPage({ supported, state, view, modules, targets, actions }: 
             view={view}
             modules={modules}
             targets={targets}
+            setupCommand={setupCommand}
             actions={actions}
           />
         </HubMemoryProvider>
@@ -64,13 +68,43 @@ export function YoyoPage({ supported, state, view, modules, targets, actions }: 
   );
 }
 
+function DisconnectedState({
+  state,
+  setupCommand,
+  actions,
+}: Pick<YoyoPageProps, "setupCommand" | "actions"> & {
+  readonly state: Extract<YoyoSessionState, { readonly status: "offline" }>;
+}) {
+  const { reason, since, wasConnected } = state;
+  const setup = (cause: SetupCause) => (
+    <SetupState
+      cause={cause}
+      command={setupCommand}
+      reconnect={actions.reconnect}
+      backToApp={actions.backToApp}
+    />
+  );
+  if (isSetupReason(reason)) return setup(reason);
+  if (reason === "companion_missing" && !wasConnected) return setup("first_use");
+  return (
+    <OfflineState
+      since={since}
+      reason={reason}
+      setupCommand={setupCommand}
+      reconnect={actions.reconnect}
+      backToApp={actions.backToApp}
+    />
+  );
+}
+
 function SessionState({
   state,
   view,
   modules,
   targets,
+  setupCommand,
   actions,
-}: Pick<YoyoPageProps, "view" | "modules" | "targets" | "actions"> & {
+}: Pick<YoyoPageProps, "view" | "modules" | "targets" | "setupCommand" | "actions"> & {
   readonly state: YoyoSessionState;
 }) {
   switch (state.status) {
@@ -88,14 +122,7 @@ function SessionState({
     case "connecting":
       return <ConnectingState />;
     case "offline":
-      return (
-        <OfflineState
-          since={state.since}
-          reason={state.reason}
-          reconnect={actions.reconnect}
-          backToApp={actions.backToApp}
-        />
-      );
+      return <DisconnectedState state={state} setupCommand={setupCommand} actions={actions} />;
     case "ready":
     case "reconnecting":
       switch (view) {
