@@ -42,6 +42,9 @@ export const newOperationId = Effect.sync(() => SecureRandom.uuidV4Unsafe());
 /** Another window has this operation now, so this one must not send it again. */
 export const TAKEN = "taken";
 
+/** What may follow a lost answer. `look` only asks for the record, because a repeat is not safe. */
+export type NextStep = "repeat" | "look" | typeof TAKEN;
+
 type Lookup = Answer | { readonly is: "lost" };
 
 /** Sends an operation and finds out what became of it, also after a lost answer. */
@@ -139,8 +142,8 @@ export const makeOperations = (connection: Pick<SessionConnection, "ready" | "st
     operation: Operation,
     hooks: {
       readonly onPhase: (phase: OpenWrite["phase"]) => Effect.Effect<void>;
-      /** Asked before every repeat. False gives `TAKEN`, and nothing is sent. */
-      readonly mayRepeat: Effect.Effect<boolean>;
+      /** Asked before every repeat. */
+      readonly beforeRepeat: Effect.Effect<NextStep>;
     },
   ): Effect.fn.Return<WriteOutcome | typeof TAKEN> {
     let answer = yield* post(operation, false);
@@ -155,7 +158,9 @@ export const makeOperations = (connection: Pick<SessionConnection, "ready" | "st
         return yield* look(operation, hooks.onPhase);
       }
       if (repeats === REPEATS) return UNKNOWN;
-      if (!(yield* hooks.mayRepeat)) return TAKEN;
+      const next = yield* hooks.beforeRepeat;
+      if (next === TAKEN) return TAKEN;
+      if (next === "look") return yield* look(operation, hooks.onPhase);
       answer = yield* post(operation, true);
     }
   });

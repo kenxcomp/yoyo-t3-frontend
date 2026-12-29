@@ -9,6 +9,7 @@ import type { ThreadPlaces } from "../connection/threadPlaces";
 import { isReadable } from "../delivery/moduleAccess";
 import type { YoyoThreads } from "../delivery/threads";
 import { isSameTarget, isTaskInPlace, type RetryTarget } from "../target/target";
+import type { NextStep } from "./operations";
 import { isSeenPartUnchanged } from "./seenRetry";
 import type { ModelsWrite, RetryWrite, WriteOutcome, WriteRequest } from "./write";
 
@@ -107,11 +108,22 @@ export const makeWriteChecks = (ports: WritePorts) => {
     if (isSaving) yield* requireFacts(target.checkoutId, target.threadId, "runs");
     const revision = yield* readUnchanged(target, (now) => isSeenPartUnchanged(change, now));
     if (isSaving) {
-      yield* requirePlace(target);
       yield* requireIdle(target.threadId);
+      yield* requirePlace(target);
     }
     return revision;
   });
+
+  /** T3 can have moved the conversation since the first request, so its place is proven again. */
+  const beforeRepeat = (request: WriteRequest): Effect.Effect<NextStep> => {
+    const isAboutCode =
+      request.module === "retry" &&
+      (request.change.action === "adopt.confirm" || request.change.action === "snapshot.create");
+    if (!isAboutCode) return Effect.succeed("repeat");
+    return requirePlace(request.target).pipe(
+      Effect.match({ onFailure: () => "look" as const, onSuccess: () => "repeat" as const }),
+    );
+  };
 
   /** Only a thread in the target says to the bridge who asks, so a Dispatcher is found here. */
   const requireRole = Effect.fnUntraced(function* (
@@ -172,6 +184,7 @@ export const makeWriteChecks = (ports: WritePorts) => {
     requireFacts,
     requirePlace,
     readUnchanged,
+    beforeRepeat,
     /** The checks after `requireShown`. Gives the `expected` of the body. */
     prepare: (request: WriteRequest): Effect.Effect<string, Stop> => {
       switch (request.module) {

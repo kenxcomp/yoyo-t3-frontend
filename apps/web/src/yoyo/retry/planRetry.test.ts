@@ -1,4 +1,5 @@
 import { expect, it, vi } from "@effect/vitest";
+import { verifyPayload } from "@t3tools/yoyo-link/pairing";
 import { retryInstruction } from "@t3tools/yoyo-link/retry";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -9,6 +10,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
+import type { ListedCheckout } from "../connection/testkit/businessBridge";
 import { environment } from "../connection/testkit/businessPorts";
 import {
   awaitWrite,
@@ -394,7 +396,7 @@ const moveTo = (w: Window, checkout: string) => w.test.setContexts(movedTo(check
 const homePlace = { checkoutId: retryTarget.checkoutId, path: home };
 const siblingPlace = { checkoutId: "sibling-checkout", path: sibling };
 /** The bridge lists a conversation where it was registered last. */
-const worldWith = (...checkouts: ReadonlyArray<typeof homePlace>) => {
+const worldWith = (...checkouts: ReadonlyArray<ListedCheckout>) => {
   const world = worldOf();
   world.bridge.state.checkouts = checkouts;
   return world;
@@ -764,6 +766,130 @@ it.effect(
         status: "planned",
       });
     }),
+);
+
+const siblingTarget = { ...retryTarget, checkoutId: siblingPlace.checkoutId };
+/** T3, the bridge and the page have the conversation in the sibling worktree. */
+const openSibling = Effect.fn("PlanRetryTest.openSibling")(function* (
+  ...others: ReadonlyArray<ListedCheckout>
+) {
+  const w = yield* openWindow(worldWith(...others, siblingPlace), (test) =>
+    test.setContexts(movedTo(sibling)),
+  );
+  yield* w.session.watchTargets([siblingTarget]);
+  yield* w.session.refreshTargets([siblingTarget]);
+  return w;
+});
+
+const olderPlace = { checkoutId: "older-checkout", path: "/older/sibling-worktree" };
+it.effect.each(
+  clicks.flatMap((row) =>
+    ["the same repository", "another repository"].map((where) => ({ ...row, where })),
+  ),
+)(
+  "YX-04 a $of does not go to an older checkout of the same name in $where",
+  ({ click, unplaced, at, where }) =>
+    Effect.gen(function* () {
+      const w = yield* openSibling(
+        where === "another repository" ? { ...olderPlace, repositoryId: "another" } : olderPlace,
+      );
+      const { journal } = w.bridge;
+      // Another window still has the older folder. The page then shows what the bridge lists.
+      w.bridge.register([{ ...recent, checkout: olderPlace.path }]);
+      const older = { ...retryTarget, checkoutId: olderPlace.checkoutId };
+      yield* w.session.watchTargets([older]);
+      yield* w.session.refreshTargets([older]);
+      expect(yield* click(w, older)).toMatchObject(unplaced);
+      expect(journal.posts).toHaveLength(0);
+      expect(w.plans.rows.size).toBe(0);
+      expect(w.threads.sends).toHaveLength(0);
+
+      const sent = () => w.paired.socket.sent.filter(({ type }) => type === "contexts").length;
+      const before = sent();
+      yield* w.session.watchTargets([siblingTarget]);
+      yield* w.session.refreshTargets([siblingTarget]);
+      expect(yield* click(w, siblingTarget)).toMatchObject(at[1]!);
+      expect(sent()).toBe(before + 1);
+      expect(journal.posts.length + w.threads.sends.length).toBeGreaterThan(0);
+      expect(
+        journal.posts.every(({ target }) => target.checkoutId === siblingTarget.checkoutId),
+      ).toBe(true);
+    }),
+);
+
+it.effect.each(
+  clicks
+    .filter(({ of }) => ["plan", "saved moment", "confirmed adoption"].includes(of))
+    .flatMap((row) => [true, false].map((moves) => ({ ...row, moves }))),
+)("YX-04 a lost $of is only repeated in its folder, moved=$moves", ({ click, at, moves }) =>
+  Effect.gen(function* () {
+    const w = yield* openSibling(homePlace);
+    const { journal } = w.bridge;
+    journal.controls.beforePost = () => {
+      journal.controls.beforePost = () => {};
+      if (moves) moveTo(w, home);
+      throw new TypeError("Fixture lost the HTTP answer");
+    };
+    const { protocol, socket } = w.paired;
+    // The same instance comes back.
+    yield* Effect.gen(function* () {
+      yield* socket.next("contexts");
+      const { request } = yield* socket.next("connect");
+      const { requestNonce } = yield* verifyPayload("connect", protocol.open.signKey, request);
+      yield* socket.send(yield* protocol.credential(requestNonce));
+    }).pipe(Effect.forkScoped({ startImmediately: true }));
+    const result = yield* click(w, siblingTarget);
+    const [first] = journal.posts;
+    if (!moves) {
+      expect(result).toMatchObject(at[1]!);
+      expect(journal.posts).toEqual([first, first]);
+      expect(journal.effects).toEqual([first]);
+      return;
+    }
+    expect(result).toEqual({ status: "unknown" });
+    expect(journal.posts).toEqual([first]);
+    expect(journal.effects).toHaveLength(0);
+    expect(journal.reads.map(({ path }) => path)).toContain(`/v1/operations/${first!.operationId}`);
+    expect(yield* click(w, siblingTarget)).toEqual({ status: "busy" });
+  }),
+);
+
+const mainPlace = {
+  checkoutId: retryTarget.checkoutId,
+  path: "/sample/repo",
+  projects: ["sample-project"],
+};
+const webPlace = { checkoutId: "web-worktree", path: "/worktrees/web" };
+const webProject = {
+  ...contexts,
+  projects: contexts.projects.map((project) => ({ ...project, workspaceRoot: "/sample/repo/web" })),
+};
+const worksIn = (checkout: string) => ({
+  ...webProject,
+  threads: webProject.threads.map((thread) => ({ ...thread, checkout })),
+});
+
+it.effect("YX-04 the root of a project can have the name of a worktree beside its checkout", () =>
+  Effect.gen(function* () {
+    const root = "/sample/repo/web";
+    const w = yield* openWindow(worldWith(mainPlace, webPlace), (test) =>
+      test.setContexts(worksIn(root)),
+    );
+    expect(yield* w.session.retryPlans.plan({ ...plan, folder: root })).toMatchObject({
+      status: "planned",
+    });
+    expect(w.bridge.journal.posts).toHaveLength(1);
+
+    // T3 has moved the conversation, and another window registers the root once more.
+    w.test.setContexts(worksIn(webPlace.path));
+    yield* w.session.setPageOpen(true);
+    w.bridge.register(worksIn(root).threads);
+    const seen = w.bridge.journal.data.retry;
+    expect(yield* w.session.retryPlans.plan({ ...plan, seen, folder: webPlace.path })).toEqual(
+      UNPLACED,
+    );
+    expect(w.bridge.journal.posts).toHaveLength(1);
+  }),
 );
 
 it.effect("YX-04 a click waits for the word of the bridge about another conversation", () =>

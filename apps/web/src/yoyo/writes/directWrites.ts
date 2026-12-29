@@ -84,7 +84,7 @@ export const makeDirectWrites = (
     write.onKnown = (outcome) => readAfter(target, outcome);
     const outcome = yield* operations.run(operation, {
       onPhase: (phase) => locks.show(write, phase),
-      mayRepeat: Effect.succeed(true),
+      beforeRepeat: checks.beforeRepeat(request),
     });
     const known = outcome === TAKEN ? UNKNOWN : outcome;
     yield* readAfter(target, known);

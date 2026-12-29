@@ -5,7 +5,8 @@ import * as Fiber from "effect/Fiber";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
-import { bridgeContexts, catalog, service } from "./testkit/fixtures";
+import { fakeBusinessBridge } from "./testkit/businessBridge";
+import { bridgeContexts, catalog, contexts, service } from "./testkit/fixtures";
 import { assertPrivateRun } from "./testkit/privacy";
 import {
   envelope,
@@ -199,6 +200,36 @@ it.effect("YR-04 reads fresh handles after a response from a new instance", () =
     ).toMatchObject({
       view: { instanceId: "bridge-next", contexts: bridgeContexts("bridge-next") },
     });
+  }),
+);
+
+it.effect("YR-04 a conversation made after the connection becomes selectable without another", () =>
+  Effect.gen(function* () {
+    const test = yield* harness();
+    const bridge = fakeBusinessBridge();
+    const recent = contexts.threads.find(({ threadId }) => threadId === "thread-recent")!;
+    bridge.state.checkouts = [{ checkoutId: "made-later", path: recent.checkout }];
+    test.respond(bridge.respond);
+    test.registrations.atBridge = bridge.register;
+    yield* ready(test);
+    const reads = () =>
+      test.calls.filter(({ path, method }) => method === "GET" && path === "/v1/contexts");
+    expect(reads()).toHaveLength(1);
+
+    test.setContexts({
+      ...contexts,
+      threads: [...contexts.threads, { ...recent, threadId: "thread-new" }],
+    });
+    yield* test.session.setPageOpen(true);
+    yield* test.state(
+      (state) =>
+        state.status === "ready" &&
+        state.view.contexts.repositories.some(({ checkouts }) =>
+          checkouts.some(({ threads }) => threads.includes("thread-new")),
+        ),
+    );
+    expect(reads()).toHaveLength(2);
+    expect(test.attempts()).toBe(1);
   }),
 );
 

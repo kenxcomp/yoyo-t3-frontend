@@ -216,14 +216,15 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     if (!gate.open) return { status: "blocked", gate: gate.reason };
     if (gate.working) return { status: "working" };
     yield* checks.requireFacts(checkoutId, threadId, "runId" in start ? "both" : "catalog");
-    const expected = yield* checks.readUnchanged(target, (now) =>
-      isSeenStartUnchanged(start, plan.seen, now),
-    );
     const place = yield* places.placeOfClick(target, plan.folder);
     if (place === null) return { status: "not_now" };
     if (place.proof === "unknown") return { status: "unplaced" };
     const { folder } = place;
     if (place.proof === "elsewhere" || folder === null) return { status: "changed" };
+    // The bridge compares this revision with its whole store, so nothing slow may follow.
+    const expected = yield* checks.readUnchanged(target, (now) =>
+      isSeenStartUnchanged(start, plan.seen, now),
+    );
 
     const key = planKey(environmentId, threadId);
     const operationId = yield* newOperationId;
@@ -243,6 +244,11 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     );
     yield* plans.sync;
     if (!isReserved) return { status: "busy" };
+    if ((yield* places.folderNow(threadId)) !== folder) {
+      yield* plans.updateOpen(key, operationId, () => null).pipe(Effect.ignore);
+      yield* plans.sync;
+      return { status: "changed" };
+    }
 
     const readAfter = reader.refreshTargets([reader.watchedTarget("retry") ?? target]);
     const settle = (outcome: WriteOutcome) =>
@@ -251,7 +257,11 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     write.onKnown = (outcome) => settle(outcome).pipe(Effect.andThen(readAfter));
     const outcome = yield* operations.run(operation, {
       onPhase: (phase) => locks.show(write, phase),
-      mayRepeat: renew(key, operationId),
+      beforeRepeat: Effect.gen(function* () {
+        const now = yield* places.placeOfClick(target, plan.folder);
+        if (now?.proof !== "here" || now.folder !== folder) return "look";
+        return (yield* renew(key, operationId)) ? "repeat" : TAKEN;
+      }),
     });
     if (outcome === TAKEN) {
       // The other window finds out what became of it, so this one frees its lock.

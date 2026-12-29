@@ -25,7 +25,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import { fitContexts } from "./contextsMessage";
 import { approval, AttemptEnded, type Ending, offline } from "./ending";
-import { makeRegistration } from "./registration";
+import { makeRegistration, type Registration } from "./registration";
 import type { YoyoTransport } from "./transport";
 
 /** The keys of this window. They live as long as the session. */
@@ -44,10 +44,12 @@ export interface CompanionLink {
   readonly isOpen: () => boolean;
   readonly sendContexts: (contexts: YoyoContexts) => Effect.Effect<void, AttemptEnded>;
   /**
-   * The folder in which the bridge has this conversation, from the contexts that were sent last. It
-   * waits a moment for the bridge, and null means that nothing proves a folder.
+   * Where the bridge has this conversation, from the contexts that were sent last. It waits a
+   * moment for the bridge, and null means that nothing proves a place.
    */
-  readonly registeredFolderOf: (threadId: string) => Effect.Effect<string | null>;
+  readonly provenPlaceOf: Registration["placeOf"];
+  /** For the read of the contexts that makes a confirmation a proof. */
+  readonly beginListing: Registration["beginListing"];
   /**
    * One attempt. `counter` must be higher than in every earlier one. `adopt` takes the credentials
    * before the next message is read, so a tick that follows them already finds them in use.
@@ -84,6 +86,8 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
   /** True if the window still uses its lease. Only then is the tick answered. */
   readonly onTick: () => boolean;
   readonly onLeaseLost: () => void;
+  /** The bridge has the contexts that were sent last. */
+  readonly onRegistered: () => void;
   /** The socket is closed. `onEnd` follows after the messages that came before. */
   readonly onClose: () => void;
   readonly onEnd: (ending: Ending) => void;
@@ -193,7 +197,8 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
   const handle = Effect.fnUntraced(function* (message: CompanionMessage) {
     switch (message.type) {
       case "registered":
-        return registration.confirm(message);
+        if (registration.confirm(message)) input.onRegistered();
+        return;
       case "credentials":
         return yield* receiveCredentials(message.token);
       case "unavailable": {
@@ -233,7 +238,8 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
           return send({ type: "contexts", contexts: fitting });
         }).pipe(Effect.uninterruptible),
       ),
-    registeredFolderOf: registration.folderOf,
+    provenPlaceOf: registration.placeOf,
+    beginListing: registration.beginListing,
     connect: Effect.fnUntraced(function* <A>(
       counter: number,
       adopt: (credentials: CredentialsPayload) => A,

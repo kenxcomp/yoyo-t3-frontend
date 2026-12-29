@@ -18,6 +18,14 @@ interface Action {
   confirmation?: string;
 }
 
+export interface ListedCheckout {
+  readonly checkoutId: string;
+  readonly path: string;
+  readonly repositoryId?: string;
+  /** The IDs of the T3 projects in it. */
+  readonly projects?: ReadonlyArray<string>;
+}
+
 export const fakeBusinessBridge = (initial: BridgeHub = hubOf()) => {
   const state = {
     hub: initial,
@@ -27,19 +35,19 @@ export const fakeBusinessBridge = (initial: BridgeHub = hubOf()) => {
     failNextPage: false,
     instanceId: service.instanceId,
     /** With these a conversation is listed where it was registered last, and not in a fixed place. */
-    checkouts: null as ReadonlyArray<{ checkoutId: string; path: string }> | null,
+    checkouts: null as ReadonlyArray<ListedCheckout> | null,
   };
   const folders = new Map<string, string>();
   const register = (threads: YoyoContexts["threads"]) => {
     for (const { threadId, checkout } of threads) folders.set(threadId, checkout);
   };
-  const listed = (checkouts: NonNullable<typeof state.checkouts>) => {
+  const listed = (checkouts: ReadonlyArray<ListedCheckout>) => {
     const holds = (path: string, folder: string) => `${folder}/`.startsWith(`${path}/`);
-    return checkouts.map(({ checkoutId, path }) => ({
+    return checkouts.map(({ checkoutId, path, projects = [] }) => ({
       checkoutId,
       name: path.slice(path.lastIndexOf("/") + 1),
       branch: null,
-      projects: [],
+      projects: projects.map((projectId) => ({ projectId, title: null })),
       threads: [...folders].flatMap(([threadId, folder]) =>
         holds(path, folder) ? [threadId] : [],
       ),
@@ -229,9 +237,18 @@ export const fakeBusinessBridge = (initial: BridgeHub = hubOf()) => {
     if (moduleResponse !== undefined) return moduleResponse;
     const { path, method, url, init } = request;
     if (method === "GET" && path === "/v1/contexts" && state.checkouts !== null) {
-      const checkouts = listed(state.checkouts);
-      const repository = { repositoryId: "sample-repository", name: "Sample", status: "ok" };
-      return ok({ repositories: [{ ...repository, checkouts }] });
+      const all = state.checkouts.map((checkout) => ({
+        repositoryId: "sample-repository",
+        ...checkout,
+      }));
+      return ok({
+        repositories: [...new Set(all.map(({ repositoryId }) => repositoryId))].map((id) => ({
+          repositoryId: id,
+          name: "Sample",
+          status: "ok",
+          checkouts: listed(all.filter(({ repositoryId }) => repositoryId === id)),
+        })),
+      });
     }
     if (method === "GET" && (path === "/v1/hub" || path === "/v1/groups")) {
       const hub = path === "/v1/hub";

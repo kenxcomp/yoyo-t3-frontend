@@ -1,4 +1,4 @@
-import { BRIDGE_CONTRACT_VERSION } from "@t3tools/yoyo-link/bridge";
+import { BRIDGE_CONTRACT_VERSION, type BridgeContexts } from "@t3tools/yoyo-link/bridge";
 import type { CredentialsPayload, YoyoContexts } from "@t3tools/yoyo-link/companion";
 import {
   generateEncryptionKey,
@@ -30,6 +30,7 @@ import {
   type YoyoSessionState,
 } from "./model";
 import { readHubModule } from "./moduleRoutes";
+import type { ProvenPlace } from "./registration";
 import type { YoyoRequestError } from "./requestError";
 import { YoyoLocalState, YoyoTransport } from "./transport";
 
@@ -72,6 +73,11 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
   let pin: CompanionPin | null = null;
   let link: { readonly to: CompanionLink; readonly scope: Scope.Closeable } | null = null;
   let sentContexts: YoyoContexts | null = null;
+  /** The bridge does not list what was sent, so equal contexts are sent once more. */
+  let isShareDue = false;
+  /** Reads of the contexts can overtake each other, and an older one must not replace a newer one. */
+  let listings = 0;
+  let shownListing = 0;
   let attempts = 0;
   let lossesInARow = 0;
   let offlineSince: number | null = null;
@@ -116,6 +122,37 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     if (!isReady || bridge !== of || view === null) return;
     view = { ...view, ...change };
     yield* show({ status: "ready", view });
+  });
+
+  const readListing = Effect.fnUntraced(function* (of: BridgeConnection) {
+    const note = link?.to.beginListing() ?? null;
+    listings += 1;
+    const order = listings;
+    const contexts = yield* readContexts(of).pipe(
+      Effect.tapError(() =>
+        Effect.sync(() => {
+          if (note !== null) isShareDue = true;
+        }),
+      ),
+    );
+    note?.(contexts);
+    return { contexts, order };
+  });
+  /** What the bridge lists now, for the page too. Null without an answer. */
+  const contexts: Effect.Effect<BridgeContexts | null> = Effect.suspend(() => {
+    const of = isReady ? bridge : null;
+    if (of === null) return Effect.succeed(null);
+    return readListing(of).pipe(
+      Effect.tap(({ contexts: now, order }) => {
+        if (order < shownListing) return Effect.void;
+        shownListing = order;
+        return JSON.stringify(view?.contexts) === JSON.stringify(now)
+          ? Effect.void
+          : updateView(of, { contexts: now });
+      }),
+      Effect.map(({ contexts: now }) => now),
+      Effect.orElseSucceed(() => null),
+    );
   });
 
   const greet = Effect.fnUntraced(
@@ -182,6 +219,10 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
         // An old lease can also end while the next one is on its way.
         if (bridge !== null) lose(offline("bridge_failed", "at_once"));
       },
+      onRegistered: () => {
+        // During an attempt its own read follows.
+        if (isReady) runFork(contexts);
+      },
       onClose: dropBridge,
       onEnd: (ending) => {
         const isIdle = onLoss === null;
@@ -199,9 +240,10 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
   const attempt = Effect.fnUntraced(function* (mayAsk: boolean) {
     const to = link?.to.isOpen() === true ? link.to : yield* openLink(mayAsk);
     if (view === null) yield* show({ status: "connecting" });
-    const contexts = yield* local.contexts;
-    sentContexts = contexts;
-    yield* to.sendContexts(contexts);
+    const sent = yield* local.contexts;
+    sentContexts = sent;
+    isShareDue = false;
+    yield* to.sendContexts(sent);
     attempts += 1;
     const held = yield* to.connect(attempts, adopt);
     if (held === null) return yield* ended(offline("contract_unsupported", "manual"));
@@ -225,9 +267,9 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
       yield* show({ status: "reconnecting", view });
     }
     const hubStartedAt = yield* Clock.currentTimeMillis;
-    const next = yield* Effect.all({
+    const { listing, ...next } = yield* Effect.all({
       capability: greet(held, to.consumerId),
-      contexts: readContexts(held),
+      listing: readListing(held),
       hub: readHubModule(held),
     }).pipe(
       // What has ended the connection also ends this attempt, and knows the reason.
@@ -237,19 +279,23 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     view = {
       instanceId,
       ...next,
+      contexts: listing.contexts,
       groups: view?.groups ?? null,
       targets: view?.targets ?? NO_TARGET_READS,
       facts: "pending",
     };
+    shownListing = listing.order;
     isReady = true;
     offlineSince = null;
     yield* show({ status: "ready", view });
     runFork(
       input
-        .publishFirstFacts({ bridge: held, view }, contexts)
+        .publishFirstFacts({ bridge: held, view }, sent)
         .pipe(Effect.flatMap((facts) => updateView(held, { facts }))),
     );
     input.onReady(hubStartedAt);
+    // The confirmation can have come after that read had started.
+    if (to.beginListing() !== null) runFork(contexts);
   });
 
   /** Waits for the user, the page or the timer. True if the user has asked for a dialog. */
@@ -322,11 +368,12 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
   /** Changed contexts of an open page. The companion passes them on at once. */
   const shareContexts = Effect.gen(function* () {
     if (!isPageOpen || sentContexts === null) return;
-    const contexts = yield* local.contexts;
+    const current = yield* local.contexts;
     if (link === null || sentContexts === null) return;
-    if (contextsKey(contexts) === contextsKey(sentContexts)) return;
-    sentContexts = contexts;
-    yield* link.to.sendContexts(contexts).pipe(Effect.ignore);
+    if (!isShareDue && contextsKey(current) === contextsKey(sentContexts)) return;
+    sentContexts = current;
+    isShareDue = false;
+    yield* link.to.sendContexts(current).pipe(Effect.ignore);
   });
 
   return {
@@ -334,11 +381,16 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     ready: (): ReadyConnection | null =>
       isReady && bridge !== null && view !== null ? { bridge, view } : null,
     updateView,
+    contexts,
     shareContexts,
-    /** The folder in which the bridge surely has this conversation. Null without proof. */
-    registeredFolderOf: (threadId: string): Effect.Effect<string | null> =>
+    /** The next `shareContexts` sends them, also without a change. */
+    shareAgain: () => {
+      isShareDue = true;
+    },
+    /** Where the bridge surely has this conversation. Null without proof. */
+    provenPlaceOf: (threadId: string): Effect.Effect<ProvenPlace | null> =>
       Effect.suspend(() =>
-        link === null ? Effect.succeed(null) : link.to.registeredFolderOf(threadId),
+        link === null ? Effect.succeed(null) : link.to.provenPlaceOf(threadId),
       ),
     setPageOpen: Effect.fnUntraced(function* (open: boolean) {
       isPageOpen = open;
