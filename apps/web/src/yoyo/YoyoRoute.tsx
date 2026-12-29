@@ -21,6 +21,7 @@ import { placeOfSearch, yoyoSearch } from "./modulePlaceSearch";
 import { openHubDraft, showMissingProject } from "./openHubDraft";
 import { openThread, showNoConversation } from "./openThread";
 import type { YoyoModule } from "./shell/modules";
+import { useSetupCommand } from "./setup/useSetupCommand";
 import { type ModuleTarget, type ShownPlace, wantedTargets } from "./target/target";
 import { type TargetActionsOfSession, useTargets } from "./target/useTargets";
 import { useYoyoSupported } from "./useYoyoSupported";
@@ -237,6 +238,7 @@ export function YoyoRoute({ connection }: { readonly connection: YoyoRouteConnec
   const modules = useModules(connection, wanted, postFacts);
   useWatchedModule(supported, view, wanted, connection);
   const { state, actions } = connection;
+  const setupCommand = useSetupCommand(state.status === "offline");
 
   const turnOnHub = async () => {
     const projectRef = readLocalProjectRef();
@@ -258,6 +260,7 @@ export function YoyoRoute({ connection }: { readonly connection: YoyoRouteConnec
       view={view}
       modules={modules}
       targets={targets}
+      setupCommand={setupCommand}
       actions={{
         selectView: (next) => void navigate({ to: "/yoyo", search: yoyoSearch(next) }),
         askAgain: () => void actions.askAgain(),

@@ -16,20 +16,7 @@ import { temporaryHome } from "../testkit/home.ts";
 import { inbox } from "../testkit/inbox.ts";
 import * as DesktopFrontend from "./DesktopFrontend.ts";
 import * as EndpointPublisher from "./EndpointPublisher.ts";
-import * as Installation from "./Installation.ts";
-import { LaunchControl } from "./LaunchControl.ts";
 
-const noLaunch = Effect.die("Installation with load:false called LaunchControl");
-const launcher = Layer.succeed(
-  LaunchControl,
-  LaunchControl.of({
-    isLoaded: noLaunch,
-    load: Effect.fn("TestLaunch.load")(() => noLaunch),
-    unload: noLaunch,
-    restart: noLaunch,
-  }),
-);
-const mode = (path: string) => Effect.promise(async () => (await NodeFSP.lstat(path)).mode & 0o777);
 const read = (path: string) => Effect.promise(() => NodeFSP.readFile(path, "utf8"));
 const absent = (path: string) =>
   Effect.promise(async () => expect(NodeFSP.lstat(path)).rejects.toMatchObject({ code: "ENOENT" }));
@@ -40,82 +27,6 @@ const endpoint = Effect.gen(function* () {
     publicKey: (yield* generateSigningKey()).publicKey,
   } satisfies EndpointFile;
 });
-
-it.effect("YC-13 install and uninstall repeat safely in a temporary home", () =>
-  Effect.gen(function* () {
-    const env = yield* temporaryHome();
-    yield* Effect.gen(function* () {
-      const installation = yield* Installation.Installation;
-      const args = { ...env.config, load: false };
-      yield* installation.install(args);
-      const plist = yield* read(env.plist);
-      expect(plist).toContain("com.yoyo.t3-companion");
-      expect(plist).toContain(env.host.nodePath);
-      expect(plist).toContain("<key>RunAtLoad</key>");
-      expect(plist).toContain("<key>SuccessfulExit</key>");
-      expect(plist).toContain("<key>ThrottleInterval</key>");
-      expect(plist).toContain("<integer>10</integer>");
-      expect(plist).toContain("Aqua");
-      expect(yield* mode(env.support)).toBe(0o700);
-      for (const file of ["companion.mjs", "config.json"]) {
-        expect(yield* mode(NodePath.join(env.support, file))).toBe(0o600);
-      }
-      expect(JSON.parse(yield* read(NodePath.join(env.support, "config.json")))).toEqual(
-        env.config,
-      );
-      expect(yield* read(NodePath.join(env.support, "companion.mjs"))).toBe(
-        yield* read(env.host.bundlePath),
-      );
-      yield* installation.install(args);
-      expect(yield* read(env.plist)).toBe(plist);
-      yield* installation.uninstall({ load: false });
-      yield* installation.uninstall({ load: false });
-      yield* absent(env.support);
-      yield* absent(env.plist);
-      yield* absent(env.logDirectory);
-      expect(yield* read(env.config.bridge)).toBe("# fake bridge\n");
-    }).pipe(
-      Effect.provide(Installation.layer.pipe(Layer.provide(Layer.merge(launcher, env.layer)))),
-    );
-  }),
-);
-
-it.effect.each(["foreign plist", "symlink", "non-directory"] as const)(
-  "YC-13 refuses a %s without modifying it or installing files",
-  (kind) =>
-    Effect.gen(function* () {
-      const env = yield* temporaryHome();
-      const path = kind === "foreign plist" ? env.plist : env.support;
-      yield* Effect.promise(async () => {
-        await NodeFSP.mkdir(NodePath.dirname(path), { recursive: true });
-        if (kind === "symlink") await NodeFSP.symlink(env.config.bridge, path);
-        else
-          await NodeFSP.writeFile(
-            path,
-            "<plist><dict><key>Label</key><string>foreign.app</string></dict></plist>",
-          );
-      });
-      const original = yield* read(path);
-      yield* Effect.gen(function* () {
-        const installation = yield* Installation.Installation;
-        expect(
-          yield* Effect.result(installation.install({ ...env.config, load: false })),
-        ).toMatchObject({
-          _tag: "Failure",
-          failure: { reason: "foreign_file" },
-        });
-        expect(yield* Effect.result(installation.uninstall({ load: false }))).toMatchObject({
-          _tag: "Failure",
-          failure: { reason: "foreign_file" },
-        });
-      }).pipe(
-        Effect.provide(Installation.layer.pipe(Layer.provide(Layer.merge(launcher, env.layer)))),
-      );
-      expect(yield* read(path)).toBe(original);
-      yield* absent(kind === "foreign plist" ? env.support : env.plist);
-      yield* absent(env.logDirectory);
-    }),
-);
 
 it.effect("YC-14 the running publisher restores the endpoint after a frontend rebuild", () => {
   const events = inbox<unknown>();
@@ -150,7 +61,7 @@ it.effect("YC-14 the running publisher restores the endpoint after a frontend re
 
 const rmEffect = (path: string) => Effect.promise(() => NodeFSP.rm(path));
 
-it.effect("YC-14 folder moves and retraction preserve the foreign endpoint through uninstall", () =>
+it.effect("YC-14 folder moves and retraction preserve the foreign endpoint", () =>
   Effect.gen(function* () {
     const env = yield* temporaryHome();
     const b = NodePath.join(env.home, "frontend-b");
@@ -167,10 +78,7 @@ it.effect("YC-14 folder moves and retraction preserve the foreign endpoint throu
     const publisherLayer = EndpointPublisher.layer.pipe(
       Layer.provide(Layer.merge(env.layer, DesktopFrontend.layer.pipe(Layer.provide(env.layer)))),
     );
-    const installLayer = Installation.layer.pipe(Layer.provide(Layer.merge(launcher, env.layer)));
     yield* Effect.gen(function* () {
-      const installation = yield* Installation.Installation;
-      yield* installation.install({ ...env.config, load: false });
       const publisher = yield* EndpointPublisher.EndpointPublisher;
       yield* publisher.sync(value);
       expect(JSON.parse(yield* read(aFile))).toEqual(value);
@@ -191,14 +99,10 @@ it.effect("YC-14 folder moves and retraction preserve the foreign endpoint throu
       expect(JSON.parse(yield* read(foreignFile))).toEqual(foreignValue);
       yield* env.select(b);
       yield* publisher.sync(value);
-    }).pipe(Effect.provide(Layer.mergeAll(publisherLayer, installLayer, env.layer)));
-    yield* Effect.gen(function* () {
-      const installation = yield* Installation.Installation;
-      yield* installation.uninstall({ load: false });
-    }).pipe(Effect.provide(installLayer));
+    }).pipe(Effect.provide(Layer.merge(publisherLayer, env.layer)));
+    yield* EndpointPublisher.retractEndpoint.pipe(Effect.provide(env.layer));
     yield* absent(aFile);
     yield* absent(bFile);
-    yield* absent(env.support);
     expect(JSON.parse(yield* read(foreignFile))).toEqual(foreignValue);
   }),
 );

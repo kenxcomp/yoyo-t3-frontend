@@ -1,7 +1,5 @@
+import { LAUNCH_AGENT_PATH } from "./CompanionHost.ts";
 import { LAUNCH_AGENT_LABEL } from "./LaunchControl.ts";
-
-/** A launch agent does not get the PATH of the user's shell. */
-export const LAUNCH_AGENT_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
 const escapeXml = (value: string) =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");

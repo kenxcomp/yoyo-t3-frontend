@@ -45,10 +45,18 @@ export const PublicKeyJwk = Schema.Struct({
 });
 export type PublicKeyJwk = typeof PublicKeyJwk.Type;
 
+/**
+ * What this version of the companion can do for the page. It rises only if the page needs something
+ * that an older installed companion does not have.
+ */
+export const HELPER_REVISION = 1;
+
 export const EndpointFile = Schema.Struct({
   schema: Schema.Literal(1),
   port: Port,
   publicKey: PublicKeyJwk,
+  /** Missing in the file of a companion that was installed by hand, which counts as 0. */
+  helper: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 });
 export type EndpointFile = typeof EndpointFile.Type;
 

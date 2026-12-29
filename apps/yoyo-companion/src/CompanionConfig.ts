@@ -6,11 +6,14 @@ import * as Schema from "effect/Schema";
 
 import { CompanionHost } from "./CompanionHost.ts";
 import { readOwnFile } from "./files.ts";
-import { installedPaths } from "./installedPaths.ts";
 
-/** Content of the installed `config.json`. All paths are absolute. */
+export const CONFIG_FILE_NAME = "config.json";
+
+/**
+ * Content of the `config.json` beside an installed program. All paths are absolute. Each version has
+ * its own, so an old program never reads one of a newer form.
+ */
 export const CompanionSettings = Schema.Struct({
-  bridge: Schema.String,
   python: Schema.String,
   t3Home: Schema.String,
 });
@@ -36,14 +39,17 @@ export class CompanionConfigError extends Schema.TaggedError<CompanionConfigErro
 
 const damaged = (cause: unknown) => new CompanionConfigError({ reason: "damaged", cause });
 
-export const readInstalledSettings = Effect.fn("CompanionConfig.read")(function* () {
-  const host = yield* CompanionHost;
-  const paths = installedPaths(host, yield* Path.Path);
-  const text = yield* readOwnFile(paths.config, { maxBytes: 64 * 1024 }).pipe(
-    Effect.mapError(damaged),
-  );
+export const readSettingsAt = Effect.fn("CompanionConfig.readAt")(function* (file: string) {
+  const text = yield* readOwnFile(file, { maxBytes: 64 * 1024 }).pipe(Effect.mapError(damaged));
   if (text === null) return yield* new CompanionConfigError({ reason: "missing" });
   return yield* decodeSettings(text).pipe(Effect.mapError(damaged));
+});
+
+/** The settings of the version to which this program belongs. */
+export const readInstalledSettings = Effect.fn("CompanionConfig.read")(function* () {
+  const { bundlePath } = yield* CompanionHost;
+  const path = yield* Path.Path;
+  return yield* readSettingsAt(path.join(path.dirname(bundlePath), CONFIG_FILE_NAME));
 });
 
 /** The settings that `install` wrote. */

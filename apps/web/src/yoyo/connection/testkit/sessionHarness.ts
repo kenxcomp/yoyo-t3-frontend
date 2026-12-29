@@ -2,9 +2,11 @@ import type { BridgeEnvelope, BridgeService } from "@t3tools/yoyo-link/bridge";
 import {
   decodeRendererMessage,
   encodeCompanionMessage,
+  HELPER_REVISION,
   type CheckoutNames,
   type CompanionMessage,
   type CredentialsPayload,
+  type EndpointFile,
   type RendererMessage,
   type YoyoContexts,
 } from "@t3tools/yoyo-link/companion";
@@ -33,7 +35,12 @@ import { YoyoThreads } from "../../delivery/threads";
 import type { YoyoSessionState } from "../model";
 import { PlanRows, PlanRowsFailed } from "../../retry/planRows";
 import { makeYoyoSession } from "../session";
-import { CompanionSocketClosed, YoyoLocalState, YoyoTransport } from "../transport";
+import {
+  CompanionSocketClosed,
+  EndpointUnavailable,
+  YoyoLocalState,
+  YoyoTransport,
+} from "../transport";
 import { bridgeContexts, capability, catalog, contexts, registration, service } from "./fixtures";
 
 export const envelope = (
@@ -238,7 +245,12 @@ export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
   const opened: Socket[] = [];
   const requests = yield* Queue.unbounded<Request>();
   const calls: Request[] = [];
-  let endpoint = { schema: 1 as const, port: 41211, publicKey: signer.publicKey };
+  let endpoint: EndpointFile | null = {
+    schema: 1,
+    port: 41211,
+    publicKey: signer.publicKey,
+    helper: HELPER_REVISION,
+  };
   let failOpening = false;
   let socketAttempts = 0;
   let endpointReads = 0;
@@ -273,9 +285,11 @@ export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
   });
   let respond: (request: Request) => Response | Promise<Response> | undefined = () => undefined;
   const transport = Layer.succeed(YoyoTransport, {
-    readEndpoint: Effect.sync(() => {
+    readEndpoint: Effect.suspend(() => {
       endpointReads += 1;
-      return endpoint;
+      return endpoint === null
+        ? Effect.fail(new EndpointUnavailable({ reason: "companion_missing" }))
+        : Effect.succeed(endpoint);
     }),
     openSocket: (port, onClose) =>
       Effect.gen(function* () {
@@ -376,7 +390,11 @@ export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
     endpointReads: () => endpointReads,
     socket: Queue.take(sockets),
     setEndpoint: (publicKey: PairingKey["publicKey"], port: number) => {
-      endpoint = { schema: 1, publicKey, port };
+      endpoint = { schema: 1, publicKey, port, helper: HELPER_REVISION };
+    },
+    /** Null while the companion has written no file. */
+    setEndpointFile: (file: EndpointFile | null) => {
+      endpoint = file;
     },
     failOpening: (fail: boolean) => {
       failOpening = fail;

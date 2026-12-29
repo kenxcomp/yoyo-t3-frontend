@@ -8,6 +8,7 @@ import { ModelsModule } from "./models/ModelsModule";
 import { RetryModule } from "./retry/RetryModule";
 import { ReviewModule } from "./review/ReviewModule";
 import type { YoyoModule } from "./shell/modules";
+import type { SetupCommand } from "./setup/setupCommand";
 import { YoyoShell } from "./shell/YoyoShell";
 import { ApprovalState } from "./states/ApprovalState";
 import { ConnectingState, StartingState } from "./states/ConnectingState";
@@ -26,6 +27,8 @@ export interface YoyoPageProps {
   readonly modules: ModuleContext;
   /** What review, retry and models need beside that. */
   readonly targets: TargetContext;
+  /** Null while it is not known yet. */
+  readonly setupCommand: SetupCommand | null;
   readonly actions: {
     readonly selectView: (view: YoyoModule) => void;
     readonly askAgain: () => void;

@@ -38,6 +38,8 @@ export type OfflineReason =
   | "bridge_unreachable"
   | "invalid_response"
   | "contract_unsupported"
+  /** The endpoint file is there, but its helper revision is below the one of this page. */
+  | "helper_outdated"
   | UnavailableReason;
 
 export interface YoyoHubSummary {
@@ -130,7 +132,13 @@ export type YoyoSessionState =
   | { readonly status: "connecting" }
   | { readonly status: "ready"; readonly view: YoyoConnectionView }
   | { readonly status: "reconnecting"; readonly view: YoyoConnectionView }
-  | { readonly status: "offline"; readonly since: number; readonly reason: OfflineReason };
+  | {
+      readonly status: "offline";
+      readonly since: number;
+      readonly reason: OfflineReason;
+      /** Whether this window was connected at least once since it loaded. */
+      readonly wasConnected: boolean;
+    };
 
 /** A record that can't be read hides its tasks, so without this a missing task proves nothing. */
 export const listsEveryTask = ({ status, complete }: YoyoGroupsSummary): boolean =>

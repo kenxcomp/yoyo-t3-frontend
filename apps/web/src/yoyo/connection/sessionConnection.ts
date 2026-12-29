@@ -341,7 +341,12 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
       yield* showApproval(ending);
     } else {
       offlineSince ??= yield* Clock.currentTimeMillis;
-      yield* show({ status: "offline", since: offlineSince, reason: ending.reason });
+      yield* show({
+        status: "offline",
+        since: offlineSince,
+        reason: ending.reason,
+        wasConnected: false,
+      });
     }
     const mayAsk = yield* Deferred.await(woken);
     rest = null;

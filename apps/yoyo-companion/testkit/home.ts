@@ -7,7 +7,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import { CompanionConfig } from "../src/CompanionConfig.ts";
-import { CompanionHost } from "../src/CompanionHost.ts";
+import { CompanionHost, LAUNCH_AGENT_PATH } from "../src/CompanionHost.ts";
 
 export const temporaryHome = Effect.fn("TestHome.temporary")(function* (short = false) {
   const root = yield* Effect.acquireRelease(
@@ -19,7 +19,6 @@ export const temporaryHome = Effect.fn("TestHome.temporary")(function* (short = 
   const t3Home = NodePath.join(home, ".t3");
   const userdata = NodePath.join(t3Home, "userdata");
   const frontend = NodePath.join(home, "frontend");
-  const bridge = NodePath.join(home, "bridge.py");
   const python = NodePath.join(home, "python3");
   const bundlePath = NodePath.join(home, "bundle.mjs");
   const uid = process.getuid?.() ?? 0;
@@ -46,7 +45,6 @@ export const temporaryHome = Effect.fn("TestHome.temporary")(function* (short = 
     });
   yield* Effect.promise(async () => {
     await NodeFSP.mkdir(userdata, { recursive: true });
-    await NodeFSP.writeFile(bridge, "# fake bridge\n");
     await NodeFSP.writeFile(python, "#!/bin/sh\n", { mode: 0o700 });
     await NodeFSP.writeFile(bundlePath, "export {};\n");
   });
@@ -57,10 +55,19 @@ export const temporaryHome = Effect.fn("TestHome.temporary")(function* (short = 
     home,
     uid,
     nodePath: process.execPath,
+    nodeVersion: process.versions.node,
+    nodeAliases: [],
     bundlePath,
+    pid: process.pid,
+    isProcessRunning: () => true,
+    t3HomeVariable: null,
+    toolFolders: LAUNCH_AGENT_PATH.split(":"),
+    systemTools: "/usr/bin",
+    xcodeSelect: "/usr/bin/xcode-select",
+    bridgeEndLimitMs: 45_000,
     shortSocketRoot,
-  } as const;
-  const config = { bridge, python, t3Home };
+  } satisfies CompanionHost["Service"];
+  const config = { python, t3Home };
   const layer = Layer.mergeAll(
     NodeServices.layer,
     Layer.succeed(CompanionHost, CompanionHost.of(host)),

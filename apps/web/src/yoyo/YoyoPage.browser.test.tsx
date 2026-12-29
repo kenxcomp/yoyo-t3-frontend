@@ -80,6 +80,7 @@ it("YP-01 puts the first-use instruction in a new draft and leaves the user's dr
       view="hub"
       modules={modules}
       targets={targetContext()}
+      setupCommand={null}
       state={{ status: "ready", view: readyView }}
       actions={{ ...actions(), turnOnHub: run }}
     />,
@@ -140,6 +141,7 @@ it.each([
       view="hub"
       modules={modules}
       targets={targetContext()}
+      setupCommand={null}
       state={{ status: "approval", step, code: "Q5M9-8TK3" }}
       actions={handlers}
     />,
@@ -163,6 +165,7 @@ it("YP-01 offers retry and Back after a refused approval", async () => {
       view="hub"
       modules={modules}
       targets={targetContext()}
+      setupCommand={null}
       state={{ status: "approval", step: "declined", code: null }}
       actions={handlers}
     />,
@@ -184,7 +187,13 @@ it("YP-01 shows disconnected copy and actions without module navigation", async 
       view="hub"
       modules={modules}
       targets={targetContext()}
-      state={{ status: "offline", since: 1_800_000_000_000, reason: "companion_missing" }}
+      setupCommand={null}
+      state={{
+        status: "offline",
+        since: 1_800_000_000_000,
+        reason: "companion_missing",
+        wasConnected: true,
+      }}
       actions={handlers}
     />,
   );
@@ -220,6 +229,7 @@ it("YP-01 shows the minimum T3 version and Back without module navigation", asyn
       view="hub"
       modules={modules}
       targets={targetContext()}
+      setupCommand={null}
       state={null}
       actions={handlers}
     />,
@@ -246,6 +256,7 @@ it.each(["damaged", "busy", "error"] as const)(
         view="hub"
         modules={modules}
         targets={targetContext()}
+        setupCommand={null}
         state={{ status: "ready", view: { ...readyView, hub: { ...readyView.hub, status } } }}
         actions={actions()}
       />,

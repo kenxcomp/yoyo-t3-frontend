@@ -5,13 +5,14 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 
 import { runCommand } from "./command.ts";
 import { CompanionConfig } from "./CompanionConfig.ts";
 import { CompanionHost } from "./CompanionHost.ts";
-import { isFileAt } from "./files.ts";
+import { findYoyo } from "./setup/findYoyo.ts";
 
 export class BridgeUnavailable extends Schema.TaggedError<BridgeUnavailable>()(
   "BridgeUnavailable",
@@ -21,6 +22,8 @@ export class BridgeUnavailable extends Schema.TaggedError<BridgeUnavailable>()(
     return `The bridge is not available (${this.reason}).`;
   }
 }
+
+const BRIDGE_SCRIPT = "scripts/t3-native-bridge.py";
 
 /** Runs the bridge's own `start` command. */
 export class BridgeStarter extends Context.Service<
@@ -41,19 +44,28 @@ const decodeReply = Schema.decodeUnknownOption(Schema.fromJsonString(StartReply)
 const make = Effect.gen(function* () {
   const config = yield* CompanionConfig;
   const host = yield* CompanionHost;
+  const path = yield* Path.Path;
   const services = yield* Effect.context<
-    FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+    CompanionHost | FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
   >();
 
   const start = Effect.fn("BridgeStarter.start")(function* () {
-    if (!(yield* isFileAt(config.bridge))) {
+    const yoyo = yield* findYoyo.pipe(
+      Effect.mapError((cause) => new BridgeUnavailable({ reason: "bridge_missing", cause })),
+    );
+    if (yoyo.kind !== "foreign" && yoyo.kind !== "own") {
       return yield* new BridgeUnavailable({ reason: "bridge_missing" });
     }
     const { stdout } = yield* runCommand({
       program: "t3-native-bridge",
       command: config.python,
-      args: [config.bridge, "start"],
-      env: { HOME: host.home, T3CODE_HOME: config.t3Home },
+      args: ["-B", path.join(yoyo.root, BRIDGE_SCRIPT), "start"],
+      env: {
+        HOME: host.home,
+        T3CODE_HOME: config.t3Home,
+        // Yoyo can be the user's own installation, and Python must leave no cache in it.
+        PYTHONDONTWRITEBYTECODE: "1",
+      },
       timeout: "45 seconds",
     }).pipe(Effect.mapError((cause) => new BridgeUnavailable({ reason: "bridge_failed", cause })));
     const reply = decodeReply(stdout);

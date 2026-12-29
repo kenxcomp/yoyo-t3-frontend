@@ -11,21 +11,21 @@ import { Command, Flag } from "effect/cli";
 
 import packageJson from "../package.json" with { type: "json" };
 import * as CompanionHost from "./CompanionHost.ts";
-import * as Installation from "./Installation.ts";
 import * as LaunchControl from "./LaunchControl.ts";
 import { serve } from "./serve.ts";
+import * as Setup from "./setup/Setup.ts";
+import { installSummary, statusSummary, uninstallSummary } from "./setup/summary.ts";
 
 const load = Flag.Boolean("load").pipe(
   Flag.withDescription("Load or unload the launch agent. --no-load only changes the files."),
   Flag.withDefault(true),
 );
 
+const print = (lines: ReadonlyArray<string>) => Console.log(lines.join("\n"));
+
 const install = Command.make(
   "install",
   {
-    bridge: Flag.String("bridge").pipe(
-      Flag.withDescription("Path of t3-native-bridge.py in the installed Yoyo plugin."),
-    ),
     t3Home: Flag.String("t3-home").pipe(
       Flag.withDescription("The T3 Code home. The default is ~/.t3."),
       Flag.optional,
@@ -37,47 +37,31 @@ const install = Command.make(
     load,
   },
   Effect.fn("Companion.install")(function* (input) {
-    const installation = yield* Installation.Installation;
-    yield* installation.install({
-      bridge: input.bridge,
+    const setup = yield* Setup.Setup;
+    const report = yield* setup.install({
       t3Home: Option.getOrUndefined(input.t3Home),
       python: Option.getOrUndefined(input.python),
       load: input.load,
     });
-    yield* Console.log(
-      input.load
-        ? "The companion is installed and starts at login."
-        : "The files of the companion are installed. The launch agent is not loaded.",
-    );
+    yield* print(installSummary(report));
   }),
-).pipe(Command.withDescription("Install or update the companion, and start it at login."));
+).pipe(Command.withDescription("Install or update Yoyo for this frontend."));
 
 const uninstall = Command.make(
   "uninstall",
   { load },
   Effect.fn("Companion.uninstall")(function* (input) {
-    const installation = yield* Installation.Installation;
-    yield* installation.uninstall(input);
-    yield* Console.log("The companion is removed.");
+    const setup = yield* Setup.Setup;
+    yield* print(uninstallSummary(yield* setup.uninstall(input)));
   }),
-).pipe(Command.withDescription("Stop the companion and remove everything that it installed."));
+).pipe(Command.withDescription("Stop the companion and remove everything that was installed."));
 
-const yesOrNo = (value: boolean) => (value ? "yes" : "no");
 const status = Command.make(
   "status",
   {},
   Effect.fn("Companion.status")(function* () {
-    const installation = yield* Installation.Installation;
-    const found = yield* installation.status;
-    yield* Console.log(
-      [
-        `Installed: ${yesOrNo(found.installed)}`,
-        `Launch agent loaded: ${yesOrNo(found.loaded)}`,
-        `Node found: ${yesOrNo(found.nodeFound)}`,
-        `Bridge found: ${yesOrNo(found.bridgeFound)}`,
-        `Yoyo frontend selected in T3 Code: ${yesOrNo(found.frontendFound)}`,
-      ].join("\n"),
-    );
+    const setup = yield* Setup.Setup;
+    yield* print(statusSummary(yield* setup.status));
   }),
 ).pipe(Command.withDescription("Show what is installed and what is missing."));
 
@@ -85,8 +69,8 @@ const disconnect = Command.make(
   "disconnect",
   {},
   Effect.fn("Companion.disconnect")(function* () {
-    const installation = yield* Installation.Installation;
-    yield* installation.disconnect;
+    const setup = yield* Setup.Setup;
+    yield* setup.disconnect;
     yield* Console.log("All windows are disconnected. Each one needs a new approval.");
   }),
 ).pipe(Command.withDescription("Restart the companion, which ends every approval."));
@@ -95,7 +79,7 @@ const serveCommand = Command.make("serve", {}, () => serve).pipe(
   Command.withDescription("Run the companion. The launch agent does this."),
 );
 
-const layerProgram = Installation.layer.pipe(
+const layerProgram = Setup.layer.pipe(
   Layer.provide(LaunchControl.layer),
   Layer.provideMerge(CompanionHost.layer(import.meta.filename)),
   Layer.provideMerge(NodeServices.layer),
@@ -106,7 +90,7 @@ const program = Command.make("yoyo-companion").pipe(
   Command.withSubcommands([install, uninstall, status, disconnect, serveCommand]),
   Command.run({ version: packageJson.version }),
   Effect.catchTags({
-    InstallationError: (error) =>
+    SetupError: (error) =>
       Console.error(error.message).pipe(
         Effect.andThen(
           Effect.sync(() => {

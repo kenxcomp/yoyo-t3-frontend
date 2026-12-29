@@ -25,6 +25,7 @@ const REASONS: Record<OfflineReason, string> = {
   contract_unsupported: msg(
     "The Yoyo service has another version than this page. Update Yoyo and this frontend, then reconnect.",
   ),
+  helper_outdated: msg("The Yoyo helper on this Mac is older than this page."),
   bridge_missing: msg(
     "The Yoyo service was not found. Install the companion again with the right path.",
   ),
