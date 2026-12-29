@@ -1,3 +1,4 @@
+import { AppearancePopover } from "./appearance/AppearancePopover";
 import type { YoyoSessionState } from "./connection/model";
 import { GroupsModule } from "./groups/GroupsModule";
 import { HubMemoryProvider } from "./hub/hubMemory";
@@ -36,6 +37,7 @@ export function YoyoPage({ supported, state, view, modules, actions }: YoyoPageP
     <YoyoShell
       active={connected === null || connected.status === "offline" ? null : view}
       onSelect={actions.selectView}
+      tools={<AppearancePopover />}
     >
       {connected === null ? (
         <OlderT3State backToApp={actions.backToApp} />

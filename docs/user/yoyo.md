@@ -68,6 +68,12 @@ Look at **See what is removed** before you start, and check the tasks that name 
 
 The cleanup continues if you leave the page.
 
+## Choose the colors
+
+The **Appearance** button at the top right of the page sets the colors of the whole T3 Code window. Choose light, dark or your system's setting, and one of six Yoyo themes for each.
+
+These are T3 Code's own [appearance settings](./appearance.md), so every other theme, also your own, is in **Settings → Appearance**. If you restore the bundled frontend, T3 Code shows its standard colors in place of a Yoyo theme until you return.
+
 ## If the connection is lost
 
 Running tasks continue, and you can still answer questions in their conversations. The page tries again every 30 seconds while it is open. **Show details** names the reason. If the companion is not running, install it again as above.

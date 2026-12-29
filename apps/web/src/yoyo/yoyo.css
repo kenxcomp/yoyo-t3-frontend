@@ -1,14 +1,17 @@
 @reference "../index.css";
 
 /* The only place that maps T3 theme roles to Yoyo colors. A theme may set --yoyo-alert and
-   --yoyo-glow. Everything else below reads the --yoyo-* values of this block. */
-[data-yoyo~="page"] {
+   --yoyo-glow. Everything else below reads the --yoyo-* values of this block. A popover is drawn
+   outside the page, so it needs its own copy. */
+[data-yoyo~="page"],
+[data-yoyo~="popover"] {
   --yoyo-bg: var(--background);
   --yoyo-ink: var(--foreground);
   --yoyo-sub: var(--muted-foreground);
   --yoyo-raise: var(--surface-raised);
   --yoyo-action: var(--primary);
   --yoyo-action-ink: var(--primary-foreground);
+  --yoyo-action-hover: var(--message-action-hover);
   --yoyo-signal: var(--app-theme-accent, var(--primary));
   --yoyo-broken: var(--yoyo-alert, var(--error));
   --yoyo-aura: var(--yoyo-glow, color-mix(in srgb, var(--yoyo-signal) 14%, transparent));
@@ -277,6 +280,21 @@
   bottom: 88px;
 }
 
+/* T3's stock raised surface is see-through, and a popover covers text. */
+[data-yoyo~="popover"][data-yoyo~="glass"] {
+  --yoyo-raise: var(--popover);
+  --yoyo-glass-top: 86%;
+  --yoyo-glass-bottom: 78%;
+  border-radius: 22px;
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -webkit-app-region: no-drag;
+}
+[data-yoyo~="swatch"] {
+  box-shadow: 0 0 0 0.5px var(--yoyo-edge);
+}
+
 /* Buttons */
 [data-yoyo~="button"] {
   flex: none;
@@ -293,8 +311,8 @@
   color: var(--yoyo-action-ink);
   background: var(--yoyo-action);
 }
-[data-yoyo~="button"][data-look="primary"]:hover {
-  filter: brightness(1.06);
+[data-yoyo~="button"][data-look="primary"]:hover:not(:disabled) {
+  background: var(--yoyo-action-hover);
 }
 [data-yoyo~="button"][data-look="ink"] {
   color: var(--yoyo-bg);
@@ -310,7 +328,6 @@
   color: var(--yoyo-sub);
   background: color-mix(in srgb, var(--yoyo-ink) 9%, transparent);
   cursor: default;
-  filter: none;
 }
 [data-yoyo~="text"] {
   padding: 6px 0;

@@ -22054,6 +22054,8 @@
   "dc7b8948f36cb6c7": "If it stays away, ask the agent in any conversation to restart it.",
   "8a1e1631cd909607": "Needs T3 Code 0.1.17 or newer",
   "ec254c04d21954f2": "The web panels keep working until then.",
+  "2bd91af509f73c7e": "In light mode",
+  "cd2e580235e92292": "In dark mode",
   "b10c32722fb81062": ["슬라이드 ", ["number"]],
   "d27c0abf15356201": "이 브라우저는 슬라이드를 표시할 수 없습니다.",
   "687612b219717474": "미리 보기는 슬라이드가 1~500개인 프레젠테이션만 지원합니다.",
