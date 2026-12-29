@@ -75,6 +75,15 @@ export const hasNextStep = ({
 export const hasNewQuestion = (clicked: ClickedRequest, now: HubRequest): boolean =>
   clicked.continuation === "resume" && asksForChoice(now);
 
+/**
+ * The hub has taken what was said to a request. Under the same version it can only ask its first
+ * question after that. Everything else that is still listed is older than the record.
+ */
+export const isTakenChoice = (
+  recorded: Pick<ClickedRequest, "continuation">,
+  request: HubRequest,
+): boolean => !hasNewQuestion({ state: "choosing", ...recorded }, request);
+
 /** The hub refuses a queued choice for a request that has changed. */
 export const isChoiceForIdleHub = (request: HubRequest): boolean =>
   asksForChoice(request) && !request.version.endsWith(":1");

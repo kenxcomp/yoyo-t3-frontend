@@ -3,7 +3,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { type Delivery, deliveryKey } from "../delivery/delivery";
-import { hasNextStep, isChoiceForIdleHub } from "../delivery/subject";
+import { hasNextStep, isChoiceForIdleHub, isTakenChoice } from "../delivery/subject";
 import type { ModuleActions } from "../modulePlace";
 import { CHECKING, HUB_WORKING } from "../states/sendingCopy";
 import { whatToSay } from "../states/whatToSay";
@@ -97,17 +97,17 @@ function OpenRequest(props: {
   const delivery = deliveries.get(deliveryKey.continue(request));
   const shown = deliveries.get(deliveryKey.showRequest(request));
   const status = delivery?.phase.status;
-  const canGoOn = hasNextStep(request);
+  const isTaken = status === "recorded" && isTakenChoice(delivery ?? {}, request);
+  const canGoOn = hasNextStep(request) && !isTaken;
   const isLost = status === "not_recorded" && again !== delivery?.attempt && canGoOn;
   const canChoose =
     delivery === undefined ||
     status === "not_sent" ||
     status === "refused_now" ||
-    // The hub has taken the last choice, so what it lists now is new.
     status === "recorded" ||
     (delivery.phase.status === "unknown" && delivery.phase.canEnterAgain) ||
     (status === "not_recorded" && !isLost);
-  const isHubBusy = props.hubWorking && canChoose && isChoiceForIdleHub(request);
+  const isHubBusy = props.hubWorking && canChoose && canGoOn && isChoiceForIdleHub(request);
   // Without a next step on this page, a choice that did not arrive no longer matters.
   const isOver =
     (status === "not_recorded" && !isLost) ||
@@ -158,6 +158,7 @@ function OpenRequest(props: {
       {canChoose ? (
         <Continuation
           request={request}
+          canGoOn={canGoOn}
           isBusy={sending.isBusy || isHubBusy}
           choose={choose}
           open={() => actions.openConversation({ request: request.version })}
@@ -170,12 +171,14 @@ function OpenRequest(props: {
 /** Exactly the ways on that the hub takes for a request. */
 function Continuation(props: {
   readonly request: HubRequest;
+  /** False if the hub asks for nothing that can be said here. */
+  readonly canGoOn: boolean;
   readonly isBusy: boolean;
   readonly choose: (params: HubContinuation) => void;
   readonly open: () => void;
 }) {
   const { request, isBusy, choose } = props;
-  switch (hasNextStep(request) ? request.continuation : null) {
+  switch (props.canGoOn ? request.continuation : null) {
     case "choose":
       return (
         <>

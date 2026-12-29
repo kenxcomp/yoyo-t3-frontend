@@ -158,9 +158,11 @@ export const makeFollower = Effect.fnUntraced(function* (tracks: Tracks, modules
     lookFor,
     observe: Effect.fnUntraced(function* (read: ModuleRead) {
       if (read.summary.complete || !hasSynced) yield* sync(read);
-      yield* Effect.forEach(tracks.all(), (track) => tracks.judgeRead(track, read), {
-        discard: true,
-      });
+      for (const track of tracks.all()) {
+        const wasOpen = isTextOpen(track);
+        yield* tracks.judgeRead(track, read);
+        if (!wasOpen && isTextOpen(track)) yield* follow(track, "now");
+      }
     }),
     lookAgain: Effect.fnUntraced(function* (key: string) {
       const track = tracks.get(key);

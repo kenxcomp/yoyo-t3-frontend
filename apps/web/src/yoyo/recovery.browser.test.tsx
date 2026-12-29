@@ -675,3 +675,29 @@ it("a refused choice is not spoken of when the request asks for nothing", async 
   expect(text(screen, "T3 Code refused the message. Nothing was sent.").query()).toBeNull();
   expect(button(screen, "Open conversation").element()).toBeVisible();
 });
+
+it.each([
+  { sent: "choose", isOffered: false },
+  { sent: "resume", isOffered: true },
+] as const)(
+  "after a recorded $sent, the listed offers can be chosen: $isOffered",
+  async ({ sent, isOffered }) => {
+    const asking = request({ continuation: "choose", offers: ["Inventory"] });
+    const recorded: Delivery = {
+      ...answerDelivery(question, { status: "recorded" }),
+      key: deliveryKey.continue(asking),
+      kind: "continue",
+      about: { request: asking.version },
+      continuation: sent,
+    };
+    await using screen = await render(
+      <HubModule
+        {...moduleContext({ deliveries: inMap(recorded) })}
+        hub={hub(hubData({ requests: [asking] }))}
+        turnOnHub={turnOnHub}
+      />,
+    );
+    expect(button(screen, "Inventory").query() !== null).toBe(isOffered);
+    expect(button(screen, "Open conversation").query() !== null).toBe(!isOffered);
+  },
+);

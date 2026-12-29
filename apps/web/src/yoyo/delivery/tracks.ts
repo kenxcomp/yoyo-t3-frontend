@@ -122,6 +122,7 @@ export const makeTracks = Effect.gen(function* () {
         threadId,
         text,
         phase,
+        ...(start.row.continuation === undefined ? {} : { continuation: start.row.continuation }),
         ...(start.sentText !== null && text === null ? { isEarlierText: true } : {}),
       },
       proof: NO_PROOF,
@@ -130,6 +131,13 @@ export const makeTracks = Effect.gen(function* () {
     };
     tracks.set(key, track);
     return track;
+  };
+
+  /** The delivery of a later send. Its text is only known here if T3 has shown it. */
+  const takeOver = (track: Track, { attempt, threadId }: AttemptRow) => {
+    track.isTextRead &&= attempt === track.row.attempt;
+    const text = track.isTextRead ? {} : { text: null, isEarlierText: true };
+    track.delivery = { ...track.delivery, attempt, threadId, ...text };
   };
 
   /** An end is written before it is shown. The row then says in every window what has ended. */
@@ -151,17 +159,15 @@ export const makeTracks = Effect.gen(function* () {
               .pipe(Effect.orElseSucceed(() => null));
       track.isEnding = false;
       if (!isCurrent(track)) return;
-      if (written !== null && written.attempt === track.row.attempt) {
-        const isLater = !isSameSend(written, track.row);
-        if (isLater && end !== "recorded") {
-          // It says nothing about the later send, which the next read takes over.
-          return yield* setPhase(track, { status: "unknown", canEnterAgain: false });
-        }
-        if (isLater && !track.isTextRead) {
-          track.delivery = { ...track.delivery, text: null, isEarlierText: true };
-        }
-        track.row = written;
+      const isLater = written !== null && !isSameSend(written, track.row);
+      if (isLater && written.ended === null && end !== "recorded") {
+        // This end says nothing about the later send, which the next read takes over.
+        return yield* setPhase(track, { status: "unknown", canEnterAgain: false });
+      }
+      if (written !== null && (!isLater || written.ended !== null)) {
         // Another window was first, and what is written counts in all of them.
+        if (isLater) takeOver(track, written);
+        track.row = written;
         if (written.ended !== null && written.ended !== end) {
           shown = phaseOfEnd(track.subject.kind, written.ended);
         }

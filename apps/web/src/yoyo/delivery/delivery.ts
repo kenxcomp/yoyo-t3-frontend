@@ -127,6 +127,8 @@ export interface Delivery {
   readonly text: string | null;
   /** T3 has, or may have, another text for this attempt than this window has sent. */
   readonly isEarlierText?: boolean;
+  /** What a request asked for when this choice was sent. */
+  readonly continuation?: HubRequest["continuation"];
   readonly phase: DeliveryPhase;
 }
 

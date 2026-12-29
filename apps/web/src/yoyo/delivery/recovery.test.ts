@@ -704,6 +704,44 @@ it.effect("a stored refusal of an earlier send leaves the later one open", () =>
   }),
 );
 
+it.effect.each([
+  { name: "the same attempt", more: 0 },
+  { name: "the next attempt", more: 1 },
+])("an end here gives way to the record of a later send: $name", ({ more }) =>
+  Effect.gen(function* () {
+    const world = worldOf();
+    const { attempts, rows } = world.store;
+    let isLate = false;
+    const update: typeof attempts.update = (key, change) =>
+      Effect.suspend(() => {
+        const row = rows.get(key);
+        if (isLate && row !== undefined) {
+          rows.set(key, {
+            ...row,
+            attempt: row.attempt + more,
+            sentAt: row.sentAt + 1,
+            ended: "recorded",
+          });
+        }
+        return attempts.update(key, change);
+      });
+    const w = yield* openWindow({
+      ...world,
+      store: { ...world.store, attempts: { ...attempts, update } },
+    });
+    const answer = answerTo(itemOf());
+    yield* w.accept(answer);
+    isLate = true;
+    w.bridge.state.hub = { ...w.bridge.state.hub, active: itemOf(12, 2) };
+    yield* w.session.refreshHub;
+    expect(yield* deliveryIn(w, answer)).toMatchObject({
+      phase: { status: "recorded" },
+      attempt: 1 + more,
+      text: null,
+    });
+  }),
+);
+
 it.effect("a task whose cleanup is recorded takes no cleanup with another preview", () =>
   Effect.gen(function* () {
     const { world, row, submission } = cleanupWorld();

@@ -21,7 +21,7 @@ import { messageIdentity } from "./identity";
 import { prepareReply, prepareSettle, readMessage, refused } from "./instructions";
 import type { ModuleAccess, ModuleName } from "./moduleAccess";
 import { endOf, hasHubMoved } from "./rules";
-import { type ClickedRequest, hasNewQuestion, type Subject, subjectOf, taskOf } from "./subject";
+import { type ClickedRequest, isTakenChoice, type Subject, subjectOf, taskOf } from "./subject";
 import {
   hasReply,
   knownHubTarget,
@@ -48,16 +48,10 @@ const rivalOf = <Row extends { readonly row: AttemptRow }>(others: ReadonlyArray
   others.find(({ row }) => row.ended === "recorded") ??
   others.find(({ row }) => row.ended === null);
 
-/**
- * What has arrived is never sent again, whatever an older page still offers. Only a request can ask
- * its first question under the version that "Continue" was for.
- */
+/** What has arrived is never sent again, whatever an older page still offers. */
 const hasArrived = (submission: Submission, row: AttemptRow | null): boolean =>
   row?.ended === "recorded" &&
-  !(
-    submission.kind === "continue" &&
-    hasNewQuestion({ state: "choosing", continuation: row.continuation }, submission.request)
-  );
+  (submission.kind !== "continue" || isTakenChoice(row, submission.request));
 
 /** Whether the page offers the form again for an attempt that has not ended. */
 const isOffered = ({ row, isEnding, delivery: { phase } }: Track, current: AttemptRow) =>
