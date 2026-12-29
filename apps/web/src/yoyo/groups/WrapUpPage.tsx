@@ -7,12 +7,15 @@ import { Details } from "../ui/Details";
 import { GlassSlab } from "../ui/GlassSlab";
 import { ModuleTitle, StatusText } from "../ui/ModuleFrame";
 import { YoyoButton } from "../ui/YoyoButton";
-import { type CleanupCounts, countRemovals, stageOf } from "./cleanup";
+import { type CleanupCounts, type CleanupStage, countRemovals, stageOf } from "./cleanup";
 import { CleanupRow } from "./CleanupRow";
 import type { TaskRow } from "./groupsView";
 import { RemovedThings } from "./RemovedThings";
 import { BackToGroups } from "./TaskDetail";
 import { useCleanup } from "./useCleanup";
+
+/** T3 has the message for the cleanup. */
+const ASKED: ReadonlySet<CleanupStage["is"]> = new Set(["asked", "slow", "cleaning", "settled"]);
 
 /** One confirmation for all finished tasks. Each one is checked, sent and recorded on its own. */
 export function WrapUpPage(props: {
@@ -32,13 +35,9 @@ export function WrapUpPage(props: {
   const ready = tasks.flatMap(({ entry, stage }) =>
     stage.is === "ready" ? [{ entry, preview: stage.preview }] : [],
   );
-  const isOver = tasks.every(
-    ({ stage }) =>
-      stage.is === "asked" ||
-      stage.is === "slow" ||
-      stage.is === "cleaning" ||
-      stage.is === "settled",
-  );
+  const isAsked = tasks.some(({ stage }) => ASKED.has(stage.is));
+  const isOver =
+    isAsked && tasks.every(({ stage }) => stage.is !== "ready" && stage.is !== "looking");
   return (
     <>
       <div data-yoyo="frame-top enter">

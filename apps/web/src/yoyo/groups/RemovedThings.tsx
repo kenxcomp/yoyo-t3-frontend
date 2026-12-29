@@ -44,6 +44,7 @@ export function RemovedThings(props: { readonly name: string; readonly preview: 
   const things = thingsOf(props.preview);
   const removed = things.filter(({ removable }) => removable);
   const kept = things.filter(({ removable }) => !removable);
+  if (things.length === 0) return null;
   return (
     <section aria-label={props.name} data-yoyo="removed">
       <b>{props.name}</b>

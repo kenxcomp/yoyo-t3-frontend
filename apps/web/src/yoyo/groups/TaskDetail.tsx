@@ -71,7 +71,8 @@ export function TaskDetail(props: {
               <T context="Yoyo page: button that cleans up after a finished task">Wrap up</T>
             </YoyoButton>
           ) : null}
-          {workerThreadId === null ? null : (
+          {/* The lead's button has the same name, and only the lead takes the decision. */}
+          {workerThreadId === null || decision?.way.to === "lead" ? null : (
             <YoyoButton
               look="ghost"
               onClick={() => actions.openConversation({ thread: workerThreadId })}

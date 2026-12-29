@@ -11,7 +11,7 @@ export interface TaskRow {
 }
 
 export interface DecisionRow {
-  /** The name of the task. Without a task: the project and the branch. */
+  /** The name of the task. Without a task: the repository and the branch. */
   readonly name: string;
   readonly group: ProjectGroup;
   readonly decision: GroupDecision;
@@ -72,8 +72,7 @@ export const decisionsOf = (
     const name =
       task !== null
         ? taskName(task, threadTitle)
-        : (decision.taskId ??
-          [group.project ?? group.repository, group.branch].filter(Boolean).join(" · "));
+        : (decision.taskId ?? [group.repository, group.branch].filter(Boolean).join(" · "));
     return { name, group, decision, task, way: wayOf(decision, hub) };
   });
 

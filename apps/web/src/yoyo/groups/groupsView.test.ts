@@ -33,7 +33,7 @@ it("YG-01 uses the bridge focus, names and order while assigning each task to it
   };
   const other = group({
     groupId: "inventory",
-    project: "Inventory",
+    project: "7577c3e4-ef18-4548-b9ef-4230159fb0bf",
     branch: "release",
     tasks: [waiting, unknown, finished],
     decisions: [groupDecision],
@@ -74,7 +74,7 @@ it("YG-01 uses the bridge focus, names and order while assigning each task to it
       way: { to: "lead" },
     }),
   ]);
-  expect(view.decisions[0]?.name).toContain("Inventory");
+  expect(view.decisions[0]?.name).toBe("checkout-web · release");
   expect(view.decisions[0]?.name).toContain("release");
   expect(view.inProgress).toEqual([
     { name: waiting.taskId, group: other, task: waiting },

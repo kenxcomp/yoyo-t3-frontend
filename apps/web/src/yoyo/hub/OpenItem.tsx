@@ -90,9 +90,6 @@ export function OpenItem(
           <div data-yoyo="meta">
             <DotGlyph kind="ask" />
             <span>{item.repository}</span>
-            {item.project === null || item.project === item.repository ? null : (
-              <span>{item.project}</span>
-            )}
             <span data-yoyo="number">{item.label}</span>
           </div>
           <ModuleTitle long={title.length > LONG_TITLE}>{title}</ModuleTitle>
