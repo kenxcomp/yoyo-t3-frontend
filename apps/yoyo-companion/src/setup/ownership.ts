@@ -2,15 +2,17 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { CONFIG_FILE_NAME } from "../CompanionConfig.ts";
+import { CONFIG_FILE_NAME, isManualSettings } from "../CompanionConfig.ts";
 import { CompanionHost } from "../CompanionHost.ts";
+import { isPublishedRecord } from "../EndpointPublisher.ts";
 import { entryAt, readOwnFile } from "../files.ts";
 import { installedPaths } from "../installedPaths.ts";
 import { isOurLaunchAgent, launchAgentBundle } from "../launchAgent.ts";
+import { sha256Hex } from "../sha256.ts";
 import { onPath } from "./onPath.ts";
 import { rootSpellings, versionOfBundle } from "./ownPaths.ts";
 import { MANIFEST_FILE_NAME, type PayloadManifest } from "./payload.ts";
-import { payloadFolders } from "./payloadFiles.ts";
+import { payloadFolders, readManifest } from "./payloadFiles.ts";
 import { SetupError } from "./SetupError.ts";
 import { isLockContent } from "./setupLock.ts";
 
@@ -85,13 +87,32 @@ export const requireOurs = Effect.fn("Ownership.require")(function* () {
   if (setup !== null && !setup.startsWith(SETUP_FILE_START)) return yield* foreign(paths.setup);
   const lock = yield* onPath(paths.lock, readOwnFile(paths.lock, SMALL_FILE));
   if (lock !== null && !isLockContent(lock)) return yield* foreign(paths.lock);
+  const published = yield* onPath(paths.published, readOwnFile(paths.published, SMALL_FILE));
+  if (published !== null && !isPublishedRecord(published)) return yield* foreign(paths.published);
   yield* readInstalledAgent();
 });
 
-/** The same for the version folder that `install` completes or repairs. */
+/**
+ * The two files of the setup by hand, if its settings are there to prove them. The settings come
+ * last, so that an interrupted removal can start again.
+ */
+export const ownManualFiles = Effect.fn("Ownership.manualFiles")(function* () {
+  const paths = installedPaths(yield* CompanionHost, yield* Path.Path);
+  const settings = yield* readOwnFile(paths.manualConfig, SMALL_FILE).pipe(
+    Effect.orElseSucceed(() => null),
+  );
+  if (settings === null || !isManualSettings(settings)) return [];
+  return [paths.manualBundle, paths.manualConfig];
+});
+
+/**
+ * The same for the version folder that `install` completes or repairs. Without a manifest of ours,
+ * nothing in it may be replaced, so what is there must already be right.
+ */
 export const requireOurVersion = Effect.fn("Ownership.requireVersion")(function* (
   manifest: PayloadManifest,
 ) {
+  const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { versions } = installedPaths(yield* CompanionHost, path);
   const folder = path.join(versions, manifest.id);
@@ -101,6 +122,14 @@ export const requireOurVersion = Effect.fn("Ownership.requireVersion")(function*
   }
   const files = [...manifest.files.map((file) => file.path), MANIFEST_FILE_NAME, CONFIG_FILE_NAME];
   for (const name of files) yield* requireType(path.join(folder, name), "File");
+  if ((yield* readManifest(folder))?.manifest.id === manifest.id) return;
+  const digests = new Map(manifest.files.map((file) => [file.path, file.sha256]));
+  for (const name of files) {
+    const at = path.join(folder, name);
+    if ((yield* onPath(at, entryAt(at))) === null) continue;
+    const digest = sha256Hex(yield* onPath(at, fileSystem.readFile(at)));
+    if (digest !== digests.get(name)) return yield* foreign(at);
+  }
 });
 
 /** Hooks of an agent that run our scripts would fail in each of its sessions without them. */

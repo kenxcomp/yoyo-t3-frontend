@@ -58,6 +58,39 @@ it.live("YB-06 preserves foreign files, records and indirect links across repeat
   }),
 );
 
+it.live("YB-06 keeps files of others in folders and under names that setup uses itself", () =>
+  Effect.gen(function* () {
+    const env = yield* setupFixture();
+    yield* env.install();
+    const { versions, support, logs } = env.paths;
+    const scripts = NodePath.dirname(scriptAt(workflow(NodePath.join(versions, env.payload.id))));
+    const cached = NodePath.join(scripts, "__pycache__/t3-native-bridge.cpython-311.pyc");
+    const own = [
+      NodePath.join(versions, ".new-backup/notes"),
+      NodePath.join(versions, `.new-${env.payload.id}-abc123/notes`),
+      NodePath.join(versions, ".new-skills-abc123/skills/notes"),
+      NodePath.join(scripts, "__pycache__/notes"),
+      NodePath.join(scripts, "__pycache__/notes.cpython-311.pyc"),
+      NodePath.join(support, "companion.mjs"),
+      NodePath.join(support, "config.json"),
+      NodePath.join(logs, "companion.log"),
+    ];
+    for (const file of own) yield* put(file, "keep me\n", 0o600);
+    yield* put(cached, "bytecode");
+    const kept = Effect.forEach(own, snapshot);
+    const before = yield* kept;
+    yield* env.install();
+    expect(yield* kept).toEqual(before);
+    const report = yield* env.uninstall;
+    expect(yield* kept).toEqual(before);
+    yield* absent(cached);
+    yield* absent(scriptAt(workflow(NodePath.join(versions, env.payload.id))));
+    for (const file of own) {
+      expect(report.foreignFiles.some((named) => file.startsWith(named))).toBe(true);
+    }
+  }),
+);
+
 it.effect.each([".claude/settings.json", ".codex/hooks.json", ".gemini/config/hooks.json"])(
   "YB-12 leaves the installation unchanged when %s refers to it",
   (path) =>

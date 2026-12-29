@@ -8,13 +8,16 @@ import { entryAt } from "../files.ts";
 import { installedPaths } from "../installedPaths.ts";
 import { isOwnLink, rootSpellings } from "./ownPaths.ts";
 import { YOYO_FOLDER, YOYO_PLUGINS } from "./payload.ts";
-import { packageSkills, UNFINISHED_PREFIX } from "./payloadFiles.ts";
+import { packageSkills } from "./payloadFiles.ts";
 import { SetupError } from "./SetupError.ts";
 import type { SkillFolder } from "./skillFolders.ts";
 
 /** Name and text of each link of ours in one folder. */
 export type OwnLinks = ReadonlyMap<string, string>;
 
+const REHEARSAL_PREFIX = ".new-skills-";
+const REHEARSAL_NAME = /^\.new-skills-[A-Za-z0-9]{6}$/u;
+const REHEARSAL_FOLDER = "skills";
 const TEMPORARY = /^\.(.+)\.yoyo-setup$/u;
 const temporaryName = (name: string) => `.${name}.yoyo-setup`;
 const skillsFailed = (cause: unknown) => new SetupError({ reason: "skills_failed", cause });
@@ -77,6 +80,17 @@ export const restoreLinks = Effect.fnUntraced(function* (folder: SkillFolder, be
 
 export const removeOwnLinks = (folder: SkillFolder) => restoreLinks(folder, new Map());
 
+export const isRehearsal = (name: string) => REHEARSAL_NAME.test(name);
+
+/** Takes away the links of a rehearsal that ended too early. Returns the folder that held them. */
+export const removeRehearsedLinks = Effect.fnUntraced(function* (rehearsal: string) {
+  const path = yield* Path.Path;
+  const folder = path.join(rehearsal, REHEARSAL_FOLDER);
+  if ((yield* entryAt(folder))?.type !== "Directory") return null;
+  yield* removeOwnLinks({ path: folder, real: folder, exists: true, isTarget: false });
+  return folder;
+});
+
 /** Runs Yoyo's own installers of one version for one skill folder, and then their checks. */
 const runInstallers = Effect.fnUntraced(function* (versionFolder: string, target: string) {
   const path = yield* Path.Path;
@@ -115,9 +129,9 @@ export const rehearseInstallers = Effect.fn("SkillLinks.rehearse")(function* (
   const { versions } = installedPaths(yield* CompanionHost, path);
   yield* Effect.acquireUseRelease(
     fileSystem
-      .makeTempDirectory({ directory: versions, prefix: `${UNFINISHED_PREFIX}skills-` })
+      .makeTempDirectory({ directory: versions, prefix: REHEARSAL_PREFIX })
       .pipe(Effect.mapError(skillsFailed)),
-    (folder) => runInstallers(versionFolder, path.join(folder, "skills")),
+    (folder) => runInstallers(versionFolder, path.join(folder, REHEARSAL_FOLDER)),
     (folder) => fileSystem.remove(folder, { recursive: true }).pipe(Effect.ignore),
   );
 });

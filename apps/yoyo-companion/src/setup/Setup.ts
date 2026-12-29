@@ -10,11 +10,13 @@ import { retractEndpoint } from "../EndpointPublisher.ts";
 import { entryAt, readOwnFile, removeFile, TEMPORARY_SUFFIX } from "../files.ts";
 import { installedPaths } from "../installedPaths.ts";
 import { LaunchControl } from "../LaunchControl.ts";
+import { isOwnLog } from "../log.ts";
 import { endBridges, knownT3Homes, versionsInUse } from "./bridgeEnd.ts";
 import { findYoyo, type FoundYoyo } from "./findYoyo.ts";
 import { switchVersion, withoutInterruption } from "./installSwitch.ts";
 import { onPath } from "./onPath.ts";
 import {
+  ownManualFiles,
   readInstalledAgent,
   requireNoHooks,
   requireOurs,
@@ -23,8 +25,8 @@ import {
 } from "./ownership.ts";
 import { isVersionId } from "./ownPaths.ts";
 import { YOYO_FOLDER } from "./payload.ts";
-import { ensureVersion, readPayload, removeUnfinished } from "./payloadFiles.ts";
-import { removeVersions } from "./removeVersions.ts";
+import { ensureVersion, readPayload } from "./payloadFiles.ts";
+import { removeOwnFolder, removeUnfinished, removeVersions } from "./removeVersions.ts";
 import { requirePrograms, requireUserOnMac } from "./Requirements.ts";
 import { SetupError } from "./SetupError.ts";
 import { pidOfClaim, withSetupLock } from "./setupLock.ts";
@@ -135,25 +137,13 @@ const install = Effect.fnUntraced(function* (input: Parameters<Setup["Service"][
         load: input.load,
       });
       yield* endBridges({ t3Homes, keep: yoyo.root });
-      for (const file of [paths.manualBundle, paths.manualConfig]) {
-        yield* onPath(file, removeFile(file));
-      }
+      for (const file of yield* ownManualFiles()) yield* onPath(file, removeFile(file));
       yield* onPath(paths.versions, removeUnfinished());
       return { version, yoyo, skillsChanged } satisfies InstallReport;
     });
     return yield* withoutInterruption(finish);
   });
   return yield* withSetupLock(run);
-});
-
-/** Removes a folder of ours if it is empty. Returns what somebody else put there. */
-const removeOwnFolder = Effect.fnUntraced(function* (folder: string) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  if ((yield* entryAt(folder)) === null) return [];
-  const left = yield* fileSystem.readDirectory(folder);
-  if (left.length === 0) yield* fileSystem.remove(folder);
-  return left.map((name) => path.join(folder, name));
 });
 
 /** What is directly in the root and was never written by this program. */
@@ -212,7 +202,8 @@ const uninstall = Effect.fnUntraced(function* (
     const used = yield* versionsInUse(versions);
 
     for (const folder of folders) yield* onPath(folder.path, removeOwnLinks(folder));
-    for (const file of [paths.plist, paths.manualBundle, paths.manualConfig, paths.log]) {
+    const logs = (yield* onPath(paths.log, isOwnLog(paths.log))) ? [paths.log] : [];
+    for (const file of [paths.plist, ...(yield* ownManualFiles()), ...logs]) {
       yield* onPath(file, removeFile(file));
     }
     const foreignFiles = [

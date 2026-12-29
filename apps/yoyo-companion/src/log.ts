@@ -37,6 +37,22 @@ const eventLogger = Logger.make<unknown, string>(({ date, message }) => {
   return `${date.toISOString()} ${isEvent ? text : "unexpected_log"}`;
 });
 
+const FIRST_LINE = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z [a-z_]+/u;
+/** Whether the file starts like a log of ours, or is empty. */
+export const isOwnLog = Effect.fnUntraced(function* (log: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  if ((yield* entryAt(log))?.type !== "File") return false;
+  const start = yield* Effect.scoped(
+    fileSystem
+      .open(log, { flag: "r", noFollow: true })
+      .pipe(Effect.flatMap((file) => file.readAlloc(64))),
+  );
+  return Option.match(start, {
+    onNone: () => true,
+    onSome: (bytes) => FIRST_LINE.test(new TextDecoder().decode(bytes)),
+  });
+});
+
 const cutLog = Effect.fnUntraced(function* (log: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const info = yield* entryAt(log);

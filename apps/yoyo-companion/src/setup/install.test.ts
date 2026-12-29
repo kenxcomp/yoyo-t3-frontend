@@ -121,6 +121,19 @@ it.live(
     }),
 );
 
+it.live.each(["companion.mjs", "config.json", "manifest.json"])(
+  "YB-02 replaces no %s in a version folder that it did not write",
+  (name) =>
+    Effect.gen(function* () {
+      const env = yield* setupFixture();
+      const file = NodePath.join(env.paths.versions, env.payload.id, name);
+      yield* put(file, "keep me\n");
+      const before = yield* snapshot(env.home);
+      yield* refusal(env.install(), "foreign_file", file);
+      expect(yield* snapshot(env.home)).toEqual(before);
+    }),
+);
+
 it.live("YB-03 switches the plist and links while preserving the former version", () =>
   Effect.gen(function* () {
     const env = yield* setupFixture();

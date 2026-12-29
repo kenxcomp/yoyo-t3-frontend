@@ -60,6 +60,7 @@ const ENDPOINT_FILE_MODE = 0o644;
 const PublishedRecord = Schema.Struct({ path: Schema.String, thumbprint: Schema.String });
 type PublishedRecord = typeof PublishedRecord.Type;
 const decodeRecord = Schema.decodeUnknownOption(Schema.fromJsonString(PublishedRecord));
+export const isPublishedRecord = (text: string) => Option.isSome(decodeRecord(text));
 const encodeRecord = Schema.encodeSync(Schema.fromJsonString(PublishedRecord));
 const decodeEndpoint = Schema.decodeUnknownOption(Schema.fromJsonString(EndpointFile));
 const encodeEndpoint = Schema.encodeSync(Schema.fromJsonString(EndpointFile));

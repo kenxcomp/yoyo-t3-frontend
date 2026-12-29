@@ -26,8 +26,11 @@ export interface Payload {
   readonly contents: ReadonlyMap<string, Uint8Array>;
 }
 
-/** Folders below the versions with this start belong to an unfinished run. */
-export const UNFINISHED_PREFIX = ".new-";
+const STAGING_PREFIX = ".new-";
+/** The random end is the one of `mkdtemp`. */
+const STAGING_NAME = /^\.new-([0-9a-f]{16})-[A-Za-z0-9]{6}$/u;
+/** The payload ID in the name of a folder in which `ensureVersion` builds a version. */
+export const stagedVersion = (name: string) => STAGING_NAME.exec(name)?.[1] ?? null;
 const MANIFEST_LIMIT_BYTES = 4 * 1024 * 1024;
 const MANIFEST_MODE = 0o644;
 const modeOf = (file: PayloadFile) => Number.parseInt(file.mode, 8);
@@ -115,9 +118,15 @@ const writeNewVersion = Effect.fnUntraced(function* (target: string, payload: Pa
   const path = yield* Path.Path;
   const staging = yield* fileSystem.makeTempDirectory({
     directory: path.dirname(target),
-    prefix: `${UNFINISHED_PREFIX}${payload.manifest.id}-`,
+    prefix: `${STAGING_PREFIX}${payload.manifest.id}-`,
   });
   yield* Effect.gen(function* () {
+    // First, because it names what a later run may remove if this one ends too early.
+    yield* writeNewFile(
+      path.join(staging, MANIFEST_FILE_NAME),
+      new TextEncoder().encode(payload.manifestText),
+      MANIFEST_MODE,
+    );
     for (const folder of payloadFolders(payload.manifest.files)) {
       yield* fileSystem.makeDirectory(path.join(staging, folder));
     }
@@ -127,11 +136,6 @@ const writeNewVersion = Effect.fnUntraced(function* (target: string, payload: Pa
     });
     // Each file waits for the disk, and the disk takes several together.
     yield* Effect.forEach(payload.manifest.files, writeOne, { concurrency: 16, discard: true });
-    yield* writeNewFile(
-      path.join(staging, MANIFEST_FILE_NAME),
-      new TextEncoder().encode(payload.manifestText),
-      MANIFEST_MODE,
-    );
     yield* requireIntact(staging, payload);
     yield* fileSystem.rename(staging, target);
   }).pipe(
@@ -169,18 +173,6 @@ export const ensureVersion = Effect.fn("Payload.ensureVersion")(function* (paylo
   });
   yield* onPath(target, write);
   return target;
-});
-
-/** Takes away what an ended run left among the versions. */
-export const removeUnfinished = Effect.fn("Payload.removeUnfinished")(function* () {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const { versions } = installedPaths(yield* CompanionHost, path);
-  if ((yield* entryAt(versions)) === null) return;
-  for (const { name, type } of yield* fileSystem.readDirectoryEntries(versions)) {
-    if (type !== "Directory" || !name.startsWith(UNFINISHED_PREFIX)) continue;
-    yield* fileSystem.remove(path.join(versions, name), { recursive: true });
-  }
 });
 
 export interface PackageSkill {

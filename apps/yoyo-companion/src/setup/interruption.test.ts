@@ -19,6 +19,7 @@ import {
   read,
   recoverUninstall,
   refusal,
+  remove,
   seedManual,
   setupFixture,
   type SetupFixture,
@@ -291,8 +292,11 @@ it.live("YB-13 rejects a parallel setup and takes over a stale lock", () =>
       yield* Deferred.succeed(resume, undefined);
       yield* Fiber.join(pending);
     }
-    yield* put(env.paths.lock, "my own notes\n", 0o600);
-    yield* refusal(env.install(), "foreign_file", env.paths.lock);
+    for (const file of [env.paths.published, env.paths.lock]) {
+      yield* put(file, "my own notes\n", 0o600);
+      yield* refusal(env.install(), "foreign_file", file);
+      yield* remove(file);
+    }
     yield* put(env.paths.lock, "90001\n", 0o600);
     yield* env.install();
     yield* installedState(env);

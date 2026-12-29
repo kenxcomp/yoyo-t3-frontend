@@ -1,6 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
@@ -25,6 +26,12 @@ export class CompanionConfig extends Context.Service<CompanionConfig, CompanionS
 
 const decodeSettings = Schema.decodeUnknownEffect(Schema.fromJsonString(CompanionSettings));
 export const encodeSettings = Schema.encodeSync(Schema.fromJsonString(CompanionSettings));
+
+const decodeManualSettings = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ ...CompanionSettings.fields, bridge: Schema.String })),
+);
+/** The setup by hand also wrote where its bridge copy is. */
+export const isManualSettings = (text: string) => Option.isSome(decodeManualSettings(text));
 
 export class CompanionConfigError extends Schema.TaggedError<CompanionConfigError>()(
   "CompanionConfigError",
