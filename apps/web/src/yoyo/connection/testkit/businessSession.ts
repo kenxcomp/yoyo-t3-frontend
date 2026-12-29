@@ -1,0 +1,147 @@
+import { CommandId, OrchestrationV2DispatchCommandError } from "@t3tools/contracts";
+import type { HubItem } from "@t3tools/yoyo-link/hub";
+import { expect } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
+
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+
+import * as Schema from "effect/Schema";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import type { Submission, SubmitResult } from "../../delivery/delivery";
+import { submissionKey } from "../../delivery/delivery";
+import { MessageNotConfirmed } from "../../delivery/threads";
+import { fakeBusinessBridge } from "./businessBridge";
+import { fakeThreads, memoryAttempts } from "./businessPorts";
+import { harness, ready } from "./sessionHarness";
+
+export const worldOf = (bridge = fakeBusinessBridge()) => ({
+  bridge,
+  threads: fakeThreads(),
+  store: memoryAttempts(),
+});
+
+export const openWindow = Effect.fn("BusinessSession.openWindow")(function* (
+  world: ReturnType<typeof worldOf>,
+) {
+  const test = yield* harness({ threads: world.threads.threads, attempts: world.store.attempts });
+  test.respond(world.bridge.respond);
+  const paired = yield* ready(test);
+  const { session } = test;
+  const submit = (submission: Submission) => session.deliveries.submit(submission);
+  const phase = (submission: Submission) =>
+    SubscriptionRef.get(session.deliveries.state).pipe(
+      Effect.map((rows) => rows.get(submissionKey(submission))?.phase),
+    );
+  const accept = Effect.fn("BusinessSession.accept")(function* (submission: Submission) {
+    expect(yield* submit(submission)).toEqual({ status: "sent" });
+  });
+  return { ...world, test, paired, session, submit, phase, accept };
+});
+
+export const answerTo = (
+  item: HubItem,
+  shownAttempt = 0,
+  text = "Keep the existing schedule",
+): Submission => ({
+  kind: "answer",
+  item,
+  answer: { text },
+  confirmed: null,
+  shownAttempt,
+});
+
+export const checkAgain = (
+  window: Effect.Success<ReturnType<typeof openWindow>>,
+  submission: Submission,
+) => window.session.deliveries.checkAgain(submissionKey(submission));
+
+export const showRecord = (
+  window: Effect.Success<ReturnType<typeof openWindow>>,
+  submission: Submission,
+) => window.session.deliveries.lookAgain(submissionKey(submission));
+
+const encodeDispatch = Schema.encodeSync(OrchestrationV2DispatchCommandError);
+const decodeDispatch = Schema.decodeSync(OrchestrationV2DispatchCommandError);
+
+export const wireError = (commandId: string, causeName: string, message = "Fixture refusal") => {
+  const cause = new Error(message);
+  cause.name = causeName;
+  const error = new OrchestrationV2DispatchCommandError({
+    commandId: CommandId.make(commandId),
+    commandType: "thread.turn.start",
+    message: "Dispatch failed",
+    cause,
+  });
+  const wire = encodeDispatch(error);
+  return new MessageNotConfirmed({
+    cause: decodeDispatch(wire),
+  });
+};
+
+export const raceWindowAcrossTakeover = Effect.fn("BusinessSession.raceWindowAcrossTakeover")(
+  function* (firstSendsBeforeMove: boolean) {
+    const world = worldOf();
+    const oldWindow = yield* openWindow(world);
+    const currentWindow = yield* openWindow(world);
+    const item = world.bridge.state.hub.active;
+    if (!item) throw new Error("Expected an open fixture item");
+    const answer = answerTo(item);
+    const held = firstSendsBeforeMove ? null : yield* holdInstruction(world.bridge);
+    const first = yield* oldWindow
+      .submit(answer)
+      .pipe(Effect.forkScoped({ startImmediately: true }));
+    if (held === null) {
+      expect(yield* Fiber.join(first)).toEqual({ status: "sent" });
+    } else {
+      yield* awaitMilestone(held.entered, first);
+    }
+    const hub = world.bridge.state.hub;
+    world.bridge.state.hub = {
+      ...hub,
+      registration: { ...hub.registration, threadId: "hub-next", epoch: "0-2" },
+    };
+    yield* currentWindow.session.refreshHub;
+    const competing = yield* currentWindow.submit(answerTo(item, 0, "Different answer"));
+    expect(competing).toEqual({ status: firstSendsBeforeMove ? "already" : "sent" });
+    if (held !== null) {
+      held.release();
+      expect(yield* Fiber.join(first)).toMatchObject({ status: "refused", reason: "target_moved" });
+    }
+    const receivingThread = firstSendsBeforeMove ? "hub-original" : "hub-next";
+    const reloaded = yield* openWindow(world);
+    expect(yield* reloaded.submit(answer)).toEqual({ status: "already" });
+    expect([...world.store.rows.values()]).toMatchObject([
+      { attempt: 1, threadId: receivingThread },
+    ]);
+    expect(world.threads.sends.map(({ threadId }) => threadId)).toEqual([receivingThread]);
+  },
+);
+
+export const awaitMilestone = (
+  entered: Deferred.Deferred<void>,
+  fiber: Fiber.Fiber<SubmitResult>,
+) =>
+  Effect.raceFirst(
+    Deferred.await(entered),
+    Fiber.join(fiber).pipe(
+      Effect.tap((result) => Effect.sync(() => expect(result).toEqual({ status: "sent" }))),
+      Effect.asVoid,
+    ),
+  );
+
+export const holdInstruction = Effect.fn("BusinessSession.holdInstruction")(function* (
+  bridge: ReturnType<typeof fakeBusinessBridge>,
+) {
+  const entered = yield* Deferred.make<void>();
+  const resume = Promise.withResolvers<void>();
+  const previous = bridge.hooks.afterAction;
+  bridge.hooks.afterAction = async (action, response) => {
+    bridge.hooks.afterAction = previous;
+    Deferred.doneUnsafe(entered, Effect.void);
+    await resume.promise;
+    return previous(action, response);
+  };
+  yield* Effect.addFinalizer(() => Effect.sync(() => resume.resolve()));
+  return { entered, release: () => resume.resolve() };
+});

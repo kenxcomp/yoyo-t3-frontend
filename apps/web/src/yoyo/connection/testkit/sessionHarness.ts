@@ -36,16 +36,12 @@ export const envelope = (
   instanceId: string,
   data: BridgeEnvelope["data"],
   extra: Partial<BridgeEnvelope> = {},
+  status = 200,
 ) =>
-  Response.json({
-    version: 1,
-    instanceId,
-    status: "ok",
-    revision: null,
-    data,
-    nextCursor: null,
-    ...extra,
-  });
+  Response.json(
+    { version: 1, instanceId, status: "ok", revision: null, data, nextCursor: null, ...extra },
+    { status },
+  );
 
 const refusalStatus = {
   unauthorized: 401,
@@ -195,14 +191,17 @@ export const handshake = Effect.fn("SessionHarness.handshake")(function* (
   };
 });
 
-interface Request {
+export interface Request {
   readonly url: string;
   readonly init: RequestInit;
   readonly path: string;
   readonly method: string;
 }
 
-export const harness = Effect.fn("SessionHarness.make")(function* () {
+export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
+  readonly threads: YoyoThreads["Service"];
+  readonly attempts: AttemptStore["Service"];
+}) {
   const signer = yield* generateSigningKey();
   const sockets = yield* Queue.unbounded<Socket>();
   const attempts = yield* Queue.unbounded<number>();
@@ -256,17 +255,23 @@ export const harness = Effect.fn("SessionHarness.make")(function* () {
     contextChanges: Stream.never,
     facts: () => Effect.succeed({ catalog, runs: [] }),
   });
-  const threads = Layer.succeed(YoyoThreads, {
-    environmentId: Effect.succeed(null),
-    gate: () => Effect.succeed({ open: false, reason: "offline" } as const),
-    send: () => Effect.die("This test sends no message."),
-    find: () => Effect.succeed({ status: "unreadable" } as const),
-  });
-  const attemptStore = Layer.succeed(AttemptStore, {
-    all: Effect.succeed(new Map()),
-    update: () => Effect.fail(new AttemptStoreFailed({})),
-    remove: () => Effect.void,
-  });
+  const threads = Layer.succeed(
+    YoyoThreads,
+    ports?.threads ?? {
+      environmentId: Effect.succeed(null),
+      gate: () => Effect.succeed({ open: false, reason: "offline" } as const),
+      send: () => Effect.die("This test sends no message."),
+      find: () => Effect.succeed({ status: "unreadable" } as const),
+    },
+  );
+  const attemptStore = Layer.succeed(
+    AttemptStore,
+    ports?.attempts ?? {
+      all: Effect.succeed(new Map()),
+      update: () => Effect.fail(new AttemptStoreFailed({})),
+      remove: () => Effect.void,
+    },
+  );
   const session = yield* makeYoyoSession.pipe(
     Effect.provide(Layer.mergeAll(transport, local, threads, attemptStore)),
   );
@@ -323,7 +328,8 @@ export const harness = Effect.fn("SessionHarness.make")(function* () {
 export type Harness = Effect.Success<ReturnType<typeof harness>>;
 
 export const start = Effect.fn("SessionHarness.start")(function* (test: Harness) {
-  yield* TestClock.setTime(1_800_000_000_000);
+  const now = yield* Clock.currentTimeMillis;
+  if (now < 1_800_000_000_000) yield* TestClock.setTime(1_800_000_000_000);
   expect(test.opened).toHaveLength(0);
   expect(test.endpointReads()).toBe(0);
   using _generateKey = vi.isMockFunction(crypto.subtle.generateKey)
