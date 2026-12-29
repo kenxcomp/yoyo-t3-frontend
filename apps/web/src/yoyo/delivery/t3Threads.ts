@@ -1,8 +1,21 @@
 import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
-import type { EnvironmentId, ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts";
+import {
+  CommandId,
+  type EnvironmentId,
+  MessageId,
+  type ProviderInteractionMode,
+  type RuntimeMode,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import type { YoyoThreads } from "./threads";
+import {
+  type ClosedGate,
+  type MessageLookup,
+  MessageNotConfirmed,
+  type ThreadGate,
+  type YoyoThreads,
+} from "./threads";
 
 /** What the gate and the look-up need of one conversation of this machine. */
 export interface LocalThread {
@@ -41,10 +54,77 @@ export interface T3ThreadAccess {
   }) => Effect.Effect<unknown, unknown>;
 }
 
+/** The latest state of a conversation, or why there is none to work with. */
+const readLocal = Effect.fnUntraced(function* (access: T3ThreadAccess, threadId: string) {
+  const environmentId = access.environmentId();
+  if (environmentId === null) return "offline" as const;
+  const thread = yield* access.readThread(environmentId, threadId);
+  return thread === "not_loaded" ? "offline" : { environmentId, thread };
+});
+
+const isOpenRun = ({ state }: LocalThread["runs"][number]) => state !== "ended";
+
+const startTurn = (access: T3ThreadAccess, target: Parameters<T3ThreadAccess["startTurn"]>[0]) =>
+  // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- every error of T3 leaves the outcome open, and `sendFailure` reads what it proves
+  Effect.mapError(access.startTurn(target), (cause) => new MessageNotConfirmed({ cause }));
+
 /** The real port. No other file of the Yoyo page starts a turn. */
-export const makeT3Threads = (_access: T3ThreadAccess): YoyoThreads["Service"] => ({
-  environmentId: Effect.succeed(null),
-  gate: () => Effect.succeed({ open: false, reason: "offline" }),
-  send: () => Effect.void,
-  find: () => Effect.succeed({ status: "unreadable" }),
+export const makeT3Threads = (access: T3ThreadAccess): YoyoThreads["Service"] => ({
+  environmentId: Effect.sync(access.environmentId),
+
+  gate: Effect.fn("YoyoThreads.gate")(function* (threadId): Effect.fn.Return<ThreadGate> {
+    const closed = (reason: Exclude<ClosedGate, "hub_working">): ThreadGate => ({
+      open: false,
+      reason,
+    });
+    const before = access.environmentId();
+    if (before === null || !access.canOperate(before)) return closed("offline");
+    const local = yield* readLocal(access, threadId);
+    // The connection can be lost while the thread loads.
+    if (local === "offline" || !access.canOperate(local.environmentId)) return closed("offline");
+    const { thread } = local;
+    if (thread === "unknown" || !thread.available) return closed("thread_unavailable");
+    if (thread.waitsForUser) return closed("waiting_for_user");
+    if (thread.runs.some(({ held }) => held)) return closed("queue_held");
+    if (thread.busy) return closed("thread_busy");
+    return { open: true, working: thread.runs.some(isOpenRun) };
+  }),
+
+  send: Effect.fn("YoyoThreads.send")(function* ({ threadId, text, commandId, messageId }) {
+    const local = yield* readLocal(access, threadId);
+    if (local === "offline" || local.thread === "unknown") {
+      return yield* new MessageNotConfirmed({ cause: { name: "ThreadNotLoaded" } });
+    }
+    const { runtimeMode, interactionMode } = local.thread;
+    yield* startTurn(access, {
+      environmentId: local.environmentId,
+      input: {
+        threadId: ThreadId.make(threadId),
+        commandId: CommandId.make(commandId),
+        message: { messageId: MessageId.make(messageId), role: "user", text, attachments: [] },
+        runtimeMode,
+        interactionMode,
+        // `auto` would steer into running work, which the hub and a lead refuse.
+        dispatchMode: "queue",
+        // An automatic resend after a reconnect would skip the gate.
+        resendAfterSocketLoss: false,
+      },
+    });
+  }),
+
+  find: Effect.fn("YoyoThreads.find")(
+    function* (threadId, messageId): Effect.fn.Return<MessageLookup> {
+      const local = yield* readLocal(access, threadId);
+      if (local === "offline" || local.thread === "unknown") return { status: "unreadable" };
+      const { messages, runs } = local.thread;
+      const message = messages.find(({ id }) => id === messageId);
+      if (message === undefined) return { status: "missing" };
+      const run = runs.findLast(({ userMessageId }) => userMessageId === messageId);
+      return {
+        status: "found",
+        text: message.text,
+        run: run === undefined ? null : { state: run.state, endedAt: run.endedAt },
+      };
+    },
+  ),
 });

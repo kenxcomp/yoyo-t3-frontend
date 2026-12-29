@@ -1,0 +1,202 @@
+import type { HubRequest } from "@t3tools/yoyo-link/hub";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+
+import { attemptKey, AttemptStore, type AttemptRow } from "./attempts";
+import type { CleanupTask, Delivery, DeliveryPhase } from "./delivery";
+import {
+  endOf,
+  type Evidence,
+  judgeLookup,
+  judgeRead,
+  type Judgment,
+  NO_PROOF,
+  phaseOfEnd,
+  type Proof,
+} from "./rules";
+import type { ModuleRead } from "./moduleAccess";
+import { type Subject, subjectOf } from "./subject";
+import type { MessageLookup } from "./threads";
+
+const isSamePhase = (left: DeliveryPhase, right: DeliveryPhase) =>
+  JSON.stringify(left) === JSON.stringify(right);
+
+/** One attempt as this window knows it. Another attempt or a new send gets a new object. */
+export interface Track {
+  readonly environmentId: string;
+  readonly subject: Subject;
+  readonly requestState: HubRequest["state"];
+  /** The hub refuses this message while it works. */
+  readonly needsIdleHub: boolean;
+  /** Only a cleanup that this window has sent. */
+  readonly cleanup: CleanupTask | null;
+  row: AttemptRow;
+  delivery: Delivery;
+  proof: Proof;
+  followFrom: number;
+  /** Null while nobody looks for the message. */
+  nextAt: number | null;
+  /** Its end is being written, so nothing else may judge it. */
+  isEnding: boolean;
+}
+
+type TrackStart = Omit<Track, "delivery" | "proof" | "nextAt" | "isEnding" | "subject"> & {
+  readonly key: string;
+  readonly text: string | null;
+  readonly phase: DeliveryPhase;
+};
+
+const decodeStoredKey = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
+);
+/** The rows of one environment with their logical keys. */
+export const ownRows = (environmentId: string, rows: ReadonlyMap<string, AttemptRow>) =>
+  [...rows].flatMap(([stored, row]) => {
+    const parts = Option.getOrNull(decodeStoredKey(stored));
+    return parts?.[0] === environmentId ? [{ stored, key: parts[1], row }] : [];
+  });
+
+/** `row` with this end, if it is still the same attempt in the same thread. */
+export const withEnd =
+  (ended: AttemptRow, end: AttemptRow["ended"]) =>
+  (current: AttemptRow | null): AttemptRow | null =>
+    current !== null &&
+    current.ended === null &&
+    current.attempt === ended.attempt &&
+    current.threadId === ended.threadId
+      ? { ...current, ended: end }
+      : null;
+
+/** The deliveries of this window. Only this file changes a phase. */
+export const makeTracks = Effect.gen(function* () {
+  const store = yield* AttemptStore;
+  const state = yield* SubscriptionRef.make<ReadonlyMap<string, Delivery>>(new Map());
+  const tracks = new Map<string, Track>();
+
+  const publish = Effect.suspend(() => {
+    const shown = SubscriptionRef.getUnsafe(state);
+    const isSame =
+      shown.size === tracks.size &&
+      [...tracks].every(([key, track]) => shown.get(key) === track.delivery);
+    return isSame
+      ? Effect.void
+      : SubscriptionRef.set(
+          state,
+          new Map([...tracks].map(([key, track]) => [key, track.delivery])),
+        );
+  });
+
+  const isCurrent = (track: Track) => tracks.get(track.delivery.key) === track;
+
+  const begin = ({ key, text, phase, ...start }: TrackStart): Track | null => {
+    const subject = subjectOf(key);
+    if (subject === null) return null;
+    const { attempt, threadId } = start.row;
+    const track: Track = {
+      ...start,
+      subject,
+      delivery: { key, ...subject, attempt, threadId, text, phase },
+      proof: NO_PROOF,
+      nextAt: null,
+      isEnding: false,
+    };
+    tracks.set(key, track);
+    return track;
+  };
+
+  /** An end is written before it is shown. The row then says in every window what has ended. */
+  const setPhase = Effect.fnUntraced(function* (track: Track, phase: DeliveryPhase) {
+    const end = endOf(phase);
+    if (end !== null) {
+      track.isEnding = true;
+      track.nextAt = null;
+      const key = attemptKey(track.environmentId, track.delivery.key);
+      // Without a readable row the next click writes this end, see `withEnd` in the submission.
+      const written = yield* store
+        .update(key, withEnd(track.row, end))
+        .pipe(Effect.orElseSucceed(() => null));
+      if (written !== null && written.attempt === track.row.attempt) track.row = written;
+      track.isEnding = false;
+      if (!isCurrent(track)) return;
+    }
+    if (!isSamePhase(track.delivery.phase, phase)) {
+      track.delivery = { ...track.delivery, phase };
+    }
+    yield* publish;
+  });
+
+  const apply = Effect.fnUntraced(function* (
+    track: Track,
+    judge: (evidence: Evidence) => Judgment,
+  ) {
+    const { phase } = track.delivery;
+    if (!isCurrent(track) || track.isEnding || phase.status === "sending") return;
+    const judged = judge({ ...track, phase, hasText: track.delivery.text !== null });
+    track.proof = judged.proof;
+    yield* setPhase(track, judged.phase);
+  });
+
+  return {
+    state,
+    get: (key: string) => tracks.get(key) ?? null,
+    all: () => [...tracks.values()],
+    begin,
+    publish,
+    setPhase,
+    drop: (key: string) => {
+      tracks.delete(key);
+    },
+    judgeRead: (track: Track, read: ModuleRead) =>
+      apply(track, (evidence) => judgeRead(evidence, read)),
+    judgeLookup: Effect.fnUntraced(function* (track: Track, lookup: MessageLookup) {
+      const now = yield* Clock.currentTimeMillis;
+      if (
+        lookup.status === "found" &&
+        track.delivery.text !== lookup.text &&
+        track.delivery.phase.status !== "sending"
+      ) {
+        track.delivery = { ...track.delivery, text: lookup.text };
+      }
+      yield* apply(track, (evidence) => judgeLookup(evidence, lookup, now));
+    }),
+    /** Shows what a row says that this window has not made. Its text is not known here. */
+    adopt: (environmentId: string, key: string, row: AttemptRow): Track | null => {
+      const known = tracks.get(key);
+      if (known !== undefined) {
+        const isBusy = known.isEnding || known.delivery.phase.status === "sending";
+        // The rows were read a moment ago, and this window may have sent since then.
+        const isOlder =
+          row.attempt < known.row.attempt ||
+          (row.attempt === known.row.attempt && row.sentAt < known.row.sentAt);
+        const isSame =
+          row.attempt === known.row.attempt &&
+          row.sentAt === known.row.sentAt &&
+          row.threadId === known.row.threadId &&
+          (row.ended === known.row.ended || endOf(known.delivery.phase) !== null);
+        if (isBusy || isOlder || isSame) return known;
+      }
+      const subject = subjectOf(key);
+      if (subject === null) return null;
+      const own = known?.row.attempt === row.attempt ? known : undefined;
+      return begin({
+        key,
+        environmentId,
+        // A request offers a choice only in this state.
+        requestState: own?.requestState ?? "choosing",
+        needsIdleHub: own?.needsIdleHub ?? false,
+        cleanup: own?.cleanup ?? null,
+        row,
+        text: own?.delivery.text ?? null,
+        phase:
+          row.ended === null
+            ? { status: "unknown", canEnterAgain: false }
+            : phaseOfEnd(subject.kind, row.ended),
+        followFrom: row.sentAt,
+      });
+    },
+  };
+});
+export type Tracks = Effect.Success<typeof makeTracks>;

@@ -172,3 +172,38 @@ export type CleanupLook =
   | { readonly status: "ready"; readonly preview: SettlePreview }
   /** `no_answer` only means that it was not checked. */
   | Refused;
+
+type SendFailure = Extract<
+  DeliveryPhase,
+  { readonly status: "not_sent" | "refused_now" | "unknown" }
+>;
+
+const STORED_REFUSAL = "OrchestratorCommandPreviouslyRejectedError";
+/** T3 refuses these before it stores a receipt, so the same command can still be accepted. */
+const PASSING_REFUSALS: ReadonlySet<string> = new Set([
+  "OrchestratorThreadAboveModeLimitError",
+  "OrchestratorRuntimeModeAboveCeilingError",
+  "OrchestratorSteerBlockedByQuestionError",
+]);
+
+const textOf = (value: unknown, field: string): string | null => {
+  if (typeof value !== "object" || value === null) return null;
+  const text: unknown = Reflect.get(value, field);
+  return typeof text === "string" && text !== "" ? text : null;
+};
+
+/**
+ * What an error of `startTurn` proves. The class of the server's error survives the WebSocket
+ * only as a name on its `cause`. Every other error can hide a message that T3 has accepted.
+ */
+export const sendFailure = (error: unknown): SendFailure => {
+  const cause: unknown =
+    typeof error === "object" && error !== null ? Reflect.get(error, "cause") : null;
+  const names = [textOf(cause, "_tag"), textOf(cause, "name")];
+  if (names.includes(STORED_REFUSAL)) return { status: "not_sent" };
+  if (names.some((name) => name !== null && PASSING_REFUSALS.has(name))) {
+    const message = textOf(cause, "message") ?? textOf(error, "message") ?? "";
+    return { status: "refused_now", message };
+  }
+  return { status: "unknown", canEnterAgain: false };
+};

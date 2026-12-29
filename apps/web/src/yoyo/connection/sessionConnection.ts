@@ -15,7 +15,7 @@ import * as Scope from "effect/Scope";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { type BridgeConnection, makeBridgeConnection } from "./bridgeConnection";
-import { readContexts, readHub, sayHello } from "./bridgeRoutes";
+import { readContexts, sayHello } from "./bridgeRoutes";
 import {
   type CompanionLink,
   type CompanionPin,
@@ -24,6 +24,7 @@ import {
 } from "./companionLink";
 import { approval, AttemptEnded, type Ending, offline, offlineReason } from "./ending";
 import type { YoyoConnectionView, YoyoSessionState } from "./model";
+import { readHubModule } from "./moduleRoutes";
 import type { YoyoRequestError } from "./requestError";
 import { YoyoLocalState, YoyoTransport } from "./transport";
 
@@ -50,6 +51,8 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     ready: ReadyConnection,
     sent: YoyoContexts,
   ) => Effect.Effect<"published" | "unavailable">;
+  /** Runs for each ready connection. Its hub was read from this time on. */
+  readonly onReady: (hubStartedAt: number) => void;
 }) {
   const transport = yield* YoyoTransport;
   const local = yield* YoyoLocalState;
@@ -204,21 +207,28 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
         ...view,
         instanceId,
         contexts: { repositories: [] },
+        hub: {
+          status: "pending",
+          registration: view.hub.registration,
+          data: null,
+          complete: false,
+        },
         groups: null,
         facts: "pending",
       };
       yield* show({ status: "reconnecting", view });
     }
+    const hubStartedAt = yield* Clock.currentTimeMillis;
     const next = yield* Effect.all({
       capability: greet(held, to.consumerId),
       contexts: readContexts(held),
-      hub: readHub(held),
+      hub: readHubModule(held),
     }).pipe(
       // What has ended the connection also ends this attempt, and knows the reason.
       Effect.catch((error) => (bridge === held ? requestEnded(error) : Effect.never)),
     );
     if (bridge !== held) return yield* Effect.never;
-    view = { instanceId, ...next, groups: null, facts: "pending" };
+    view = { instanceId, ...next, groups: view?.groups ?? null, facts: "pending" };
     isReady = true;
     offlineSince = null;
     yield* show({ status: "ready", view });
@@ -227,6 +237,7 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
         .publishFirstFacts({ bridge: held, view }, contexts)
         .pipe(Effect.flatMap((facts) => updateView(held, { facts }))),
     );
+    input.onReady(hubStartedAt);
   });
 
   /** Waits for the user, the page or the timer. True if the user has asked for a dialog. */

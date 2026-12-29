@@ -1,11 +1,15 @@
 import type { HubAnswer, HubItem } from "@t3tools/yoyo-link/hub";
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
-import * as SubscriptionRef from "effect/SubscriptionRef";
+import type * as SubscriptionRef from "effect/SubscriptionRef";
 
 import type { AttemptStore } from "./attempts";
-import type { Delivery, PrepareResult, Refused, Submission, SubmitResult } from "./delivery";
+import type { Delivery, PrepareResult, Submission, SubmitResult } from "./delivery";
+import { makeFollower } from "./follower";
+import { CurrentModules } from "./moduleAccess";
+import { makeSubmission } from "./submission";
 import type { YoyoThreads } from "./threads";
+import { makeTracks } from "./tracks";
 
 /** The messages of this window, each sent at most once for a click. They outlive the page. */
 export interface Deliveries {
@@ -21,24 +25,21 @@ export interface Deliveries {
   readonly lookAgain: (key: string) => Effect.Effect<void>;
 }
 
-const NOT_BUILT: Refused = {
-  status: "refused",
-  reason: "no_answer",
-  detail: null,
-  conversation: null,
-};
-
 export const makeDeliveries: Effect.Effect<
   Deliveries,
   never,
   YoyoThreads | AttemptStore | Scope.Scope
 > = Effect.gen(function* () {
-  const state = yield* SubscriptionRef.make<ReadonlyMap<string, Delivery>>(new Map());
+  const modules = yield* CurrentModules;
+  const tracks = yield* makeTracks;
+  const follower = yield* makeFollower(tracks, modules);
+  const submission = yield* makeSubmission(tracks, follower, modules);
+  modules.listen(follower.observe);
   return {
-    state,
-    prepareAnswer: () => Effect.succeed(NOT_BUILT),
-    submit: () => Effect.succeed(NOT_BUILT),
-    checkAgain: () => Effect.succeed(NOT_BUILT),
-    lookAgain: () => Effect.void,
+    state: tracks.state,
+    prepareAnswer: submission.prepareAnswer,
+    submit: submission.submit,
+    checkAgain: submission.checkAgain,
+    lookAgain: follower.lookAgain,
   };
 });

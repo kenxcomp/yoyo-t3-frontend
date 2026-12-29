@@ -1,4 +1,10 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
+import {
+  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
+  type OrchestrationV2RunStatus,
+  ThreadId,
+} from "@t3tools/contracts";
 import type { HubAnswer, HubItem } from "@t3tools/yoyo-link/hub";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -10,6 +16,7 @@ import { useEffect, useState } from "react";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
+import { environmentThreadShells } from "../../state/threads";
 import * as BrowserAttempts from "../delivery/browserAttempts";
 import type { CleanupTask, Delivery, Submission } from "../delivery/delivery";
 import * as T3ThreadAccess from "../delivery/t3ThreadAccess";
@@ -107,10 +114,27 @@ export function useYoyoSession() {
 export const useYoyoDeliveries = (): ReadonlyMap<string, Delivery> =>
   useAtomValue(yoyoDeliveriesAtom);
 
+const OPEN_RUNS: ReadonlySet<OrchestrationV2RunStatus> = new Set(
+  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
+);
 const HUB_IDLE_ATOM = Atom.make(false).pipe(Atom.withLabel("yoyo-hub-working:none"));
 
+const hubWorkingAtom = Atom.family((threadId: string) =>
+  Atom.make((get) => {
+    const environmentId = get(localEnvironmentIdAtom);
+    if (environmentId === null) return false;
+    const thread = get(
+      environmentThreadShells.threadShellAtom({ environmentId, threadId: ThreadId.make(threadId) }),
+    );
+    if (thread === null) return false;
+    const latest = thread.latestRun?.status;
+    return threadRuntimeIsActive(thread.runtime) || (latest !== undefined && OPEN_RUNS.has(latest));
+  }).pipe(Atom.withLabel(`yoyo-hub-working:${threadId}`)),
+);
+
 /** Whether the hub's conversation has an active or queued run. Its button enables itself. */
-export const useHubWorking = (_threadId: string | null): boolean => useAtomValue(HUB_IDLE_ATOM);
+export const useHubWorking = (threadId: string | null): boolean =>
+  useAtomValue(threadId === null ? HUB_IDLE_ATOM : hubWorkingAtom(threadId));
 
 export interface YoyoFactsTarget {
   readonly checkoutId: string;

@@ -8,11 +8,16 @@ import type * as SubscriptionRef from "effect/SubscriptionRef";
 import type { AttemptStore } from "../delivery/attempts";
 import { type Deliveries, makeDeliveries } from "../delivery/deliveries";
 import type { YoyoThreads } from "../delivery/threads";
+import { CurrentModules, type ModuleAccess } from "../delivery/moduleAccess";
 import type { WrapUp } from "../groups/wrapUp";
+import { makeWrapUp } from "../groups/wrapUpService";
 import type { ConversationTarget } from "../modulePlace";
-import { postFacts, readEnableInstruction, readHub, readOperation } from "./bridgeRoutes";
+import { bridgeBody } from "./bridgeConnection";
+import { postFacts, readEnableInstruction, readOperation } from "./bridgeRoutes";
 import { encodeYoyoFacts } from "./facts";
 import type { YoyoConnectionView, YoyoSessionState } from "./model";
+import { makeModuleReader } from "./moduleReader";
+import { readConversation } from "./moduleRoutes";
 import { YoyoRequestError } from "./requestError";
 import { makeSessionConnection, type ReadyConnection } from "./sessionConnection";
 import { YoyoLocalState, type YoyoTransport } from "./transport";
@@ -92,7 +97,9 @@ export const makeYoyoSession: Effect.Effect<
       const target = lastKnownThread(ready.view, sent);
       return target === null ? Effect.succeed("unavailable") : publish(ready, target);
     },
+    onReady: (hubStartedAt) => reader.connected(hubStartedAt),
   });
+  const reader = yield* makeModuleReader(connection);
 
   const whileReady = <A>(run: (ready: ReadyConnection) => Effect.Effect<A, YoyoRequestError>) =>
     Effect.suspend(() => {
@@ -109,31 +116,37 @@ export const makeYoyoSession: Effect.Effect<
     Effect.forkScoped,
   );
 
-  const deliveries = yield* makeDeliveries;
+  const modules: ModuleAccess = {
+    hub: () => connection.ready()?.view.hub ?? null,
+    read: reader.read,
+    listen: reader.listen,
+    ask: (module, fields) =>
+      whileReady(({ bridge }) =>
+        bridge.request({
+          method: "POST",
+          path: `/v1/${module}/action`,
+          body: bridgeBody(bridge.instanceId, fields),
+        }),
+      ).pipe(Effect.orElseSucceed(() => null)),
+  };
+  const deliveries = yield* makeDeliveries.pipe(Effect.provideService(CurrentModules, modules));
+  const wrapUp = yield* makeWrapUp(deliveries, modules);
 
   return {
-    refreshGroups: Effect.void,
-    watchModule: () => Effect.void,
-    conversationOf: () => Effect.fail(new YoyoRequestError({ reason: "not_connected" })),
+    refreshHub: Effect.asVoid(reader.read("hub")),
+    refreshGroups: Effect.asVoid(reader.read("groups")),
+    watchModule: reader.watch,
+    conversationOf: (target) =>
+      "thread" in target
+        ? Effect.succeed(target.thread)
+        : whileReady(({ bridge }) => readConversation(bridge, target)),
     deliveries,
-    wrapUp: {
-      look: () =>
-        Effect.succeed({
-          status: "refused",
-          reason: "no_answer",
-          detail: null,
-          conversation: null,
-        }),
-      start: () => Effect.void,
-    },
+    wrapUp,
     state: connection.state,
     setPageOpen: connection.setPageOpen,
     askAgain: connection.askAgain,
     reconnect: connection.reconnect,
     release: connection.release,
-    refreshHub: whileReady(({ bridge }) =>
-      readHub(bridge).pipe(Effect.flatMap((hub) => connection.updateView(bridge, { hub }))),
-    ).pipe(Effect.ignore),
     enableInstruction: whileReady(({ bridge }) => readEnableInstruction(bridge)),
     publishFacts: (target) =>
       whileReady((ready) => publish(ready, target)).pipe(
