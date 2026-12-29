@@ -149,9 +149,10 @@ const findRequest = (hub: BridgeHub, version: string, clicked: ClickedRequest): 
   const number = numberOf(version);
   const same = hub.requests.find((request) => request.version === version);
   if (same !== undefined) {
-    return same.state === clicked.state && !hasNewQuestion(clicked, same)
-      ? { is: "open", passedOn: false }
-      : RECORDED;
+    if (hasNewQuestion(clicked, same)) return RECORDED;
+    if (same.state === clicked.state) return { is: "open", passedOn: false };
+    // The state of a later bridge has no meaning here.
+    return [same.state, clicked.state].includes("unknown") ? { is: "unclear" } : RECORDED;
   }
   const isRecorded =
     hub.requests.some((request) => numberOf(request.version) === number) ||

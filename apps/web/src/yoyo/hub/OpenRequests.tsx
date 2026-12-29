@@ -54,7 +54,7 @@ export function OpenRequests(props: {
 
 function GoneRequest(props: { readonly delivery: Delivery; readonly actions: ModuleActions }) {
   const { delivery, actions } = props;
-  const sending = useSubmit(actions);
+  const sending = useSubmit(actions, "continue");
   const label = "request" in delivery.about ? labelOf(delivery.about.request) : "";
   return (
     <RequestFrame name={label} glyph="idle">
@@ -90,13 +90,14 @@ function OpenRequest(props: {
   const m = useMessages();
   const { request, deliveries, actions } = props;
   const { continuation } = request;
-  const sending = useSubmit(actions);
-  const showing = useSubmit(actions);
+  const sending = useSubmit(actions, "continue");
+  const showing = useSubmit(actions, "show");
   const [again, setAgain] = useState<number | null>(null);
   const delivery = deliveries.get(deliveryKey.continue(request));
   const shown = deliveries.get(deliveryKey.showRequest(request));
   const status = delivery?.phase.status;
-  const isLost = status === "not_recorded" && again !== delivery?.attempt;
+  // Without a choice to make, the lost one no longer matters.
+  const isLost = status === "not_recorded" && again !== delivery?.attempt && continuation !== null;
   const canChoose =
     delivery === undefined ||
     status === "not_sent" ||

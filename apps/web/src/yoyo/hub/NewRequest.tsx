@@ -13,14 +13,22 @@ import type { useHubMemory } from "./hubMemory";
 import { PhaseText } from "./PhaseText";
 import { useSubmit } from "./useSubmit";
 
-/** An earlier request whose outcome is open, otherwise the last one of this window. */
-const earlierRequest = (deliveries: ReadonlyMap<string, Delivery>): Delivery | undefined => {
-  const requests = [...deliveries.values()].filter(({ kind }) => kind === "new-request");
-  return (
-    requests.findLast(({ phase }) => phase.status === "unknown") ??
-    requests.findLast(({ text }) => text !== null)
-  );
-};
+/** It is not known yet whether T3 has it. */
+const isUnclear = ({ phase }: Delivery): boolean =>
+  phase.status === "sending" || phase.status === "unknown";
+
+/** It is not known yet whether T3 has it, or which text it has. */
+const isOpenEnded = (delivery: Delivery): boolean =>
+  isUnclear(delivery) ||
+  delivery.phase.status === "waiting" ||
+  delivery.phase.status === "slow" ||
+  (delivery.isEarlierText === true && delivery.text === null);
+
+/** An earlier request that is still open, otherwise the last one of this window. */
+const earlierRequest = (requests: ReadonlyArray<Delivery>): Delivery | undefined =>
+  requests.findLast(isUnclear) ??
+  requests.findLast(isOpenEnded) ??
+  requests.findLast(({ text }) => text !== null);
 
 /** The request whose attempt the form enters again. T3 can then tell that it is not a second one. */
 const requestToEnterAgain = (delivery: Delivery | undefined): string | null =>
@@ -29,10 +37,6 @@ const requestToEnterAgain = (delivery: Delivery | undefined): string | null =>
   "newRequest" in delivery.about
     ? delivery.about.newRequest
     : null;
-
-/** It is not known yet whether T3 has it, or which text it has. */
-const isOpenEnded = ({ phase }: Delivery): boolean =>
-  phase.status === "unknown" || phase.status === "waiting" || phase.status === "slow";
 
 /** The field for a new request, or the state of the one that was sent. One runs at a time. */
 export function NewRequest(props: {
@@ -44,16 +48,19 @@ export function NewRequest(props: {
   const m = useMessages();
   const { deliveries, actions } = props;
   const [{ request }, changeMemory] = props.memory;
-  const sending = useSubmit(actions);
+  const sending = useSubmit(actions, "new-request");
   const own = request.id === null ? undefined : deliveries.get(deliveryKey.newRequest(request.id));
-  const delivery = own ?? earlierRequest(deliveries);
+  const requests = [...deliveries.values()].filter(({ kind }) => kind === "new-request");
+  const delivery = own ?? earlierRequest(requests);
   const status = delivery?.phase.status;
   // The user has begun another request, so the form no longer belongs to the earlier one.
   const isSeparate = request.id !== null && own === undefined;
   const enteredAgain = isSeparate ? null : requestToEnterAgain(delivery);
   const isOwnSent = own?.phase.status === "sent";
-  const hasOtherText = own?.isEarlierText === true;
-  const text = isOwnSent && !hasOtherText ? "" : request.text;
+  // T3 has this request, but not with the text of the form. Only the user can make it another one.
+  const isLeftOver =
+    isOwnSent && request.text !== "" && (!request.isSent || own.isEarlierText === true);
+  const text = isOwnSent && !isLeftOver ? "" : request.text;
   const canType =
     delivery === undefined ||
     isSeparate ||
@@ -62,37 +69,47 @@ export function NewRequest(props: {
     status === "refused_now" ||
     enteredAgain !== null;
   // The next request has begun, so the state of the last one steps back.
-  const isShown =
-    delivery !== undefined &&
-    (status !== "sent" || text === "" || (delivery === own && hasOtherText));
+  const isShown = delivery !== undefined && (status !== "sent" || text === "" || isLeftOver);
+  // The form is offered, so the page also names every other request that may not have arrived.
+  const others = canType ? requests.filter((other) => other !== delivery && isUnclear(other)) : [];
 
+  // The text belongs to one request from the first letter on. If that one arrives in the meantime,
+  // the text can't become a second one without the user.
+  const idOfText = (isOwnSent && !isLeftOver ? null : request.id) ?? enteredAgain;
   const type = (value: string) =>
     changeMemory((memory) => ({
       ...memory,
-      request: { id: isOwnSent ? randomUUID() : request.id, text: value },
+      request: { id: idOfText ?? randomUUID(), text: value, isSent: false },
     }));
   const startAnother = () => {
     sending.setProblem(null);
     changeMemory((memory) => ({
       ...memory,
-      // Text in an open form is new. Without the form it is what may have arrived already.
-      request: { id: randomUUID(), text: canType ? text : "" },
+      // What was sent may have arrived already. Every other text is still to be sent.
+      request: { id: randomUUID(), text: request.isSent && !canType ? "" : text, isSent: false },
     }));
     keepFocusInModule();
   };
   const send = async () => {
-    if (!canSendText(text)) return;
-    // Only the click that sends may name the request of the form. Another one gives it a new ID.
-    await sending.run(() => {
-      // A refused message keeps its ID, so that T3 can tell the attempts of one request apart.
-      const id = enteredAgain ?? (isOwnSent ? null : request.id) ?? randomUUID();
-      changeMemory((memory) => ({ ...memory, request: { id, text } }));
-      return actions.submit({
+    if (!canSendText(text) || isLeftOver) return;
+    // A refused message keeps its ID, so that T3 can tell the attempts of one request apart.
+    const id = idOfText ?? randomUUID();
+    await sending.run(async () => {
+      changeMemory((memory) => ({ ...memory, request: { id, text, isSent: true } }));
+      const result = await actions.submit({
         kind: "new-request",
         id,
         text: text.trim(),
         shownAttempt: deliveries.get(deliveryKey.newRequest(id))?.attempt ?? 0,
       });
+      if (result.status !== "sent") {
+        changeMemory((memory) =>
+          memory.request.id === id
+            ? { ...memory, request: { ...memory.request, isSent: false } }
+            : memory,
+        );
+      }
+      return result;
     });
     keepFocusInModule();
   };
@@ -100,11 +117,10 @@ export function NewRequest(props: {
   return (
     <>
       <StatusText>
-        {sending.problem !== null ? (
-          <p>{m(sending.problem.text)}</p>
-        ) : isShown ? (
-          <PhaseText delivery={delivery} />
-        ) : sending.isBusy ? (
+        {sending.problem === null ? null : <p>{m(sending.problem.text)}</p>}
+        {isShown && (sending.problem === null || isLeftOver || isUnclear(delivery)) ? (
+          <PhaseText delivery={isLeftOver ? { ...delivery, isEarlierText: true } : delivery} />
+        ) : sending.isBusy && sending.problem === null ? (
           <p>{m(CHECKING)}</p>
         ) : null}
       </StatusText>
@@ -112,13 +128,22 @@ export function NewRequest(props: {
         {isShown ? (
           <div data-yoyo="actions ways">
             <DeliveryWays delivery={delivery} actions={actions} sending={sending} />
-            {!isSeparate && isOpenEnded(delivery) ? (
+            {!isSeparate && ((status !== "sending" && isOpenEnded(delivery)) || isLeftOver) ? (
               <YoyoButton look="ghost" disabled={sending.isBusy} onClick={startAnother}>
                 <T>Start another request</T>
               </YoyoButton>
             ) : null}
           </div>
         ) : null}
+        {others.map((other) => (
+          <div key={other.key} data-yoyo="request-state">
+            <PhaseText delivery={other} />
+            {other.text === null ? null : <p data-yoyo="written">{other.text}</p>}
+            <div data-yoyo="actions">
+              <DeliveryWays delivery={other} actions={actions} sending={sending} />
+            </div>
+          </div>
+        ))}
         {canType ? (
           <GlassSlab>
             <TextField
@@ -130,7 +155,9 @@ export function NewRequest(props: {
             >
               <YoyoButton
                 look="primary"
-                disabled={sending.isBusy || (text.trim() !== "" && !canSendText(text))}
+                disabled={
+                  sending.isBusy || isLeftOver || (text.trim() !== "" && !canSendText(text))
+                }
                 aria-busy={sending.isBusy}
                 onClick={(event) => {
                   if (text.trim() !== "") return void send();

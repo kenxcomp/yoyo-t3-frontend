@@ -10,7 +10,7 @@ import {
 import type { ModuleContext } from "../modulePlace";
 import { keepFocusInModule } from "../ui/ModuleFrame";
 import { answerOf, draftOf, keepDraft, type useHubMemory } from "./hubMemory";
-import { numberOf, recommendedOption } from "./hubView";
+import { isPassedOn as isReplyPassedOn, numberOf, recommendedOption } from "./hubView";
 import { useSubmit } from "./useSubmit";
 
 /** Phases after which the same question can be answered again without another click. */
@@ -46,7 +46,7 @@ export function useAnswer({
   readonly firstKey: string;
   readonly memory: ReturnType<typeof useHubMemory>;
 }) {
-  const sending = useSubmit(actions);
+  const sending = useSubmit(actions, "answer");
   const [strict, setStrict] = useState<{
     readonly preview: StrictPreview;
     readonly hasChanged: boolean;
@@ -76,13 +76,14 @@ export function useAnswer({
     strict !== null &&
     deliveryKey.answer(strict.preview.item) === key &&
     (delivery === null || isOpenAgain(delivery) || again === `${key} ${attempt}`);
-  const isChatOnly = item.interaction.mode === "chat" || chatOnly === key;
+  const isChatOnly = item.interaction.mode !== "answer" || chatOnly === key;
+  const isPassedOn = isReplyPassedOn(item, delivery);
   const canAnswer =
     !isChatOnly &&
-    (delivery === null
-      ? item.pendingReply === null
-      : isOpenAgain(delivery) ||
-        (delivery.phase.status === "not_recorded" && again === `${key} ${attempt}`));
+    !isPassedOn &&
+    (delivery === null ||
+      isOpenAgain(delivery) ||
+      (delivery.phase.status === "not_recorded" && again === `${key} ${attempt}`));
 
   const take = (result: SubmitResult | null) => {
     if (result?.status === "answer_changed") {
@@ -148,6 +149,7 @@ export function useAnswer({
     isHubBusy: hubWorking && (item.strict || item.rev > 1),
     strict: isStrictHere && canAnswer ? strict : null,
     canAnswer,
+    isPassedOn,
     change: (next: typeof draft) => changeMemory(keepDraft(item, next)),
     reply,
     confirm,

@@ -69,6 +69,10 @@ export type YoyoSessionState =
   | { readonly status: "reconnecting"; readonly view: YoyoConnectionView }
   | { readonly status: "offline"; readonly since: number; readonly reason: OfflineReason };
 
+/** A record that can't be read hides its tasks, so without this a missing task proves nothing. */
+export const listsEveryTask = ({ status, complete }: YoyoGroupsSummary): boolean =>
+  complete && status !== "partial";
+
 /** A damaged or busy hub also reports `never`, so the envelope status decides too. */
 export const isHubFirstUse = (hub: YoyoHubSummary): boolean =>
   hub.registration === "never" &&

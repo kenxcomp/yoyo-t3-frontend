@@ -2,6 +2,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 
+import { listsEveryTask } from "../connection/model";
 import { type AttemptRow, AttemptStore } from "./attempts";
 import type { DeliveryPhase } from "./delivery";
 import type { ModuleAccess, ModuleRead } from "./moduleAccess";
@@ -19,6 +20,9 @@ const LOOKUPS_AT_ONCE = 4;
 
 const isFollowed = ({ status }: DeliveryPhase) =>
   status === "unknown" || status === "waiting" || status === "slow" || status === "cleaning_up";
+
+const isWhole = (read: ModuleRead) =>
+  read.module === "groups" ? listsEveryTask(read.summary) : read.summary.complete;
 
 /** Whether this complete read still offers what the row is about. Unclear counts as open. */
 const isStillOpen = ({ about }: Subject, read: ModuleRead): boolean => {
@@ -136,7 +140,7 @@ export const makeFollower = Effect.fnUntraced(function* (tracks: Tracks, modules
       const subject = subjectOf(key);
       if (subject === null) continue;
       const isOld = now - row.sentAt > KEEP_ROWS_FOR_MS;
-      if (isOld && read.summary.complete && !isStillOpen(subject, read)) {
+      if (isOld && isWhole(read) && !isStillOpen(subject, read)) {
         yield* store.remove(stored).pipe(Effect.ignore);
         tracks.drop(key);
         continue;

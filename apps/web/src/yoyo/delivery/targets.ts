@@ -1,7 +1,7 @@
 import type { BridgeHub } from "@t3tools/yoyo-link/hub";
 import * as Effect from "effect/Effect";
 
-import type { YoyoHubSummary } from "../connection/model";
+import { listsEveryTask, type YoyoHubSummary } from "../connection/model";
 import type { AttemptRow } from "./attempts";
 import type { CleanupTask, Refused, Submission, SubmitResult } from "./delivery";
 import { refused } from "./instructions";
@@ -41,7 +41,10 @@ export const knownHubTarget = (modules: ModuleAccess): Effect.Effect<Target, Ref
 
 /** Whether the subject is listed as it was at the click. */
 const isOpenIn = (hub: BridgeHub, { about, kind }: Subject, clicked: ClickedRequest): boolean => {
-  if ("item" in about) return openItems(hub).some(({ version }) => version === about.item);
+  if ("item" in about) {
+    const item = openItems(hub).find(({ version }) => version === about.item);
+    return item !== undefined && (kind !== "answer" || item.interaction.mode === "answer");
+  }
   if ("request" in about) {
     const request = hub.requests.find(({ version }) => version === about.request);
     return (
@@ -54,6 +57,12 @@ const isOpenIn = (hub: BridgeHub, { about, kind }: Subject, clicked: ClickedRequ
   return true;
 };
 
+/** The hub has passed on an answer to this question, from this page or from elsewhere. */
+export const hasReply = (hub: BridgeHub, { about, kind }: Subject): boolean =>
+  kind === "answer" &&
+  "item" in about &&
+  openItems(hub).some((item) => item.version === about.item && item.pendingReply !== null);
+
 /**
  * A new read must still show the same hub and the same open version. The epoch is that of the
  * time before the instruction, because the instruction names none.
@@ -63,14 +72,14 @@ export const requireHub = Effect.fnUntraced(function* (
   target: Target,
   subject: Subject,
   clicked: ClickedRequest,
-): Effect.fn.Return<void, Refused> {
+): Effect.fn.Return<BridgeHub, Refused> {
   const read = yield* modules.read("hub");
   const now = read?.module === "hub" ? targetOfHub(read.summary) : null;
   if (read === null || now === null) return yield* Effect.fail(refused("no_answer"));
   if (now.target?.threadId !== target.threadId || now.target.epoch !== target.epoch) {
     return yield* Effect.fail(refused("target_moved"));
   }
-  if (isOpenIn(now.hub, subject, clicked)) return;
+  if (isOpenIn(now.hub, subject, clicked)) return now.hub;
   return yield* Effect.fail(refused(read.summary.complete ? "state_changed" : "no_answer"));
 });
 
@@ -87,7 +96,9 @@ export const requireLead = Effect.fnUntraced(function* (
   }
   const found = findTask(read.summary.data.groups, task);
   if (found === null) {
-    return yield* Effect.fail(refused(read.summary.complete ? "state_changed" : "no_answer"));
+    return yield* Effect.fail(
+      refused(listsEveryTask(read.summary) ? "state_changed" : "no_answer"),
+    );
   }
   if (found.group.leadThreadId !== leadThreadId) {
     return yield* Effect.fail(refused("target_moved"));

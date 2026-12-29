@@ -39,6 +39,25 @@ export const recommendedOption = (
 export const openItems = (hub: YoyoHubSummary): ReadonlyArray<HubItem> =>
   hub.data === null ? [] : [...(hub.data.active ? [hub.data.active] : []), ...hub.data.queue];
 
+/**
+ * The hub has an answer that the page did not send, or that came after the last one of the page.
+ * Nothing of an attempt that has ended is still on its way.
+ */
+export const isPassedOn = (
+  item: Pick<HubItem, "pendingReply">,
+  delivery: Pick<Delivery, "phase"> | null,
+): boolean => {
+  const phase = delivery?.phase;
+  return (
+    item.pendingReply !== null &&
+    (phase === undefined ||
+      phase.status === "not_sent" ||
+      phase.status === "refused_now" ||
+      phase.status === "not_recorded" ||
+      (phase.status === "unknown" && phase.canEnterAgain))
+  );
+};
+
 /** How far an answer is. Null if the item still waits for one. Only the hub's record is an end. */
 export const answerProgress = (
   item: HubItem,

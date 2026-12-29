@@ -67,12 +67,15 @@ export const ownRows = (environmentId: string, rows: ReadonlyMap<string, Attempt
     return parts?.[0] === environmentId ? [{ stored, key: parts[1], row }] : [];
   });
 
-/** `row` with this end, if it is still the same attempt in the same thread. */
+/**
+ * `row` with this end, if it is still the same attempt in the same thread. The first end stays,
+ * except that a message that has arrived is never written down as one that has not.
+ */
 export const withEnd =
   (ended: AttemptRow, end: AttemptRow["ended"]) =>
   (current: AttemptRow | null): AttemptRow | null =>
     current !== null &&
-    current.ended === null &&
+    (current.ended === null || (end === "recorded" && current.ended !== end)) &&
     current.attempt === ended.attempt &&
     current.threadId === ended.threadId
       ? { ...current, ended: end }
@@ -126,6 +129,7 @@ export const makeTracks = Effect.gen(function* () {
   /** An end is written before it is shown. The row then says in every window what has ended. */
   const setPhase = Effect.fnUntraced(function* (track: Track, phase: DeliveryPhase) {
     const end = endOf(phase);
+    let shown = phase;
     if (end !== null) {
       track.isEnding = true;
       if (!isSamePhase(track.delivery.phase, phase)) track.nextAt = null;
@@ -134,12 +138,18 @@ export const makeTracks = Effect.gen(function* () {
       const written = yield* store
         .update(key, withEnd(track.row, end))
         .pipe(Effect.orElseSucceed(() => null));
-      if (written !== null && written.attempt === track.row.attempt) track.row = written;
+      if (written !== null && written.attempt === track.row.attempt) {
+        track.row = written;
+        // Another window was first, and what is written counts in all of them.
+        if (written.ended !== null && written.ended !== end) {
+          shown = phaseOfEnd(track.subject.kind, written.ended);
+        }
+      }
       track.isEnding = false;
       if (!isCurrent(track)) return;
     }
-    if (!isSamePhase(track.delivery.phase, phase)) {
-      track.delivery = { ...track.delivery, phase };
+    if (!isSamePhase(track.delivery.phase, shown)) {
+      track.delivery = { ...track.delivery, phase: shown };
     }
     yield* publish;
   });
@@ -191,16 +201,21 @@ export const makeTracks = Effect.gen(function* () {
         const isOlder =
           row.attempt < known.row.attempt ||
           (row.attempt === known.row.attempt && row.sentAt < known.row.sentAt);
+        const end = endOf(known.delivery.phase);
         const isSame =
           row.attempt === known.row.attempt &&
           row.sentAt === known.row.sentAt &&
           row.threadId === known.row.threadId &&
-          (row.ended === known.row.ended || endOf(known.delivery.phase) !== null);
+          // An end that could not be written yet stays, unless another one was written.
+          (row.ended === known.row.ended ||
+            (end !== null && (row.ended === null || row.ended === end)));
         if (isBusy || isOlder || isSame) return known;
       }
       const subject = subjectOf(key);
       if (subject === null) return null;
       const own = known?.row.attempt === row.attempt ? known : undefined;
+      // After a later send from another window T3 may have the text of that one.
+      const isOwnText = own?.row.sentAt === row.sentAt || own?.proof.found === true;
       return begin({
         key,
         environmentId,
@@ -213,7 +228,7 @@ export const makeTracks = Effect.gen(function* () {
         cleanup: own?.cleanup ?? null,
         sentText: own?.sentText ?? null,
         row,
-        text: own?.delivery.text ?? null,
+        text: isOwnText ? (own?.delivery.text ?? null) : null,
         phase:
           row.ended === null
             ? { status: "unknown", canEnterAgain: false }

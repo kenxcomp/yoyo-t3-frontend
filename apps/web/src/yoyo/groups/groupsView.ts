@@ -1,6 +1,6 @@
 import type { GroupDecision, GroupTask, ProjectGroup } from "@t3tools/yoyo-link/groups";
 
-import type { YoyoGroupsSummary, YoyoHubSummary } from "../connection/model";
+import { listsEveryTask, type YoyoGroupsSummary, type YoyoHubSummary } from "../connection/model";
 import { isUnreadable, openItems } from "../hub/hubView";
 
 export interface TaskRow {
@@ -120,7 +120,7 @@ export const groupsView = ({
   };
   const isListed =
     focus !== null || [decisions, inProgress, finished, wrapUp].some((rows) => rows.length > 0);
-  const isWhole = summary.complete && status !== "partial";
+  const isWhole = listsEveryTask(summary);
   return {
     page:
       isUnreadable(status) || data === null

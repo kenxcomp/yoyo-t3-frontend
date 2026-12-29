@@ -8,8 +8,12 @@
 [data-yoyo~="request-state"] > p {
   color: var(--yoyo-ink);
 }
-[data-yoyo~="row-body"] > [data-yoyo~="actions"] {
+[data-yoyo~="row-body"] > [data-yoyo~="actions"],
+[data-yoyo~="request-state"] > [data-yoyo~="actions"] {
   margin-top: 10px;
+}
+[data-yoyo~="frame-rest"] > [data-yoyo~="request-state"] {
+  margin-top: 26px;
 }
 /* An offer is a sentence, so it may need more than one line. */
 [data-yoyo~="row-body"] > [data-yoyo~="actions"] > [data-yoyo~="button"] {

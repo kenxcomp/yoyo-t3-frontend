@@ -431,3 +431,146 @@ it.effect("an answer or a cleanup that another window has recorded is not sent a
     expect(w.threads.sends).toHaveLength(2);
   }),
 );
+
+it.effect("the text of a request is open again after another window has sent it later", () =>
+  Effect.gen(function* () {
+    const first = requestWith("one", "First text");
+    const w = yield* openWindow(worldOf());
+    failSends(w);
+    yield* w.accept(first);
+    expect(yield* deliveryIn(w, first)).toMatchObject({ text: w.threads.sends[0]?.text });
+    for (const [key, row] of w.store.rows) {
+      w.store.rows.set(key, { ...row, sentAt: row.sentAt + 1, ended: "recorded" });
+    }
+    yield* w.session.refreshHub;
+    expect(yield* deliveryIn(w, first)).toMatchObject({
+      phase: { status: "sent" },
+      text: null,
+      isEarlierText: true,
+    });
+    w.threads.behavior.find = () => ({ status: "found", text: "Second text", run: null });
+    yield* TestClock.adjust(2_000);
+    expect(yield* deliveryIn(w, first)).toMatchObject({ text: "Second text", isEarlierText: true });
+  }),
+);
+
+it.effect("a cleanup stops if another preview of the task was recorded in the meantime", () =>
+  Effect.gen(function* () {
+    const { world, row, submission } = cleanupWorld();
+    const slow = yield* openWindow(world);
+    const fast = yield* openWindow(world);
+    yield* slow.session.refreshGroups;
+    yield* fast.session.refreshGroups;
+    const held = yield* holdInstruction(world.bridge);
+    const first = yield* slow
+      .submit(submission)
+      .pipe(Effect.forkScoped({ startImmediately: true }));
+    yield* awaitMilestone(held.entered, first);
+    const preview = previewOf(row, "a".repeat(64));
+    world.bridge.previews.set(row.taskId, preview);
+    yield* fast.accept({ ...submission, preview });
+    for (const [key, sent] of world.store.rows) {
+      world.store.rows.set(key, { ...sent, ended: "recorded" });
+    }
+    world.bridge.previews.set(row.taskId, submission.preview);
+    held.release();
+    expect(yield* Fiber.join(first)).toEqual({ status: "already" });
+    expect(world.threads.sends).toHaveLength(1);
+    expect(yield* slow.phase({ ...submission, preview })).toEqual({ status: "recorded" });
+  }),
+);
+
+it.effect("of two ends of one answer, the one that was written first is shown", () =>
+  Effect.gen(function* () {
+    const world = worldOf();
+    const { attempts, rows } = world.store;
+    let isLate = false;
+    const update: typeof attempts.update = (key, change) =>
+      Effect.suspend(() => {
+        const row = rows.get(key);
+        if (isLate && row !== undefined) rows.set(key, { ...row, ended: "recorded" });
+        return attempts.update(key, change);
+      });
+    const w = yield* openWindow({
+      ...world,
+      store: { ...world.store, attempts: { ...attempts, update } },
+    });
+    const answer = answerTo(itemOf());
+    yield* w.accept(answer);
+    isLate = true;
+    w.bridge.state.hub = { ...w.bridge.state.hub, active: itemOf(12, 2) };
+    yield* w.session.refreshHub;
+    expect(yield* w.phase(answer)).toEqual({ status: "recorded" });
+  }),
+);
+
+it.effect("an answer that is recorded stays recorded, whatever another window has written", () =>
+  Effect.gen(function* () {
+    const world = worldOf();
+    const { attempts, rows } = world.store;
+    let isLate = false;
+    const update: typeof attempts.update = (key, change) =>
+      Effect.suspend(() => {
+        const row = rows.get(key);
+        if (isLate && row !== undefined) rows.set(key, { ...row, ended: "not_recorded" });
+        return attempts.update(key, change);
+      });
+    const w = yield* openWindow({
+      ...world,
+      store: { ...world.store, attempts: { ...attempts, update } },
+    });
+    const question = itemOf();
+    const answer = answerTo(question);
+    yield* w.accept(answer);
+    isLate = true;
+    w.bridge.state.hub = { ...w.bridge.state.hub, active: null, claimed: [question] };
+    yield* w.session.refreshHub;
+    expect(yield* w.phase(answer)).toEqual({ status: "recorded" });
+    expect([...rows.values()]).toMatchObject([{ ended: "recorded" }]);
+  }),
+);
+
+it.effect("a state of a request that this page does not know proves no record", () =>
+  Effect.gen(function* () {
+    const asking = requestOf(13);
+    const w = yield* openWindow(worldOf(fakeBusinessBridge({ ...hubOf(), requests: [asking] })));
+    const choice = {
+      kind: "continue",
+      request: asking,
+      params: { choose: 1 },
+      shownAttempt: 0,
+    } satisfies Submission;
+    yield* w.accept(choice);
+    w.bridge.state.hub = { ...hubOf(), requests: [{ ...asking, state: "unknown" }] };
+    yield* TestClock.adjust(4_000);
+    expect(yield* w.phase(choice)).toMatchObject({ status: "waiting" });
+  }),
+);
+
+it.effect("an answer from an outdated page gives way to the one that the hub passed on", () =>
+  Effect.gen(function* () {
+    const question = itemOf();
+    const w = yield* openWindow(worldOf());
+    w.bridge.state.hub = {
+      ...w.bridge.state.hub,
+      active: { ...question, pendingReply: { replyId: "from-the-chat" } },
+    };
+    expect(yield* w.submit(answerTo(question))).toEqual({ status: "already" });
+    expect(w.threads.sends).toHaveLength(0);
+    expect(w.store.rows.size).toBe(0);
+  }),
+);
+
+it.effect("a refused preparation of an answer brings the page up to date", () =>
+  Effect.gen(function* () {
+    const strict = itemOf(12, 1, { strict: true });
+    const w = yield* openWindow(worldOf(fakeBusinessBridge({ ...hubOf(), active: strict })));
+    const revised = itemOf(12, 2, { strict: true });
+    w.bridge.state.hub = { ...w.bridge.state.hub, active: revised };
+    const result = yield* w.session.deliveries.prepareAnswer(strict, { option: 1 });
+    expect(result).toMatchObject({ status: "refused", reason: "state_changed" });
+    expect(yield* SubscriptionRef.get(w.session.state)).toMatchObject({
+      view: { hub: { data: { active: { version: "12:2" } } } },
+    });
+  }),
+);

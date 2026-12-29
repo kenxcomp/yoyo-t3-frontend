@@ -36,7 +36,7 @@ export function NextItems(props: {
       case "recorded":
         return gt`Answered`;
     }
-    if (item.interaction.mode === "chat") return gt`In its conversation`;
+    if (item.interaction.mode !== "answer") return gt`In its conversation`;
     if (item.strict) return gt`Needs a second confirmation`;
     return item.options.length > 0 ? gt`Waiting for your choice` : gt`Waiting for your answer`;
   };

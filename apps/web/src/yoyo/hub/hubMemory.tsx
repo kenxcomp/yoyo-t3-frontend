@@ -12,15 +12,27 @@ interface Draft {
   readonly option: number | null;
 }
 
+interface RequestDraft {
+  /** The request that the text belongs to. It has one from the first letter on. */
+  readonly id: string | null;
+  readonly text: string;
+  /** The last click has sent exactly this text, so nothing is lost if the form is emptied. */
+  readonly isSent: boolean;
+}
+
 interface HubMemory {
   /** By the number of the question. */
   readonly drafts: ReadonlyMap<string, Draft>;
   /** The question that was edited last. */
   readonly edited: string | null;
-  readonly request: { readonly id: string | null; readonly text: string };
+  readonly request: RequestDraft;
 }
 
-const EMPTY: HubMemory = { drafts: new Map(), edited: null, request: { id: null, text: "" } };
+const EMPTY: HubMemory = {
+  drafts: new Map(),
+  edited: null,
+  request: { id: null, text: "", isSent: false },
+};
 
 type Change = (next: (memory: HubMemory) => HubMemory) => void;
 const HubMemoryContext = createContext<readonly [HubMemory, Change] | null>(null);

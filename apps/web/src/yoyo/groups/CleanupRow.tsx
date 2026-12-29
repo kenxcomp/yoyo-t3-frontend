@@ -62,7 +62,7 @@ export function CleanupRow(props: {
   const m = useMessages();
   const { entry, stage, lookAgain, actions } = props;
   const { group } = entry.row;
-  const sending = useSubmit(actions);
+  const sending = useSubmit(actions, "settle");
   const attempt = "delivery" in stage && stage.delivery !== null ? attemptOf(stage.delivery) : null;
   const [checked, setChecked] = useState<{
     readonly attempt: string | null;

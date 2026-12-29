@@ -54,12 +54,11 @@ export function OpenItem(
   const m = useMessages();
   const { item, deliveries, actions, next } = props;
   const answer = useAnswer(props);
-  const showing = useSubmit(actions);
-  const { delivery, sending, strict, canAnswer, isChatOnly } = answer;
+  const showing = useSubmit(actions, "show");
+  const { delivery, sending, strict, canAnswer, isChatOnly, isPassedOn } = answer;
   const { title, rest } = splitSummary((strict?.preview.item ?? item).summary);
   const shown = deliveries.get(deliveryKey.showItem(item));
-  const isPassedOn = delivery === null && item.pendingReply !== null;
-  const isLost = delivery?.phase.status === "not_recorded" && !canAnswer;
+  const isLost = delivery?.phase.status === "not_recorded" && !canAnswer && !isPassedOn;
   const isMoved =
     delivery?.phase.status === "not_recorded" && delivery.phase.reason === "hub_moved";
   const isUnlisted = canAnswer && delivery === null && !item.listed;
@@ -92,10 +91,10 @@ export function OpenItem(
           <p>{m(problem.text)}</p>
         ) : answer.hasChanged ? (
           <p>{m(QUESTION_CHANGED)}</p>
-        ) : delivery !== null && !isFormAgain ? (
-          <PhaseText delivery={delivery} />
         ) : isPassedOn ? (
           <p>{m(PASSED_ON)}</p>
+        ) : delivery !== null && !isFormAgain ? (
+          <PhaseText delivery={delivery} />
         ) : sending.isBusy || showing.isBusy ? (
           <p>{m(CHECKING)}</p>
         ) : null}
@@ -118,7 +117,7 @@ export function OpenItem(
           </div>
         ) : canAnswer ? null : (
           <div data-yoyo="actions ways">
-            {isMoved || delivery === null ? null : (
+            {isMoved || isPassedOn || delivery === null ? null : (
               <DeliveryWays delivery={delivery} actions={actions} sending={sending} />
             )}
             {isPassedOn ? (

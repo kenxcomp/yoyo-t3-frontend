@@ -19,10 +19,11 @@ import {
 import type { Follower } from "./follower";
 import { messageIdentity } from "./identity";
 import { prepareReply, prepareSettle, readMessage, refused } from "./instructions";
-import type { ModuleAccess } from "./moduleAccess";
+import type { ModuleAccess, ModuleName } from "./moduleAccess";
 import { endOf, hasHubMoved } from "./rules";
 import { type ClickedRequest, type Subject, subjectOf, taskOf } from "./subject";
 import {
+  hasReply,
   knownHubTarget,
   needsIdleHub,
   requireHub,
@@ -42,7 +43,12 @@ const SENT: SubmitResult = { status: "sent" };
 
 const isSameRow = Schema.toEquivalence(Schema.NullOr(AttemptRow));
 
-const isOpenRow = ({ row }: { readonly row: AttemptRow }) => row.ended === null;
+type KeyedRow = { readonly key: string; readonly row: AttemptRow };
+const isOpenRow = ({ row }: KeyedRow) => row.ended === null;
+/** A row that has ended as recorded since `before` was read. */
+const isNewRecord = (before: ReadonlyArray<KeyedRow>) => (other: KeyedRow) =>
+  other.row.ended === "recorded" &&
+  !before.some(({ key, row }) => key === other.key && isSameRow(row, other.row));
 
 /** Whether the page offers the form again for an attempt that has not ended. */
 const isOffered = ({ row, isEnding, delivery: { phase } }: Track, current: AttemptRow) =>
@@ -71,7 +77,7 @@ export const makeSubmission = Effect.fnUntraced(function* (
       runFork(
         run.pipe(
           Effect.catch((result) => Effect.succeed(result)),
-          Effect.tap((result) => readAgain(key, result)),
+          Effect.tap((result) => readAgain(taskOf(key) === null ? "hub" : "groups", result)),
           Effect.catchDefect(() =>
             Effect.logError("A Yoyo message could not be prepared.").pipe(
               Effect.as<SubmitResult>(refused("refused")),
@@ -89,13 +95,13 @@ export const makeSubmission = Effect.fnUntraced(function* (
     });
 
   /** The page then shows what the bridge has now. */
-  const readAgain = (key: string, result: SubmitResult) => {
+  const readAgain = (module: ModuleName, result: SubmitResult | PrepareResult) => {
     const isOutdated =
       result.status === "refused" &&
       (result.reason === "state_changed" ||
         result.reason === "chat_only" ||
         result.reason === "target_moved");
-    return isOutdated ? modules.read(taskOf(key) === null ? "hub" : "groups") : Effect.void;
+    return isOutdated ? modules.read(module) : Effect.void;
   };
 
   const showRow = Effect.fnUntraced(function* (
@@ -228,8 +234,10 @@ export const makeSubmission = Effect.fnUntraced(function* (
     const identity = yield* messageIdentity(environmentId, key, attempt);
     const clickedRequest: ClickedRequest =
       submission.kind === "continue" ? submission.request : { state: "choosing" };
+    let isReplied = false;
     if (cleanup === null) {
-      yield* requireHub(modules, target, subject, clickedRequest);
+      const hub = yield* requireHub(modules, target, subject, clickedRequest);
+      isReplied = hasReply(hub, subject);
     } else {
       const hasEarlier = row !== null || others.length > 0;
       yield* requireLead(modules, cleanup, target.threadId, hasEarlier);
@@ -239,6 +247,8 @@ export const makeSubmission = Effect.fnUntraced(function* (
     if (isAgain && !(before !== null && isOffered(before, row))) {
       return yield* showRow(environmentId, key, row);
     }
+    // The hub has an answer from elsewhere, and the page shows it after this read.
+    if (isReplied) return ALREADY;
 
     const now = yield* Clock.currentTimeMillis;
     const next: AttemptRow = {
@@ -254,11 +264,15 @@ export const makeSubmission = Effect.fnUntraced(function* (
     if (cleanup !== null && !isAgain) {
       // A row has its own lock, but the task takes one message whatever its preview was. Every
       // window reserves before it looks, so of two at the same time at least one sees the other.
-      let rival = (yield* otherCleanups(environmentId, key)).find(isOpenRow);
-      if (rival !== undefined && key < rival.key) {
+      // One that was recorded after the first look has done what this one asks for.
+      const findRival = otherCleanups(environmentId, key).pipe(
+        Effect.map((rows) => rows.find(isNewRecord(others)) ?? rows.find(isOpenRow)),
+      );
+      let rival = yield* findRival;
+      if (rival !== undefined && isOpenRow(rival) && key < rival.key) {
         // Of two that see each other, the other one steps back.
         yield* Effect.sleep(RIVAL_STEPS_BACK_WITHIN);
-        rival = (yield* otherCleanups(environmentId, key)).find(isOpenRow);
+        rival = yield* findRival;
       }
       if (rival !== undefined) {
         yield* store.update(stored, withEnd(next, "not_sent")).pipe(Effect.ignore);
@@ -289,13 +303,15 @@ export const makeSubmission = Effect.fnUntraced(function* (
     track: Track,
   ): Effect.fn.Return<void, SubmitResult> {
     const { row, subject, cleanup } = track;
+    let isReplied = false;
     if (cleanup === null) {
       const target = yield* knownHubTarget(modules);
       if (target.threadId !== row.threadId || target.epoch !== row.epoch) {
         return yield* Effect.fail(refused("target_moved"));
       }
       yield* requireOpenGate(threads, row.threadId, track.needsIdleHub);
-      yield* requireHub(modules, row, subject, track.clickedRequest);
+      const hub = yield* requireHub(modules, row, subject, track.clickedRequest);
+      isReplied = hasReply(hub, subject);
     } else {
       yield* requireOpenGate(threads, row.threadId, false);
       const current = yield* withCurrentRepository(modules, cleanup);
@@ -306,6 +322,7 @@ export const makeSubmission = Effect.fnUntraced(function* (
       yield* requireLead(modules, current, row.threadId, false);
     }
     yield* requireOpenGate(threads, row.threadId, track.needsIdleHub);
+    if (isReplied) return yield* Effect.fail(ALREADY);
   });
 
   const isUnknown = (track: Track) =>
@@ -364,7 +381,7 @@ export const makeSubmission = Effect.fnUntraced(function* (
         const preview = yield* prepareReply(modules, item, answer);
         return { status: "prepared", preview } satisfies PrepareResult;
       },
-      Effect.catch((result) => Effect.succeed(result)),
+      Effect.catch((result) => readAgain("hub", result).pipe(Effect.as(result))),
     ),
   };
 });

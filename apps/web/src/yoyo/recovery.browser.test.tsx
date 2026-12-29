@@ -17,7 +17,7 @@ import {
   request,
   task,
 } from "./testkit/fixtures";
-import { moduleContext, turnOnHub } from "./testkit/moduleContext";
+import { moduleContext, noAnswer, turnOnHub } from "./testkit/moduleContext";
 
 const button = (screen: Screen, name: string) => screen.getByRole("button", { name, exact: true });
 const text = (screen: Screen, value: string) => screen.getByText(value, { exact: true });
@@ -388,4 +388,165 @@ it("a request with an open outcome is named before a later one that was sent", a
   });
   await using screen = await render(<HubModule {...context} hub={hub()} turnOnHub={turnOnHub} />);
   expect(text(screen, "It isn't clear whether the message arrived.").element()).toBeVisible();
+});
+
+const HAS_EARLIER = "A request was already sent. Its text is in the conversation.";
+const showRequests = (
+  context: ReturnType<typeof moduleContext>,
+  ...deliveries: ReadonlyArray<Delivery>
+) => <HubModule {...context} deliveries={inMap(...deliveries)} hub={hub()} turnOnHub={turnOnHub} />;
+
+it("a text that is typed again never becomes a second request on its own", async () => {
+  const context = moduleContext();
+  const open = newRequest({ status: "unknown", canEnterAgain: true }, { text: null });
+  await using screen = await render(showRequests(context, open));
+  await userEvent.fill(requestField(screen).element(), "Earlier");
+  // Another window finds it while the user still types.
+  await screen.rerender(showRequests(context, newRequest({ status: "sent" }, { text: null })));
+  await userEvent.type(requestField(screen).element(), " request{Enter}");
+  expect(requestField(screen).element()).toHaveValue("Earlier request");
+  expect(text(screen, HAS_EARLIER).element()).toBeVisible();
+  expect(button(screen, "Send").element()).toBeDisabled();
+  expect(context.actions.submit).not.toHaveBeenCalled();
+  await userEvent.click(button(screen, "Start another request").element());
+  await userEvent.click(button(screen, "Send").element());
+  const sent = context.actions.submit.mock.calls[0]?.[0];
+  expect(sent).toMatchObject({ kind: "new-request", text: "Earlier request", shownAttempt: 0 });
+  expect(sent).not.toMatchObject({ id: "earlier" });
+});
+
+it("a click that finds the request already recorded keeps the text and says so", async () => {
+  const context = moduleContext();
+  context.actions.submit.mockResolvedValue({ status: "already" });
+  const open = newRequest({ status: "unknown", canEnterAgain: true }, { text: null });
+  await using screen = await render(showRequests(context, open));
+  await userEvent.fill(requestField(screen).element(), "Typed again");
+  await userEvent.click(button(screen, "Send").element());
+  await screen.rerender(showRequests(context, newRequest({ status: "sent" }, { text: null })));
+  expect(requestField(screen).element()).toHaveValue("Typed again");
+  expect(text(screen, HAS_EARLIER).element()).toBeVisible();
+  expect(button(screen, "Send").element()).toBeDisabled();
+});
+
+it.each<{ phase: DeliveryPhase; more: Partial<Delivery>; notice: string }>([
+  { phase: { status: "sending" }, more: {}, notice: "Sending…" },
+  {
+    phase: { status: "waiting", passedOn: false },
+    more: { text: null, isEarlierText: true },
+    notice: HAS_EARLIER,
+  },
+  { phase: { status: "slow" }, more: { text: null, isEarlierText: true }, notice: HAS_EARLIER },
+  { phase: { status: "sent" }, more: { text: null, isEarlierText: true }, notice: HAS_EARLIER },
+])("an open request is still named after the page was left: $phase.status", async (open) => {
+  const later = newRequest(
+    { status: "sent" },
+    { key: deliveryKey.newRequest("later"), about: { newRequest: "later" } },
+  );
+  const context = moduleContext();
+  for (const others of [[], [later]]) {
+    await using screen = await render(
+      showRequests(context, newRequest(open.phase, open.more), ...others),
+    );
+    expect(text(screen, open.notice).element()).toBeVisible();
+  }
+});
+
+it("an unclear request stays on the page after the next one was sent", async () => {
+  const context = moduleContext();
+  const open = newRequest({ status: "unknown", canEnterAgain: false });
+  await using screen = await render(showRequests(context, open));
+  await userEvent.click(button(screen, "Start another request").element());
+  await userEvent.fill(requestField(screen).element(), "Another request");
+  await userEvent.click(button(screen, "Send").element());
+  const sent = context.actions.submit.mock.calls[0]?.[0];
+  if (sent?.kind !== "new-request") throw new Error("Expected a new request");
+  const next = newRequest(
+    { status: "sent" },
+    { key: deliveryKey.newRequest(sent.id), about: { newRequest: sent.id }, text: sent.text },
+  );
+  await screen.rerender(showRequests(context, open, next));
+  expect(requestField(screen).element()).toHaveValue("");
+  expect(text(screen, "It isn't clear whether the message arrived.").element()).toBeVisible();
+  expect(text(screen, "Earlier request").element()).toBeVisible();
+  await userEvent.click(button(screen, "Check again").element());
+  expect(context.actions.checkAgain).toHaveBeenCalledExactlyOnceWith(open.key);
+});
+
+it("a refused request does not speak of a question", async () => {
+  const context = moduleContext();
+  context.actions.submit.mockResolvedValue({ ...noAnswer, reason: "target_moved" });
+  await using screen = await render(showRequests(context));
+  await userEvent.fill(requestField(screen).element(), "A request");
+  await userEvent.click(button(screen, "Send").element());
+  expect(text(screen, "The hub changed. Nothing was sent. Try again.").element()).toBeVisible();
+});
+
+it.each<DeliveryPhase>([
+  { status: "not_recorded", reason: "run_ended" },
+  { status: "not_recorded", reason: "hub_moved" },
+  { status: "not_sent" },
+  { status: "refused_now", message: "The thread is limited." },
+  { status: "unknown", canEnterAgain: true },
+])("an answer that the hub has passed on since then takes the form away: %o", async (phase) => {
+  const replied = item({ pendingReply: { replyId: "from-the-chat" } });
+  await using screen = await render(
+    <HubModule
+      {...moduleContext({ deliveries: inMap(answerDelivery(replied, phase)) })}
+      hub={hub(hubData({ active: replied }))}
+      turnOnHub={turnOnHub}
+    />,
+  );
+  expect(
+    text(screen, "The hub passed it on. Waiting for the project to accept it.").element(),
+  ).toBeVisible();
+  expect(button(screen, "Answer again").query()).toBeNull();
+  expect(screen.getByRole("textbox").query()).toBeNull();
+});
+
+it("a lost choice is not offered again when the request asks for nothing", async () => {
+  const idle = request({ continuation: null });
+  const lost: Delivery = {
+    ...answerDelivery(question, { status: "not_recorded", reason: "run_ended" }),
+    key: deliveryKey.continue(idle),
+    kind: "continue",
+    about: { request: idle.version },
+  };
+  await using screen = await render(
+    <HubModule
+      {...moduleContext({ deliveries: inMap(lost) })}
+      hub={hub(hubData({ requests: [idle] }))}
+      turnOnHub={turnOnHub}
+    />,
+  );
+  expect(button(screen, "Choose again").query()).toBeNull();
+  expect(button(screen, "Open conversation").element()).toBeVisible();
+});
+
+it("a question with a way to answer that this page does not know has no form", async () => {
+  const later = item({ interaction: { mode: "unknown", reason: null } });
+  await using screen = await render(
+    <HubModule {...moduleContext()} hub={hub(hubData({ active: later }))} turnOnHub={turnOnHub} />,
+  );
+  expect(screen.getByRole("textbox").query()).toBeNull();
+  expect(button(screen, "Open conversation").element()).toBeVisible();
+});
+
+it("a list with a record that can't be read does not claim that a task is gone", async () => {
+  const done = task("done", { finished: true, state: "done" });
+  await using screen = await render(
+    <GroupsModule
+      {...moduleContext({ place: { ...MODULE_START, group: "checkout", task: "hidden" } })}
+      groups={{
+        ...groups({
+          groups: [group({ tasks: [done] })],
+          problems: [{ scope: "other-repo", code: "damaged" }],
+        }),
+        status: "partial",
+      }}
+      hub={hub()}
+      turnOnHub={turnOnHub}
+    />,
+  );
+  expect(text(screen, "This list is incomplete.").element()).toBeVisible();
+  expect(text(screen, "This task is no longer listed.").query()).toBeNull();
 });

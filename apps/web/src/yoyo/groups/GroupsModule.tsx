@@ -1,6 +1,6 @@
 import { T, useGT } from "gt-react";
 
-import type { YoyoGroupsSummary, YoyoHubSummary } from "../connection/model";
+import { listsEveryTask, type YoyoGroupsSummary, type YoyoHubSummary } from "../connection/model";
 import { isUnreadable } from "../hub/hubView";
 import type { ModuleContext } from "../modulePlace";
 import { StateActions } from "../states/StatePage";
@@ -51,7 +51,7 @@ function GroupsContent(props: GroupsModuleProps) {
 
   const isWanted = ({ group, task }: TaskRow) =>
     group.groupId === place.group && task.taskId === place.task;
-  const overview = <Overview {...props} view={view} isComplete={groups.complete} />;
+  const overview = <Overview {...props} view={view} isComplete={listsEveryTask(groups)} />;
   if (place.wrap) {
     // The bridge no longer offers a task whose cleanup has begun, but its message is still open.
     const begun = [...view.finished, ...view.inProgress].filter(
@@ -72,7 +72,7 @@ function GroupsContent(props: GroupsModuleProps) {
   if (wanted === undefined || task === undefined) {
     return (
       <>
-        {groups.complete ? (
+        {listsEveryTask(groups) ? (
           <StatusText>
             <p>
               <T>This task is no longer listed.</T>

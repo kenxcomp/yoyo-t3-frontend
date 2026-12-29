@@ -18,13 +18,17 @@ const NO_ANSWER: Refused = {
 
 const problemOf = (
   result: Refused | Extract<SubmitResult, { readonly status: "blocked" }>,
+  kind: Submission["kind"],
 ): Problem => ({
-  text: whyNotSent(result),
+  text: whyNotSent(result, kind),
   conversation: result.status === "refused" ? result.conversation : null,
 });
 
 /** One message at a time from one place of the page, and why the last click has sent nothing. */
-export function useSubmit(actions: Pick<ModuleActions, "submit" | "checkAgain">) {
+export function useSubmit(
+  actions: Pick<ModuleActions, "submit" | "checkAgain">,
+  kind: Submission["kind"],
+) {
   const [isBusy, setBusy] = useState(false);
   // Two events can come before the page is drawn again, and a new request has no key in common.
   const isRunning = useRef(false);
@@ -41,9 +45,9 @@ export function useSubmit(actions: Pick<ModuleActions, "submit" | "checkAgain">)
     const result = await ask().catch(() => null);
     isRunning.current = false;
     setBusy(false);
-    if (result === null) setProblem(problemOf(NO_ANSWER));
+    if (result === null) setProblem(problemOf(NO_ANSWER, kind));
     else if (result.status === "blocked" || result.status === "refused") {
-      setProblem(problemOf(result));
+      setProblem(problemOf(result, kind));
     }
     return result;
   };

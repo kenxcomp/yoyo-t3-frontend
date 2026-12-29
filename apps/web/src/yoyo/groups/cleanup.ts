@@ -112,7 +112,7 @@ export const afterStart = (state: LookState, result: SubmitResult): LookState =>
     case "already":
       return { ...state, isAsked: true, problem: null };
     case "blocked":
-      return { ...state, problem: whyNotSent(result) };
+      return { ...state, problem: whyNotSent(result, "settle") };
     case "cleanup_changed":
       return { is: "changed", preview: result.preview };
     case "answer_changed":
@@ -122,7 +122,7 @@ export const afterStart = (state: LookState, result: SubmitResult): LookState =>
         return { is: "changed", preview: null };
       }
       return result.reason === "no_answer" || result.reason === "not_recordable"
-        ? { ...state, problem: whyNotSent(result) }
+        ? { ...state, problem: whyNotSent(result, "settle") }
         : { is: "refused", refusal: result };
   }
 };
