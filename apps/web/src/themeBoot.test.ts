@@ -200,6 +200,21 @@ describe("index.html boot script", () => {
     expect(boot.isDark).toBe(runtimeResolvedAppearance(storage, prefersDark) === "dark");
   });
 
+  it("shows a saved theme before a bundled Yoyo theme with the same ID", () => {
+    const saved = JSON.stringify([{ ...ROSEWOOD_DUAL, id: "yoyo-nord" }]);
+    for (const selection of [
+      { [THEME_STORAGE_KEY]: "yoyo-nord" },
+      { "t3code:theme-halves:v1": JSON.stringify({ light: "yoyo-nord" }) },
+    ]) {
+      const boot = runBootScript({
+        storage: { ...selection, [CUSTOM_THEMES_STORAGE_KEY]: saved },
+        prefersDark: false,
+      });
+      expect(boot.themeId).toBe("yoyo-nord");
+      expect(boot.bootVariables["--boot-background"]).toBe(ROSEWOOD_DUAL.colors.canvas);
+    }
+  });
+
   it("keeps every built-in boot splash in sync with the real palettes", () => {
     for (const theme of [
       T3_CHAT_THEME,

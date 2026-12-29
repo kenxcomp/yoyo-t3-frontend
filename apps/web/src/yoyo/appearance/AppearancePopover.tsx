@@ -54,7 +54,7 @@ function ModeControl() {
     >
       {modes.map(({ mode, label }) => (
         <RadioPrimitive.Root
-          className="flex-1 cursor-pointer rounded-full px-3.5 py-1.25 text-center whitespace-nowrap text-muted-foreground data-checked:bg-popover data-checked:font-semibold data-checked:text-foreground data-checked:shadow-sm data-checked:shadow-(color:--yoyo-shade-near) outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-foreground"
+          className="flex-1 cursor-pointer rounded-full px-3.5 py-1.25 text-center whitespace-nowrap text-muted-foreground data-checked:bg-popover data-checked:font-semibold data-checked:text-foreground data-checked:shadow-sm data-checked:shadow-(color:--yoyo-shadow-near) outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-foreground"
           key={mode}
           value={mode}
         >
@@ -92,7 +92,8 @@ function ThemeList({ appearance, label }: { appearance: ThemeAppearance; label: 
             >
               <span
                 aria-hidden
-                className="yoyo-swatch-edge flex h-4.5 overflow-hidden rounded-full"
+                data-yoyo="swatch"
+                className="flex h-4.5 overflow-hidden rounded-full"
               >
                 {[colors.canvas, colors.text, colors.accent].map((color) => (
                   <span className="flex-1" key={color} style={{ backgroundColor: color }} />
@@ -119,7 +120,7 @@ export function AppearancePopover() {
         render={
           <PopoverPrimitive.Trigger
             aria-label={title}
-            className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground hover:bg-foreground/4 hover:text-foreground dark:hover:bg-foreground/5 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-foreground"
+            className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground hover:bg-foreground/4 hover:text-foreground dark:hover:bg-foreground/5"
           >
             <AppearanceIcon />
           </PopoverPrimitive.Trigger>
@@ -134,7 +135,10 @@ export function AppearancePopover() {
           side="bottom"
           sideOffset={6}
         >
-          <PopoverPrimitive.Popup className="yoyo-popover max-h-(--available-height) w-86 max-w-full overflow-auto p-3.5 text-foreground outline-none transition-[opacity,translate] duration-180 ease-out data-starting-style:translate-y-1.5 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none">
+          <PopoverPrimitive.Popup
+            data-yoyo="popover glass"
+            className="max-h-(--available-height) w-86 max-w-full overflow-auto p-3.5 text-foreground outline-none transition-[opacity,translate] duration-180 ease-out data-starting-style:translate-y-1.5 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none"
+          >
             <PopoverPrimitive.Title className="px-2 pt-0.5 pb-2 font-semibold">
               {title}
             </PopoverPrimitive.Title>

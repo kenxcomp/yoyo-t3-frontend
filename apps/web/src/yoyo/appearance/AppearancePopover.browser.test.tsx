@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { setAppearanceMode } from "../../hooks/useTheme";
 import {
   CUSTOM_THEMES_STORAGE_KEY,
+  getThemeDefinition,
   invalidateCustomThemes,
   THEME_APPEARANCE_MODE_STORAGE_KEY,
   THEME_HALVES_STORAGE_KEY,
@@ -58,6 +59,39 @@ describe("AppearancePopover", () => {
 
     expect(localStorage.getItem(CUSTOM_THEMES_STORAGE_KEY)).toBe(MY_THEME);
     expect(localStorage.getItem("t3code:theme")).toBe("mine");
+  });
+
+  it("follows the system with the theme picked for each appearance", async () => {
+    using _theme = savedCustomTheme();
+    localStorage.setItem(
+      THEME_HALVES_STORAGE_KEY,
+      JSON.stringify({ light: "yoyo-paper", dark: "yoyo-nord" }),
+    );
+    const systemIs = (value: string) =>
+      cdp().send("Emulation.setEmulatedMedia", {
+        features: [{ name: "prefers-color-scheme", value }],
+      });
+    await using _system = {
+      [Symbol.asyncDispose]: async () => {
+        await systemIs("");
+      },
+    };
+    await systemIs("light");
+    await using screen = await render(<AppearancePopover />);
+    await screen.getByRole("button", { name: "Appearance" }).click();
+
+    await page.getByRole("radio", { name: "Follow system" }).click();
+    expect(document.documentElement.dataset.themeId).toBe("yoyo-paper");
+    await systemIs("dark");
+    await expect.poll(() => document.documentElement.dataset.themeId).toBe("yoyo-nord");
+  });
+
+  it("leaves a saved theme with the ID of a Yoyo theme in charge", () => {
+    using _theme = savedCustomTheme();
+    expect(getThemeDefinition("yoyo-nord")?.label).toBe("Nord");
+    localStorage.setItem(CUSTOM_THEMES_STORAGE_KEY, MY_THEME.replace('"mine"', '"yoyo-nord"'));
+    invalidateCustomThemes();
+    expect(getThemeDefinition("yoyo-nord")?.label).toBe("Mine");
   });
 
   it("is operable by keyboard and returns focus to its button", async () => {
