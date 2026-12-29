@@ -117,7 +117,9 @@ export function OpenItem(
         {canAnswer && answer.isHubBusy && problem?.text !== HUB_WORKING ? (
           <p>{m(HUB_WORKING)}</p>
         ) : null}
-        {shown !== undefined && (isUnlisted || isLost) ? <PhaseText delivery={shown} /> : null}
+        {shown !== undefined && (isLost || (canAnswer && delivery === null)) ? (
+          <PhaseText delivery={shown} />
+        ) : null}
       </StatusText>
       <div data-yoyo="frame-rest">
         {isChatOnly ? (

@@ -21,7 +21,7 @@ function Cells({ mark, text, note, state }: RowContent) {
     <>
       <span>{mark}</span>
       <span data-yoyo="row-text">
-        {text}
+        <span>{text}</span>
         {note === undefined || note === null ? null : (
           <>
             {" "}

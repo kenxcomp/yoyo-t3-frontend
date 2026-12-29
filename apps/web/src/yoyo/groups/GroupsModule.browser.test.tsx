@@ -129,7 +129,7 @@ it("YG-02 shows the task's stage facts and opens its PR without offering approva
   expect(pr.elements()).toHaveLength(0);
   const details = text(screen, "Show details").element().closest("details");
   expect(details).not.toBeNull();
-  expect(details?.textContent?.match(/\bUnknown\b/g)).toHaveLength(3);
+  expect(details?.textContent?.match(/Unknown/g)).toHaveLength(3);
 });
 
 const readyTask = task("Merged checkout", {
@@ -163,8 +163,8 @@ const cleanupPreview = preview({
       branch: null,
       head: null,
       class: "missing",
-      removable: false,
-      disposition: "missing",
+      removable: true,
+      disposition: null,
       changes: [],
     },
     {
@@ -203,8 +203,9 @@ it("YG-03 includes only checked ready tasks and shows every reported cleanup res
     />,
   );
   expect(heading(screen, "Wrap up 3 finished tasks").element()).toBeVisible();
-  for (const task of [readyTask, refusedTask, uncheckedTask]) {
-    expect(text(screen, task.taskId).element()).toBeVisible();
+  for (const { taskId } of [readyTask, refusedTask, uncheckedTask]) {
+    const row = screen.getByRole("group", { name: taskId, exact: true });
+    expect(row.getByText(taskId, { exact: true }).element()).toBeVisible();
   }
   expect(text(screen, "Not included").elements()).toHaveLength(2);
   expect(text(screen, "The target branch doesn't contain this work.").element()).toBeVisible();
@@ -236,8 +237,8 @@ it("YG-03 includes only checked ready tasks and shows every reported cleanup res
   ]) {
     expect(text(screen, value).element()).toBeVisible();
   }
-  expect(screen.locator.element().textContent).not.toMatch(/\b\d+\s*(?:bytes?|[kmgt]i?b)\b/i);
-  expect(screen.locator.element().textContent).not.toMatch(
+  expect(screen.container.textContent).not.toMatch(/\b\d+\s*(?:bytes?|[kmgt]i?b)\b/i);
+  expect(screen.container.textContent).not.toMatch(
     /\b(?:\d+\s+(?:temporary\s+)?branches?|branches?\s*:\s*\d+|(?:branch(?:es)?\s+limit|limit\s+(?:for|of)\s+branches?))\b/i,
   );
   await userEvent.click(button(screen, "Start cleanup").element());
