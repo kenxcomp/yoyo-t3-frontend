@@ -804,17 +804,6 @@ const placeCases: ReadonlyArray<{
     folder: topic.path,
     right: { ...topic, projects: [recent.projectId] },
     wrong: { ...older, projects: ["another-project"], repositoryId: "a-second-clone" },
-  },
-  {
-    name: "one of two clones that both have its project",
-    folder: topic.path,
-    right: { ...topic, projects: [recent.projectId], branch: "new" },
-    wrong: {
-      ...older,
-      projects: [recent.projectId],
-      branch: "old",
-      repositoryId: "a-second-clone",
-    },
     isProven: false,
   },
   {

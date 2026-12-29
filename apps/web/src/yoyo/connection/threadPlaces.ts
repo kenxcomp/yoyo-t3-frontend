@@ -1,5 +1,5 @@
 import type { BridgeCheckout, BridgeContexts } from "@t3tools/yoyo-link/bridge";
-import type { CheckoutNames, ContextThread } from "@t3tools/yoyo-link/companion";
+import type { CheckoutNames } from "@t3tools/yoyo-link/companion";
 import * as Effect from "effect/Effect";
 
 import type { ThreadPlace } from "../delivery/moduleAccess";
@@ -29,26 +29,18 @@ const listingOf = ({ repositories }: BridgeContexts, threadId: string) =>
 
 /**
  * The listed checkout that the companion has named, if the conversation stands in it. Another
- * window can have registered an older folder since then, and then it stands in another one.
+ * window can have registered an older folder since then, and then it stands in another one. If
+ * several checkouts have the names, nothing in the list says surely which one is meant: a branch can
+ * move between worktrees, and a project between clones.
  */
 const provenCheckout = (
   { repositories }: BridgeContexts,
   { repository, checkout }: CheckoutNames,
-  { threadId, projectId }: ContextThread,
+  threadId: string,
 ): BridgeCheckout | null => {
-  const matching = repositories
+  const [only, ...others] = repositories
     .filter(({ name }) => name === repository)
-    .map(({ checkouts }) => ({
-      named: checkouts.filter(({ name }) => name === checkout),
-      hasProject: checkouts.some(({ projects }) =>
-        projects.some((project) => project.projectId === projectId),
-      ),
-    }))
-    .filter(({ named }) => named.length > 0);
-  // The bridge puts a project only in the repository of its own root and of its conversations, so it
-  // tells clones apart. Nothing does that for worktrees, because a branch can move between them.
-  const own = matching.length > 1 ? matching.filter(({ hasProject }) => hasProject) : matching;
-  const [only, ...others] = own.flatMap(({ named }) => named);
+    .flatMap(({ checkouts }) => checkouts.filter(({ name }) => name === checkout));
   return only !== undefined && others.length === 0 && only.threads.includes(threadId) ? only : null;
 };
 
@@ -92,7 +84,7 @@ export const makeThreadPlaces = (
     const proven =
       thread === null || !known?.checkout || known.folder !== thread.checkout
         ? null
-        : provenCheckout(now, known.checkout, thread);
+        : provenCheckout(now, known.checkout, threadId);
     if (proven === null || thread === null) {
       // Only another registration can prove it now. One that is on its way does not need another.
       if (confirmed !== null) connection.shareAgain();

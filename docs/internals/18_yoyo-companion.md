@@ -124,10 +124,9 @@ the companion passes on the bridge's word that it has registered the new folder.
 not enough either:** another window can register an older folder right after it, and then the bridge
 lists the conversation there. The page has only a path and the bridge lists only names, and a link or
 a subfolder has other names than its checkout. The companion runs on the same Mac, so it says which
-checkout the folder really is. Two clones can have equal names, and then the T3 project of the
-conversation tells them apart. Two worktrees of one repository with equal names stay unclear, because
-a branch can move between them. Without exactly one listed checkout that fits, and the conversation
-in it, the page refuses.
+checkout the folder really is. Without exactly one listed checkout with these names, and the
+conversation in it, the page refuses. So it always refuses two checkouts with equal names. Their
+branches or projects would tell them apart most of the time, but both can move from one to the other.
 
 The message that starts a retry goes to a conversation, and that one can have moved to another folder
 since the plan. Its candidates were made for the code of the first folder. So the folder is compared
