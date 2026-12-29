@@ -212,7 +212,7 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     const gate = yield* threads.gate(threadId);
     if (!gate.open) return { status: "blocked", gate: gate.reason };
     if (gate.working) return { status: "working" };
-    yield* checks.requireFacts(checkoutId, threadId, "catalog");
+    yield* checks.requireFacts(checkoutId, threadId, "runId" in start ? "both" : "catalog");
     const expected = yield* checks.readUnchanged(target, (now) =>
       isSeenStartUnchanged(start, plan.seen, now),
     );

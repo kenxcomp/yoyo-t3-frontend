@@ -80,15 +80,15 @@ function RetryContent(props: TargetModuleProps & Pick<RetryPageProps, "shown">) 
   }
   // A retry that ends here goes on to its result, although it is not an open one any more.
   const part = place.part ?? (kept === null ? null : `session:${kept}`);
-  const retry = read === null ? null : retryView({ retry: read, local: localRounds, part });
-  // Without the rounds of T3 the bridge answers as for a conversation that has none. The page for
-  // the models takes its first round only once, so it needs them too.
-  const needsRounds =
-    read?.data?.facts.runs !== "ok" &&
-    props.facts !== "nothing" &&
-    (retry?.page === "empty" || (retry?.page === "pick" && start === null && !isPicking));
-  const isUnread = needsRounds && (props.facts === "catalog_only" || props.facts === "unavailable");
-  const isWaiting = needsRounds && !isUnread;
+  const retry =
+    read === null ? null : retryView({ retry: read, facts: props.facts, local: localRounds, part });
+  // The page for the models takes its first round only once. The rounds of an earlier publication
+  // can be old, so that round waits for the first one of this page.
+  const needsStart = retry?.page === "pick" && start === null && !isPicking;
+  const rounds = needsStart && props.facts === "pending" ? "waiting" : retry?.roundsState;
+  const isWithout = needsStart || retry?.page === "empty";
+  const isUnread = isWithout && rounds === "unread";
+  const isWaiting = isWithout && rounds === "waiting";
   if (read === null || retry === null || isWaiting) {
     return (
       <div data-yoyo="state">

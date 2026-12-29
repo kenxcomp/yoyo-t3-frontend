@@ -590,3 +590,18 @@ it.effect("YX-04 a second start keeps the folder of a session whose first start 
     expect([...w.plans.rows.keys()]).toEqual([own]);
   }),
 );
+
+it.effect("YX-04 a plan from a round needs the rounds, and one from a saved moment does not", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    w.test.setFacts(Effect.succeed({ catalog, runs: null }));
+    expect(yield* w.session.retryPlans.plan(plan)).toEqual({ status: "facts" });
+    expect(w.bridge.journal.posts).toHaveLength(0);
+    expect(w.plans.rows.size).toBe(0);
+    const { snapshotId } = snapshot;
+    expect(yield* w.session.retryPlans.plan({ ...plan, start: { snapshotId } })).toMatchObject({
+      status: "planned",
+    });
+    expect(w.bridge.journal.posts).toMatchObject([{ params: { snapshotId } }]);
+  }),
+);

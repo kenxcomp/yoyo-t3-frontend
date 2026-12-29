@@ -17,6 +17,7 @@ import { RequestSlab } from "./RequestSlab";
 import type { RetryPageProps } from "./RetryModule";
 import { modelKey, startKey, useRetryForm } from "./retryMemory";
 import { FolderNote, RetryTop } from "./RetryTop";
+import { RoundsNote } from "./RoundsNote";
 import {
   firstStart,
   momentOf,
@@ -88,7 +89,9 @@ export function PickPage(props: RetryPageProps) {
       {/* The message of this retry is what makes the conversation work. */}
       {planning.isRunning ? null : <FolderNote shown={shown} conversation={conversation} />}
       <PlanStatus {...props} planning={planning} />
-      {moment === null ? (
+      {moment === null && start !== null && "runId" in start && retry.roundsState !== "known" ? (
+        <RoundsNote state={retry.roundsState} />
+      ) : moment === null ? (
         <StatusText>
           <p>
             <T>This moment is no longer here. Choose another round.</T>

@@ -641,3 +641,99 @@ it("YX-04 a plan without an answer can be looked at again and stays locked", asy
   expect(unclear.query()).toBeNull();
   expect(context.targetActions.planRetry).not.toHaveBeenCalled();
 });
+
+const waitingText = "T3 Code doesn't know the rounds of this conversation yet.";
+const unreadText = "The rounds of this conversation can't be read right now.";
+const goneText = "This moment is no longer here. Choose another round.";
+const says = (screen: Screen, text: string) => screen.getByText(text, { exact: true });
+
+it.each(["pending", "catalog_only", "unavailable"] as const)(
+  "YX-02 a saved moment is not chosen by itself before the rounds are known (%s)",
+  async (facts) => {
+    const context = pageContext();
+    const snapshots = [snapshot("run-1")];
+    const old = {
+      ...unknownRounds,
+      snapshots,
+      sessions: [{ ...retrySession, outcome: "cancelled" as const }],
+    };
+    await using screen = await render(
+      <RetryModule {...context.props({ retry: retryRead(old) }, null, { facts })} />,
+    );
+    await expect
+      .element(says(screen, facts === "pending" ? waitingText : unreadText))
+      .toBeVisible();
+    expect(screen.getByRole("radiogroup").query()).toBeNull();
+    expect(button(screen, "Retry from here").query()).toBeNull();
+    expect(screen.getByText(/The code goes back to the moment you saved/).query()).toBeNull();
+    expect(screen.getByRole("button", { name: /2 models/ }).element()).toBeVisible();
+    if (facts === "pending") expect(button(screen, "Try again").query()).toBeNull();
+    else {
+      await click(button(screen, "Try again"));
+      expect(context.actions.refresh).toHaveBeenCalledOnce();
+    }
+    // The rounds arrive, and the newest one is the default.
+    const data = { ...old, facts: emptyRetry.facts, runs: [run(1), run(2)] };
+    await screen.rerender(<RetryModule {...context.props({ retry: retryRead(data) })} />);
+    const newest = screen.getByRole("radio", { name: "Round 2", exact: true });
+    await expect.element(newest).toBeChecked();
+    expect(says(screen, waitingText).query()).toBeNull();
+    expect(says(screen, unreadText).query()).toBeNull();
+    // An explicit choice works also without the rounds.
+    await screen.rerender(
+      <RetryModule {...context.props({ retry: retryRead(old) }, null, { facts })} />,
+    );
+    await click(screen.getByRole("button", { name: /Before export/ }));
+    await click(button(screen, "Retry from here"));
+    expect(context.actions.go).toHaveBeenCalledExactlyOnceWith("retry", {
+      thread: retryTarget.threadId,
+      part: "pick",
+    });
+  },
+);
+
+it("YX-02 the page for the models takes its first round only from the first publication for it", async () => {
+  const context = pageContext();
+  const localRounds = new Map([
+    ["run-1", { text: "Old request", hasAttachments: false }],
+    ["run-2", { text: "Newest request", hasAttachments: false }],
+  ]);
+  const view = (runs: ReadonlyArray<number>, facts: "pending" | "published") => (
+    <RetryModule
+      {...context.props({ retry: retryRead({ ...emptyRetry, runs: runs.map(run) }) }, "pick", {
+        facts,
+        localRounds,
+      })}
+    />
+  );
+  await using screen = await render(view([1], "pending"));
+  await expect.element(screen.getByLabelText("Connecting")).toBeInTheDocument();
+  await screen.rerender(view([1, 2], "pending"));
+  await screen.rerender(view([1, 2], "published"));
+  const request = screen.getByRole("textbox", { name: "What should be done again" });
+  await expect.element(request).toHaveValue("Newest request");
+});
+
+it("YX-02 a chosen round is not called gone while the rounds are not known", async () => {
+  const context = pageContext();
+  const known = { ...emptyRetry, runs: [run(1), run(2)] };
+  const view = (
+    data: typeof emptyRetry,
+    part: string,
+    facts: "pending" | "published" | "unavailable" = "published",
+  ) => <RetryModule {...context.props({ retry: retryRead(data) }, part, { facts })} />;
+  await using screen = await render(view(known, "new"));
+  const first = screen.getByRole("radio", { name: "Round 1", exact: true });
+  await expect.element(first).toBeInTheDocument();
+  await click(first);
+  await click(button(screen, "Retry from here"));
+  const lost = { ...unknownRounds, snapshots: [snapshot("run-1")] };
+  await screen.rerender(view(lost, "pick", "unavailable"));
+  await expect.element(says(screen, unreadText)).toBeVisible();
+  expect(says(screen, goneText).query()).toBeNull();
+  await screen.rerender(view(lost, "pick", "pending"));
+  await expect.element(says(screen, waitingText)).toBeVisible();
+  expect(says(screen, goneText).query()).toBeNull();
+  await screen.rerender(view({ ...known, runs: [run(2)] }, "pick"));
+  await expect.element(says(screen, goneText)).toBeVisible();
+});

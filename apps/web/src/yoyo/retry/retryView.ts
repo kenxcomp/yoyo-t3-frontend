@@ -9,7 +9,7 @@ import {
   type RetrySnapshot,
 } from "@t3tools/yoyo-link/retry";
 
-import type { RetrySummary } from "../connection/model";
+import type { FactsState, RetrySummary } from "../connection/model";
 import { isUnreadable } from "../hub/hubView";
 import { labelOf } from "../models/routes";
 import { withoutLinks } from "../ui/links";
@@ -64,11 +64,20 @@ export type RetryPage =
   | "adoption"
   | "ended";
 
+/** Whether the bridge can say which rounds there are. Unknown ones are never the same as none. */
+export type RoundsState =
+  | "known"
+  /** T3 has not told the bridge yet. */
+  | "waiting"
+  /** T3 could not read them. */
+  | "unread";
+
 export interface RetryView {
   readonly page: RetryPage;
   /** The session of `prepared` and the pages after it. */
   readonly session: RetrySession | null;
-  /** Finished rounds, the oldest first. */
+  readonly roundsState: RoundsState;
+  /** Finished rounds, the oldest first. None unless they are known. */
   readonly rounds: ReadonlyArray<Round>;
   /** Every saved moment, newest first. */
   readonly moments: ReadonlyArray<SavedMoment>;
@@ -131,20 +140,35 @@ const pageOfSession = (session: RetrySession): RetryPage => {
     : "results";
 };
 
+const roundsStateOf = ({ facts }: BridgeRetry, published: FactsState): RoundsState => {
+  if (facts.runs === "ok" || published === "nothing") return "known";
+  return published === "catalog_only" || published === "unavailable" ? "unread" : "waiting";
+};
+
 export const retryView = (given: {
   readonly retry: RetrySummary;
+  readonly facts: FactsState;
   readonly local: ReadonlyMap<string, LocalRound>;
   /** `ModulePlace.part`. */
   readonly part: string | null;
 }): RetryView => {
-  const { retry, local, part } = given;
+  const { retry, facts, local, part } = given;
   const { data, status } = retry;
   if (status === "damaged" || data === null || isUnreadable(status)) {
     const page = status === "damaged" ? "damaged" : "unreadable";
-    return { page, session: null, rounds: [], moments: [], open: [], earlier: [] };
+    return {
+      page,
+      session: null,
+      roundsState: "waiting",
+      rounds: [],
+      moments: [],
+      open: [],
+      earlier: [],
+    };
   }
   const saved = newestFirst(data.snapshots.filter(({ label }) => !label.startsWith(AUTOMATIC)));
-  const rounds = roundsOf(data, saved, local);
+  const roundsState = roundsStateOf(data, facts);
+  const rounds = roundsState === "known" ? roundsOf(data, saved, local) : [];
   const moments = saved.map((snapshot) => ({
     snapshot,
     round: rounds.find(({ runId }) => runId === snapshot.sourcePoint?.runId) ?? null,
@@ -164,16 +188,18 @@ export const retryView = (given: {
   const hasNothing = rounds.length === 0 && moments.length === 0;
   // A record that is missing from the answer would make a full store look empty.
   const isPart = status === "partial" || !retry.complete;
-  const start = hasNothing
-    ? isPart && sessions.length === 0
+  const start =
+    hasNothing && isPart && sessions.length === 0
       ? "unreadable"
-      : "empty"
-    : part === "pick"
-      ? "pick"
-      : "moment";
+      : part === "pick" && !(hasNothing && roundsState === "known")
+        ? "pick"
+        : hasNothing
+          ? "empty"
+          : "moment";
   return {
     page: session === null ? start : pageOfSession(session),
     session,
+    roundsState,
     rounds,
     moments,
     open: open.filter((row) => row !== session),
@@ -218,8 +244,12 @@ export interface Moment {
   readonly canSave: boolean;
 }
 
-/** What the page starts with: the newest round, with its code if it was saved. */
+/**
+ * What the page starts with: the newest round, with its code if it was saved. Null while the rounds
+ * are not known, because a newer one can exist than any saved moment.
+ */
 export const firstStart = (view: RetryView): RetryStart | null => {
+  if (view.roundsState !== "known") return null;
   const round = view.rounds.at(-1);
   if (round !== undefined) return startOf(round);
   const [saved] = view.moments;

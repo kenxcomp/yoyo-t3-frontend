@@ -54,13 +54,14 @@ export const makeWriteChecks = (ports: WritePorts) => {
   const requireFacts = Effect.fnUntraced(function* (
     checkoutId: string,
     threadId: string | null,
-    needs: "catalog" | "runs",
+    needs: "catalog" | "runs" | "both",
   ): Effect.fn.Return<void, Stop> {
     if (threadId === null) return yield* stop("facts");
     const published = yield* ports.publishFacts({ checkoutId, threadId });
     const isThere =
       published === "published" ||
-      published === (needs === "runs" ? ("runs_only" as const) : ("catalog_only" as const));
+      (needs === "runs" && published === "runs_only") ||
+      (needs === "catalog" && published === "catalog_only");
     if (!isThere) return yield* stop("facts");
   });
 

@@ -8,6 +8,7 @@ import type { RetryStart } from "./planRetry";
 import type { RetryPageProps } from "./RetryModule";
 import { useRetryForm } from "./retryMemory";
 import { FolderNote } from "./RetryTop";
+import { RoundsNote } from "./RoundsNote";
 import { firstStart, momentOf, type RetryView, ROUNDS_SHOWN, roundWindow } from "./retryView";
 import { SavedMoments } from "./SavedMoments";
 import { SessionLists } from "./SessionLists";
@@ -47,17 +48,22 @@ export function MomentPage(props: RetryPageProps) {
         <ModuleTitle>
           <T>Which round do you want to go back to?</T>
         </ModuleTitle>
-        <p data-yoyo="lead">
-          {moment?.code === "restores" ? (
-            <T>The code goes back to the moment you saved. Your present changes are kept.</T>
-          ) : (
-            <T>
-              Repeats the request of this round. The new conversations get a summary, and the code
-              starts as it is now.
-            </T>
-          )}
-        </p>
+        {moment === null ? null : (
+          <p data-yoyo="lead">
+            {moment.code === "restores" ? (
+              <T>The code goes back to the moment you saved. Your present changes are kept.</T>
+            ) : (
+              <T>
+                Repeats the request of this round. The new conversations get a summary, and the code
+                starts as it is now.
+              </T>
+            )}
+          </p>
+        )}
       </div>
+      {retry.roundsState === "known" ? null : (
+        <RoundsNote state={retry.roundsState} onRetry={props.actions.refresh} />
+      )}
       <FolderNote shown={shown} conversation={conversation} />
       {retry.rounds.length === 0 ? null : (
         <Timeline

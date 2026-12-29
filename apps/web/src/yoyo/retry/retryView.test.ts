@@ -1,5 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
+import type { FactsState } from "../connection/model";
 import {
   candidate,
   choice,
@@ -13,6 +14,7 @@ import {
 } from "../testkit/businessPages";
 import {
   comboNameState,
+  firstStart,
   momentOf,
   promptOf,
   requestOf,
@@ -26,8 +28,9 @@ function show(
   data = emptyRetry,
   part: string | null = null,
   local = new Map<string, { text: string; hasAttachments: boolean }>(),
+  facts: FactsState = "published",
 ) {
-  return retryView({ retry: retryRead(data), part, local });
+  return retryView({ retry: retryRead(data), facts, part, local });
 }
 
 it("YX-01 uses completed runs in ordinal order, windows them and distinguishes saved code", () => {
@@ -119,11 +122,17 @@ it("YX-02 prioritizes unfinished adoption, then the newest open session, while n
   expect(show(data, "pick").page).toBe("pick");
   expect(show(emptyRetry, "pick").page).toBe("empty");
   expect(
-    retryView({ retry: { ...retryRead(), status: "damaged" }, part: null, local: new Map() }).page,
+    retryView({
+      retry: { ...retryRead(), status: "damaged" },
+      facts: "published",
+      part: null,
+      local: new Map(),
+    }).page,
   ).toBe("damaged");
   expect(
     retryView({
       retry: { ...retryRead(), status: "error", data: null },
+      facts: "published",
       part: null,
       local: new Map(),
     }).page,
@@ -198,3 +207,39 @@ it("YX-03 suggests eight distinct usable models and validates combination names 
     [" ", "x".repeat(41), " Combo 0 ", "New"].map((name) => comboNameState(name, combos)),
   ).toEqual(["empty", "too_long", "replaces", "full"]);
 });
+
+const saved = snapshot("run-1");
+const explicit = { snapshotId: saved.snapshotId };
+
+// Every row has a saved moment of round 1. The last column is what the page starts with by itself.
+it.each([
+  ["ok", "published", null, "moment", "known", { runId: "run-2" }],
+  ["ok", "unavailable", "pick", "pick", "known", { runId: "run-2" }],
+  ["missing", "nothing", null, "moment", "known", explicit],
+  ["missing", "pending", null, "moment", "waiting", null],
+  ["missing", "pending", "pick", "pick", "waiting", null],
+  ["missing", "published", null, "moment", "waiting", null],
+  ["expired", "runs_only", "pick", "pick", "waiting", null],
+  ["missing", "catalog_only", null, "moment", "unread", null],
+  ["expired", "unavailable", "pick", "pick", "unread", null],
+] as const)(
+  "YX-02 rounds that are %s with facts %s for the part %s give %s, %s",
+  (runs, facts, part, page, roundsState, start) => {
+    const data = {
+      ...emptyRetry,
+      facts: { catalog: "ok", runs } as const,
+      runs: runs === "ok" ? [run(1), run(2)] : [],
+      snapshots: [saved],
+    };
+    const view = show(data, part, new Map(), facts);
+    expect(view).toMatchObject({ page, roundsState });
+    expect(firstStart(view)).toEqual(start);
+    // An explicit choice of the saved moment works in every state, and one of a round does not.
+    expect(momentOf(view, explicit)).toMatchObject({ code: "restores" });
+    expect(momentOf(view, { runId: "run-2" }) === null).toBe(runs !== "ok");
+    const without = show({ ...data, runs: [], snapshots: [] }, part, new Map(), facts);
+    const isEmpty = part === null || roundsState === "known";
+    expect(without).toMatchObject({ page: isEmpty ? "empty" : "pick", roundsState });
+    expect(firstStart(without)).toBeNull();
+  },
+);
