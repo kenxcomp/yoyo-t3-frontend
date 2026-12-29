@@ -45,6 +45,9 @@ import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUp
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { YOYO_NAME } from "~/yoyo/shell/modules";
+import { DotGlyph } from "~/yoyo/ui/DotGlyph";
+import { useYoyoSupported } from "~/yoyo/useYoyoSupported";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -238,6 +241,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
+  const yoyoSupported = useYoyoSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
   const closeMobileSidebar = () => {
     if (isMobile) {
@@ -265,6 +269,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       setOpenMobile(false);
     }
     void navigate({ to: "/usage" });
+  };
+
+  const handleYoyoClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/yoyo", search: { view: "hub" } });
   };
 
   const handleBackClick = () => {
@@ -320,6 +329,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               icon={<ChartNoAxesColumnIcon />}
               label={gt`Usage`}
               onClick={handleUsageClick}
+            />
+          ) : null}
+          {yoyoSupported ? (
+            <SidebarUtilityItem
+              icon={<DotGlyph kind="hub" tone="current" />}
+              label={YOYO_NAME}
+              onClick={handleYoyoClick}
             />
           ) : null}
         </>

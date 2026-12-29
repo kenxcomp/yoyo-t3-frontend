@@ -1,0 +1,56 @@
+{
+  "contexts": {
+    "projects": [
+      {
+        "id": "P0",
+        "title": "Older",
+        "workspaceRoot": "/sample/older",
+        "archivedAt": null,
+        "deletedAt": null
+      },
+      {
+        "id": "P1",
+        "title": "Sample",
+        "workspaceRoot": "/sample/repo",
+        "archivedAt": null,
+        "deletedAt": null
+      }
+    ],
+    "threads": [
+      { "threadId": "older-thread", "projectId": "P0", "checkout": "/sample/older" },
+      { "threadId": "sample-thread", "projectId": "P1", "checkout": "/sample/repo-worktree" }
+    ]
+  },
+  "request": {
+    "op": "context.register",
+    "version": 1,
+    "projectPages": [
+      {
+        "requestedCursor": null,
+        "page": {
+          "projects": [
+            {
+              "id": "P0",
+              "title": "Older",
+              "workspaceRoot": "/sample/older",
+              "archivedAt": null,
+              "deletedAt": null
+            },
+            {
+              "id": "P1",
+              "title": "Sample",
+              "workspaceRoot": "/sample/repo",
+              "archivedAt": null,
+              "deletedAt": null
+            }
+          ],
+          "nextCursor": null
+        }
+      }
+    ],
+    "threads": [
+      { "threadId": "older-thread", "projectId": "P0", "checkout": "/sample/older" },
+      { "threadId": "sample-thread", "projectId": "P1", "checkout": "/sample/repo-worktree" }
+    ]
+  }
+}

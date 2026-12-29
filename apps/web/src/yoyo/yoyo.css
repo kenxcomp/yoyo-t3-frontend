@@ -1,0 +1,450 @@
+@reference "../index.css";
+
+/* The only place that maps T3 theme roles to Yoyo colors. A theme may set --yoyo-alert and
+   --yoyo-glow. Everything else below reads the --yoyo-* values of this block. */
+[data-yoyo~="page"] {
+  --yoyo-bg: var(--background);
+  --yoyo-ink: var(--foreground);
+  --yoyo-sub: var(--muted-foreground);
+  --yoyo-raise: var(--surface-raised);
+  --yoyo-action: var(--primary);
+  --yoyo-action-ink: var(--primary-foreground);
+  --yoyo-signal: var(--app-theme-accent, var(--primary));
+  --yoyo-broken: var(--yoyo-alert, var(--error));
+  --yoyo-aura: var(--yoyo-glow, color-mix(in srgb, var(--yoyo-signal) 14%, transparent));
+  --yoyo-hover: color-mix(in srgb, var(--yoyo-ink) 4%, transparent);
+  --yoyo-edge: color-mix(in srgb, var(--yoyo-ink) 11%, transparent);
+  --yoyo-dot: color-mix(in srgb, var(--yoyo-ink) 32%, transparent);
+  --yoyo-dot-faint: color-mix(in srgb, var(--yoyo-ink) 16.5%, transparent);
+  --yoyo-specular: color-mix(in srgb, white 95%, transparent);
+  --yoyo-shadow-near: color-mix(in srgb, var(--yoyo-ink) 8%, transparent);
+  --yoyo-shadow-far: color-mix(in srgb, var(--yoyo-ink) 24%, transparent);
+  --yoyo-glass-top: 72%;
+  --yoyo-glass-bottom: 46%;
+
+  @variant dark {
+    --yoyo-aura: var(--yoyo-glow, color-mix(in srgb, var(--yoyo-signal) 9%, transparent));
+    --yoyo-hover: color-mix(in srgb, var(--yoyo-ink) 5%, transparent);
+    --yoyo-edge: color-mix(in srgb, var(--yoyo-ink) 14%, transparent);
+    --yoyo-dot: color-mix(in srgb, var(--yoyo-ink) 36%, transparent);
+    --yoyo-dot-faint: color-mix(in srgb, var(--yoyo-ink) 18%, transparent);
+    --yoyo-specular: color-mix(in srgb, white 13%, transparent);
+    --yoyo-shadow-near: color-mix(in srgb, black 40%, transparent);
+    --yoyo-shadow-far: color-mix(in srgb, black 75%, transparent);
+    --yoyo-glass-top: 74%;
+    --yoyo-glass-bottom: 52%;
+  }
+}
+
+/* Page */
+[data-yoyo~="page"] {
+  container-type: inline-size;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--yoyo-ink);
+  -webkit-font-smoothing: antialiased;
+}
+[data-yoyo~="page"] :focus-visible {
+  outline: 2px solid var(--yoyo-ink);
+  outline-offset: 2px;
+}
+[data-yoyo~="scroll"] {
+  position: absolute;
+  inset: 0;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+[data-yoyo~="column"] {
+  position: relative;
+  width: min(720px, 100% - 64px);
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 84px 0 72px;
+}
+[data-yoyo~="title"] {
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.32;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+[data-yoyo~="lead"] {
+  margin-top: 8px;
+  font-size: 15px;
+  color: var(--yoyo-sub);
+  text-wrap: pretty;
+}
+[data-yoyo~="code"] {
+  margin-top: 20px;
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
+[data-yoyo~="actions"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+[data-yoyo~="enter"] {
+  animation: yoyo-enter 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* A page that has only one state to show */
+[data-yoyo~="state"] {
+  padding-top: 9vh;
+}
+[data-yoyo~="state"] > [data-yoyo~="title"] {
+  margin-top: 44px;
+}
+/* The wire hangs 32px below the line, into the space above the title. */
+[data-yoyo~="state"] > [data-yoyo~="bus"][data-wire] + [data-yoyo~="title"] {
+  margin-top: 12px;
+}
+[data-yoyo~="state"] > [data-yoyo~="actions"] {
+  margin-top: 28px;
+}
+[data-yoyo~="module"] > [data-yoyo~="title"] {
+  margin-top: 14px;
+}
+
+/* Details */
+[data-yoyo~="details"] {
+  margin-top: 36px;
+}
+[data-yoyo~="details"] > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+}
+[data-yoyo~="details"] > summary::-webkit-details-marker {
+  display: none;
+}
+[data-yoyo~="details"] > div {
+  line-height: 1.8;
+  color: var(--yoyo-sub);
+}
+[data-yoyo~="details"] code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--yoyo-ink);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+[data-yoyo~="chevron"] {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--yoyo-sub);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.75;
+  transition: transform 0.2s;
+}
+[data-yoyo~="details"][open] > summary [data-yoyo~="chevron"] {
+  transform: rotate(90deg);
+}
+
+/* Bar in the title bar area. The empty part moves the window on macOS. */
+[data-yoyo~="bar"] {
+  position: absolute;
+  z-index: 5;
+  inset: 0 0 auto;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  height: var(--workspace-topbar-height);
+  padding: 12px var(--yoyo-bar-inset) 0;
+  pointer-events: none;
+}
+[data-yoyo~="bar"] > * {
+  pointer-events: auto;
+}
+[data-yoyo~="nav"] {
+  min-width: 0;
+  max-width: 100%;
+}
+[data-yoyo~="nav"] button {
+  flex: none;
+  padding: 6px 16px;
+  border-radius: 17px;
+  color: var(--yoyo-sub);
+  cursor: pointer;
+}
+[data-yoyo~="nav"] button:hover {
+  color: var(--yoyo-ink);
+}
+[data-yoyo~="nav"] button:focus-visible {
+  outline-offset: -2px;
+}
+[data-yoyo~="nav"] button[aria-current="page"] {
+  font-weight: 600;
+  color: var(--yoyo-ink);
+  background: color-mix(in srgb, var(--yoyo-ink) 8%, transparent);
+}
+[data-yoyo~="tools"] {
+  position: absolute;
+  top: 15px;
+  right: 14px;
+  display: flex;
+}
+/* Without the sidebar beside it, the page starts under the window buttons. */
+[data-yoyo~="page"] {
+  --yoyo-bar-inset: 0px;
+}
+[data-sidebar-state="collapsed"]:not([data-sidebar-drag-state="expanded"]) [data-yoyo~="page"],
+[data-sidebar-drag-state="collapsed"] [data-yoyo~="page"] {
+  --yoyo-bar-inset: var(--workspace-titlebar-content-left);
+}
+@variant max-md {
+  [data-sidebar-state="expanded"] [data-yoyo~="page"] {
+    --yoyo-bar-inset: var(--workspace-titlebar-content-left);
+  }
+}
+
+/* Glass: everything that a person operates */
+[data-yoyo~="glass"] {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--yoyo-raise) var(--yoyo-glass-top), transparent),
+    color-mix(in srgb, var(--yoyo-raise) var(--yoyo-glass-bottom), transparent)
+  );
+  backdrop-filter: blur(26px) saturate(1.7);
+  box-shadow:
+    inset 0 1px 0 var(--yoyo-specular),
+    inset 0 0 0 0.5px var(--yoyo-edge),
+    0 1px 2px var(--yoyo-shadow-near),
+    0 18px 44px -18px var(--yoyo-shadow-far);
+}
+[data-yoyo~="slab-wrap"] {
+  position: relative;
+  z-index: 0;
+}
+[data-yoyo~="slab-aura"] {
+  position: absolute;
+  z-index: -1;
+  inset: -22px -40px -40px;
+  background: radial-gradient(closest-side, var(--yoyo-aura), transparent);
+  pointer-events: none;
+}
+[data-yoyo~="slab"] {
+  position: relative;
+  margin-top: 24px;
+  padding: 10px;
+  border-radius: 24px;
+}
+[data-yoyo~="glass-bar"] {
+  display: flex;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: 20px;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+[data-yoyo~="glass-bar"][data-placement="bottom"] {
+  --yoyo-glass-top: 86%;
+  --yoyo-glass-bottom: 76%;
+  position: absolute;
+  z-index: 6;
+  bottom: 20px;
+  left: 50%;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 8px 8px 20px;
+  border-radius: 27px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  animation: yoyo-rise 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+[data-yoyo~="toast"] {
+  --yoyo-glass-top: 88%;
+  --yoyo-glass-bottom: 80%;
+  position: absolute;
+  z-index: 7;
+  bottom: 20px;
+  left: 50%;
+  padding: 10px 18px;
+  border-radius: 20px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+[data-yoyo~="glass-bar"][data-placement="bottom"] ~ [role="status"] [data-yoyo~="toast"] {
+  bottom: 88px;
+}
+
+/* Buttons */
+[data-yoyo~="button"] {
+  flex: none;
+  height: 38px;
+  padding: 0 20px;
+  border-radius: 19px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-yoyo~="button"][data-look="primary"] {
+  color: var(--yoyo-action-ink);
+  background: var(--yoyo-action);
+}
+[data-yoyo~="button"][data-look="primary"]:hover {
+  filter: brightness(1.06);
+}
+[data-yoyo~="button"][data-look="ink"] {
+  color: var(--yoyo-bg);
+  background: var(--yoyo-ink);
+}
+[data-yoyo~="button"][data-look="ghost"] {
+  background: color-mix(in srgb, var(--yoyo-ink) 7%, transparent);
+}
+[data-yoyo~="button"][data-look="ghost"]:hover {
+  background: color-mix(in srgb, var(--yoyo-ink) 11%, transparent);
+}
+[data-yoyo~="button"]:disabled {
+  color: var(--yoyo-sub);
+  background: color-mix(in srgb, var(--yoyo-ink) 9%, transparent);
+  cursor: default;
+  filter: none;
+}
+[data-yoyo~="text"] {
+  padding: 6px 0;
+  border-radius: 6px;
+  color: var(--yoyo-sub);
+  cursor: pointer;
+}
+[data-yoyo~="text"]:hover {
+  color: var(--yoyo-ink);
+}
+
+/* Dots. Text and numbers never come from here. */
+[data-yoyo~="bus"] {
+  height: 84px;
+}
+[data-yoyo~="bus"][data-wire] {
+  height: 116px;
+}
+[data-yoyo~="dots"] {
+  display: block;
+  overflow: visible;
+}
+[data-yoyo~="dots"] [data-tone="faint"] {
+  fill: var(--yoyo-dot-faint);
+}
+[data-yoyo~="dots"] [data-tone="soft"] {
+  fill: var(--yoyo-dot);
+}
+[data-yoyo~="dots"] [data-tone="ink"] {
+  fill: var(--yoyo-ink);
+}
+[data-yoyo~="dots"] [data-tone="signal"] {
+  fill: var(--yoyo-signal);
+}
+[data-yoyo~="dots"] [data-tone="broken"] {
+  fill: var(--yoyo-broken);
+}
+[data-yoyo~="dots"] text {
+  font-size: 12px;
+  fill: var(--yoyo-sub);
+}
+[data-yoyo~="dots"] text[data-asking] {
+  font-weight: 600;
+  fill: var(--yoyo-ink);
+}
+
+/* Three cycles when a state begins, then rest at full opacity. An endless animation would
+   repaint forever. The second animation eases the last cycle back to rest. */
+[data-yoyo~="dots"] [data-motion="lit"] {
+  animation:
+    yoyo-lit 2.2s var(--yoyo-delay) 3,
+    yoyo-rest 0.4s calc(var(--yoyo-delay) + 6.6s);
+  --yoyo-rest-from: 0.58;
+}
+[data-yoyo~="dots"] [data-motion="chase"] {
+  animation:
+    yoyo-chase 1.6s var(--yoyo-delay) 3 linear,
+    yoyo-rest 0.4s calc(var(--yoyo-delay) + 4.8s);
+  --yoyo-rest-from: 0.22;
+}
+[data-yoyo~="dots"] [data-motion="blink"] {
+  animation: yoyo-blink 1.8s var(--yoyo-delay) 3 ease-in-out;
+}
+@keyframes yoyo-lit {
+  0%,
+  55%,
+  100% {
+    opacity: 0.58;
+  }
+  18% {
+    opacity: 1;
+  }
+}
+@keyframes yoyo-chase {
+  0% {
+    opacity: 1;
+  }
+  70%,
+  100% {
+    opacity: 0.22;
+  }
+}
+@keyframes yoyo-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes yoyo-rest {
+  from {
+    opacity: var(--yoyo-rest-from);
+  }
+}
+@keyframes yoyo-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes yoyo-rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 16px);
+  }
+}
+
+@container (max-width: 620px) {
+  [data-yoyo~="column"] {
+    width: calc(100% - 40px);
+    padding: 76px 0 56px;
+  }
+  [data-yoyo~="title"] {
+    font-size: 22px;
+  }
+  [data-yoyo~="bar"] {
+    justify-content: flex-start;
+    padding-right: 6px;
+    padding-left: max(14px, var(--yoyo-bar-inset));
+  }
+  [data-yoyo~="nav"] button {
+    padding: 6px 12px;
+  }
+  [data-yoyo~="tools"] {
+    right: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-yoyo~="page"] *,
+  [data-yoyo~="page"] *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  [data-yoyo~="glass"] {
+    background: linear-gradient(var(--yoyo-raise), var(--yoyo-raise)) var(--yoyo-bg);
+    backdrop-filter: none;
+  }
+}
