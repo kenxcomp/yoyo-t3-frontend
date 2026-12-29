@@ -14,14 +14,15 @@ import { payloadFolders, readManifest, UNFINISHED_PREFIX } from "./payloadFiles.
 const PYTHON_CACHE = "__pycache__";
 /**
  * Removed at the end, so that an interrupted removal can start again from them: the manifest proves
- * that a folder is ours, and `<root>/setup` proves it for the one whose program it runs.
+ * that a folder is ours, and `<root>/setup` proves it for the one whose program it runs. That command
+ * looks for the bundle and then starts the setup file, so the setup file goes last.
  */
 const KEPT_LONGEST = [CONFIG_FILE_NAME, SETUP_FILE_NAME, BUNDLE_FILE_NAME, MANIFEST_FILE_NAME];
 const KEPT_LONGEST_BY_SETUP = [
   CONFIG_FILE_NAME,
   MANIFEST_FILE_NAME,
-  SETUP_FILE_NAME,
   BUNDLE_FILE_NAME,
+  SETUP_FILE_NAME,
 ];
 
 interface VersionContent {
