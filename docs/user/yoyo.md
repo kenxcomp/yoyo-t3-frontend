@@ -1,40 +1,50 @@
 # Yoyo in T3 Code
 
-Yoyo collects what your projects need from you and shows it on one page inside T3 Code. It needs the T3 Code desktop app 0.1.17 or newer on macOS, and this repository as your [custom frontend](./custom-frontends.md).
+Yoyo collects what your projects need from you and shows it on one page inside T3 Code. It needs the T3 Code desktop app 0.1.17 or newer on macOS, and this frontend as your [custom frontend](./custom-frontends.md).
 
-Two programs run beside T3 Code on your Mac. The **bridge** belongs to Yoyo and reads its records. The **companion** belongs to this frontend. It starts when you log in and connects the page to the bridge.
+A small helper runs beside T3 Code on your Mac. It starts when you log in and connects the page to Yoyo's records.
 
 ## Set it up
 
-1. Follow the [development guide](../operations/00_development.md) to set up Vite+, then build from the root of your checkout.
+You need Node 22.16 or newer, Git and Python 3.9 or newer. The setup checks this first and tells you what is missing.
+
+1. Install the Yoyo frontend from [t3extensions.com](https://t3extensions.com), or unpack its release archive into a folder that you keep.
+
+2. In the desktop app, open **View → Use Custom Frontend…**, choose that folder, then **Trust and Use**.
+
+3. Choose **Yoyo** at the bottom of the sidebar, or **Open Yoyo** in the command palette. Copy the command that the page shows and run it once in the Terminal app. It looks like this.
 
    ```sh
-   vp i
-   (cd apps/web && APP_VERSION=0.1.17 vp build)
-   (cd apps/yoyo-companion && vp pack)
+   sh ~/.t3-extensions/active/yoyo-package/setup install
    ```
 
-   Set `APP_VERSION` to the version of your desktop app.
+The page connects by itself. If the setup says that skills changed, restart your agent sessions in T3 Code so that your agents find them.
 
-2. In the desktop app, open **View → Use Custom Frontend…**, choose the full path of `apps/web/dist`, then **Trust and Use**. Choose the folder, not a development server URL. The companion can't work with a development server.
+Add `--t3-home PATH` if your T3 Code data is not in `~/.t3`, and `--python PATH` to choose another Python.
 
-3. Install the companion with the path of the `t3-native-bridge.py` script in your Yoyo installation.
+### If you already use Yoyo
 
-   ```sh
-   node apps/yoyo-companion/dist/companion.mjs install --bridge /path/to/t3-native-bridge.py
-   ```
+The setup finds a Yoyo that you installed yourself in `~/.agents/skills` or `~/.claude/skills`. It uses that one, changes nothing in it and adds no skills. You keep updating it the way you installed it.
 
-   Add `--t3-home PATH` if your T3 Code data is not in `~/.t3`, and `--python PATH` to choose another Python.
+If your Yoyo is too old for this frontend, the setup stops, says so and changes nothing. Update your Yoyo first.
 
-4. Choose **Yoyo** at the bottom of the sidebar, or **Open Yoyo** in the command palette.
+A Yoyo that you installed for one project only can't be found. Install it for your whole account before you run the setup, or you get a second one beside it.
 
-Run `install` again after you update this frontend, move Yoyo or update Node.
+### If you set up an earlier version by hand
+
+Run the same command. It replaces the old helper and keeps your settings and records.
+
+## Update
+
+Update the frontend the way you installed it. If the page then says that Yoyo needs an update, run the command again. It is the same one. Finished and running work is kept, and agents that are already running continue with the version that they started with.
+
+If you update from an archive, unpack it into a new folder and choose that one in T3 Code.
 
 ## Approve a window
 
 The first time a window opens Yoyo, macOS asks whether to allow it. The dialog and the page show the same code. Choose **Allow** only if you just opened Yoyo and both codes match. The code tells you that the request comes from the window in front of you and not from another program.
 
-An approval lasts until the window reloads or closes. You also need a new one after the companion restarts. If you refuse or miss the dialog, nothing asks again until you choose **Ask again**.
+An approval lasts until the window reloads or closes. You also need a new one after the helper restarts. If you refuse or miss the dialog, nothing asks again until you choose **Ask again**.
 
 ## Turn on the hub
 
@@ -115,14 +125,29 @@ These are T3 Code's own [appearance settings](./appearance.md), so every other t
 
 ## If the connection is lost
 
-Running tasks continue, and you can still answer questions in their conversations. The page tries again every 30 seconds while it is open. **Show details** names the reason. If the companion is not running, install it again as above.
+Running tasks continue, and you can still answer questions in their conversations. The page tries again every 30 seconds while it is open. **Show details** names the reason. If the helper is not running, the details show the command that starts it.
 
 ## Check, disconnect or remove
 
-| Command                                                  | What it does                                                                                   |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `node apps/yoyo-companion/dist/companion.mjs status`     | Shows whether the companion is running and whether it finds the bridge and the frontend folder |
-| `node apps/yoyo-companion/dist/companion.mjs disconnect` | Ends the approval of every window                                                              |
-| `node apps/yoyo-companion/dist/companion.mjs uninstall`  | Stops the companion and removes every file that it installed                                   |
+These commands work without the frontend folder.
 
-To go back to the normal T3 Code interface, choose **View → Restore Bundled Frontend**. This does not remove the companion, so run `uninstall` too if you no longer need it. Your Yoyo records stay.
+| Command                                               | What it does                                                     |
+| ----------------------------------------------------- | ---------------------------------------------------------------- |
+| `sh ~/.local/share/yoyo-t3-frontend/setup status`     | Shows what is installed, which Yoyo is used and what is missing  |
+| `sh ~/.local/share/yoyo-t3-frontend/setup disconnect` | Ends the approval of every window                                |
+| `sh ~/.local/share/yoyo-t3-frontend/setup uninstall`  | Stops the helper and removes everything that the setup installed |
+
+Finish running Yoyo work before you uninstall, because the scripts that it uses are removed too. If you added Yoyo hooks to an agent, remove them first. The setup stops while an agent still uses them, but it can't see hooks inside a single project.
+
+Your Yoyo records and settings stay, and so does a Yoyo that you installed yourself. To go back to the normal T3 Code interface, choose **View → Restore Bundled Frontend**.
+
+## Build it yourself
+
+Follow the [development guide](../operations/00_development.md) to set up Vite+, commit your changes, then build the package from the root of your checkout. Set the version to the one of your desktop app.
+
+```sh
+vp i
+vp run yoyo:package --app-version 0.1.17
+```
+
+Build without a `.env` file in the checkout if you give the archive to others, because the T3 Connect settings in it become part of the page. The archive is in `release/`. Unpack it into a folder and continue as above. A plain build of `apps/web` has the page but not the setup. Use a folder, not a development server URL, because the helper can't work with a development server.

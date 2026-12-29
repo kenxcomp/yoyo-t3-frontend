@@ -47,9 +47,47 @@ still there.
 
 ## Why no dialog without a click
 
-Reconnecting is automatic, asking the user is not. Only the first start of a session and **Ask
-again** may open the native dialog. Otherwise a companion that crashes in a loop would train the user
+Reconnecting is automatic, asking the user is not. A session may open the native dialog once by itself,
+and after that only **Ask again** may. Otherwise a companion that crashes in a loop would train the user
 to approve without looking. After a refusal, a timeout or a new companion key the page waits.
+
+That one dialog is used up when the page sends its proof, and not when it starts to look for the
+companion. A new user opens the page first and installs the companion while it is open, so an attempt
+that found nothing must not cost the permission. Only a proof can open a dialog, so there is still never
+a second one without a click.
+
+## How setup never leaves a broken installation
+
+The directory CLI empties the frontend folder on each update, so setup copies the payload into a folder of
+its own that is named by the payload's content. The LaunchAgent's plist names that folder directly, and
+**replacing the plist is the commit.** Before it the old version is complete and in use, after it the new
+one is. No progress file says how far a run came, because it could be wrong after a power loss. Every run
+looks at what is really there and finishes it.
+
+- **Old version folders stay until `uninstall`.** A running coordinator calls scripts by paths into the
+  version that it started with.
+- **`uninstall` keeps a version folder that a process still names**, and never ends a bridge that doesn't
+  run from our own folder. A bridge is asked by its instance ID, because another one can have taken its
+  place since the check.
+- **Python always runs without writing bytecode.** The bridge can be the user's own installation, and its
+  owner may compare or update that folder with Git.
+
+## Why an old Yoyo is refused and not completed
+
+Yoyo's skills, scripts and records belong together, and its own rules forbid two versions side by side.
+The records in `~/.config/t3-workflow` are shared by all of them, and an older skill doesn't know
+the messages that the page sends. So setup either uses the user's Yoyo as it is, or installs all of its
+own, or stops before the first change. It never adds a missing plugin to somebody else's installation.
+
+The companion asks the same question again at each start of the bridge and stores no path. An owner who
+updates or removes their Yoyo later therefore never leaves the page with a path that is gone.
+
+## Why the endpoint file has a helper revision
+
+A frontend update replaces the page but not the companion, because only the user may run the setup. The
+page compares this number before it opens a socket, so a companion that is too old costs no approval. It
+rises only when the page needs something that an older companion can't do. A newer packaged Yoyo alone is
+no reason to disturb the user.
 
 ## Why a message is sent at most once
 
