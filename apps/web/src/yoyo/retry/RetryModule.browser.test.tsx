@@ -410,7 +410,7 @@ it("YX-03 keeps the thirteenth model out of the selected combination", async () 
       })}
     />,
   );
-  await click(button(screen, "More models"));
+  // Nothing is suggested, so the whole catalog is open, and it stays open after the first pick.
   for (const model of catalog.slice(0, 12)) {
     await click(page.getByRole("checkbox", { name: model.label, exact: true }));
   }

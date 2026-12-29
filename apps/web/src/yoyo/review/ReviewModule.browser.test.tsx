@@ -240,7 +240,7 @@ it("YA-04 keeps project and covered global usage separate and scopes rule action
   await using screen = await render(
     <ReviewModule {...context.props({ review: reviewRead(data) }, "rules")} />,
   );
-  await click(screen.getByText("This project only", { exact: true }));
+  await click(screen.getByText("This project only", { exact: true }).first());
   await click(screen.getByText("Covered by the rule of this project", { exact: true }));
   const project = screen
     .getByText(items[0]!.summary, { exact: true })
@@ -248,13 +248,13 @@ it("YA-04 keeps project and covered global usage separate and scopes rule action
     .closest("details")!;
   const global = screen.getByText(items[1]!.summary, { exact: true }).element().closest("details")!;
   expect(project.compareDocumentPosition(global) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(project).toHaveTextContent("Used lately:");
+  expect(project.textContent).toContain("Used lately:");
   await click(button(screen, "More").first());
   expect(context.targetActions.loadUses.mock.calls).toEqual([[reviewTarget, 10]]);
-  expect(project).toHaveTextContent("Used 6 times. The latest:");
-  expect(project).toHaveTextContent(usage("project-rule", 10).summary);
-  expect(global).toHaveTextContent(usage("global-rule", 11).summary);
-  expect(project).not.toHaveTextContent(usage("global-rule", 11).summary);
+  expect(project.textContent).toContain("Used 6 times. The latest:");
+  expect(project.textContent).toContain(usage("project-rule", 10).summary);
+  expect(global.textContent).toContain(usage("global-rule", 11).summary);
+  expect(project.textContent).not.toContain(usage("global-rule", 11).summary);
   expect(context.targetActions.write).not.toHaveBeenCalled();
   context.targetActions.write.mockResolvedValueOnce({
     status: "refused",

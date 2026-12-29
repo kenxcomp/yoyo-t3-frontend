@@ -90,6 +90,7 @@ it("YT-02 Dispatcher role leaves model settings readable and prevents writes", a
   const heading = screen.getByRole("heading", { level: 1, name: "Who does which step" });
   expect(heading.query()).not.toBeNull();
   await expect.element(screen.getByText(explanation)).toBeVisible();
+  await userEvent.click(screen.getByText("Interface design", { exact: true }));
   const edit = screen.getByRole("radio", { name: "Use an external tool" });
   if (edit.query()) await expect.element(edit).toBeDisabled();
   const save = screen.getByRole("button", { name: "Save", exact: true });
@@ -103,6 +104,7 @@ it.each([lead.threadId, null])(
     const { props, targets, context } = fixture(false);
     targets.targetActions.write.mockResolvedValue({ status: "dispatcher", link });
     await using screen = await render(<ModelsModule {...props} />);
+    await userEvent.click(screen.getByText("Interface design", { exact: true }));
     const mode = screen.getByRole("radio", { name: "Use an external tool" });
     expect(mode.query()).not.toBeNull();
     await expect.element(mode).toBeEnabled();

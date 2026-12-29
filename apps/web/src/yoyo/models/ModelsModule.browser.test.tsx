@@ -64,6 +64,7 @@ const button = (name: string | RegExp) =>
   page.getByRole("button", { name, exact: typeof name === "string" });
 
 async function changeDesign() {
+  await openStage("Interface design");
   await click(page.getByRole("radio", { name: "Use an external tool", exact: true }));
   await userEvent.fill(
     page.getByRole("textbox", { name: "Additional request" }).element(),
@@ -119,6 +120,7 @@ it("YM-03 expired facts preserve readable values and design edits and permit pre
     ],
   ]);
   await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   await changeDesign();
   await click(button("Save"));
   expect(context.targetActions.write.mock.calls.slice(1)).toEqual([
@@ -184,6 +186,7 @@ it.each([
     expect(page.getByRole("textbox", { name: "Additional request" }).element()).toHaveValue(
       design.prompt,
     );
+    await openStage("Build and test");
     expect(button(/^Writes the code: Beta,/).element()).toBeVisible();
     await click(button("Save"));
     expect(context.targetActions.write.mock.calls).toEqual([
@@ -213,7 +216,10 @@ it.each([
             },
           };
     await screen.rerender(view("third-revision", updated));
-    expect(screen.getByRole("status").element()).toHaveTextContent(message);
+    // The reason of the refused part stands beside the sentence.
+    const status = screen.getByRole("status");
+    expect(status.getByText(message, { exact: true }).element()).toBeVisible();
+    expect(status.getByText("Why", { exact: true }).element()).toBeVisible();
     expect(screen.getByText("Saved to “Project”", { exact: true }).query()).toBeNull();
     expect(
       screen.getByText("1 change, used from the next batch of tasks", { exact: true }).element(),
