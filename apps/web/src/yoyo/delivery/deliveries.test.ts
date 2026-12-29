@@ -3,6 +3,7 @@ import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -431,7 +432,7 @@ it.effect.each(["gate", "version", "thread", "epoch"] as const)(
       expect(yield* checkAgain(w, answer)).toMatchObject(
         change === "gate"
           ? { status: "blocked", gate: "queue_held" }
-          : { status: "refused", reason: "target_moved" },
+          : { status: "refused", reason: change === "version" ? "state_changed" : "target_moved" },
       );
       yield* w.session.refreshHub;
       expect(w.threads.sends).toHaveLength(1);
@@ -470,8 +471,15 @@ it.effect(
       yield* w.session.release;
       w.threads.behavior.find = () => ({ status: "unreadable" });
       const reload = yield* openWindow(w);
-      yield* reload.session.refreshHub;
       const read = SubscriptionRef.get(reload.session.deliveries.state);
+      // The look for the message runs beside the reads of the hub.
+      yield* SubscriptionRef.changes(reload.session.deliveries.state).pipe(
+        Stream.filter((rows) => {
+          const phase = rows.get(submissionKey(answer))?.phase;
+          return phase?.status === "unknown" && phase.canEnterAgain;
+        }),
+        Stream.runHead,
+      );
       expect((yield* read).get(submissionKey(answer))).toMatchObject({
         attempt: 2,
         text: null,
