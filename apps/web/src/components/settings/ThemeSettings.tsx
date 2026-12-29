@@ -915,7 +915,8 @@ export function ThemeLibrary({
       {renderPairGrid()}
       <ThemeImportDialog
         onImportedMany={(importedThemes, { updated }) => {
-          if (updated) refreshTheme();
+          // A new theme can take over the ID that is already selected.
+          refreshTheme();
           const title = updated
             ? gt`${plural(
                 { count: importedThemes.length },

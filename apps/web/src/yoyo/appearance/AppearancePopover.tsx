@@ -56,7 +56,7 @@ function ModeControl() {
     >
       {modes.map(({ mode, label }) => (
         <RadioPrimitive.Root
-          className="flex-1 cursor-pointer rounded-full px-3.5 py-1.25 text-center whitespace-nowrap text-muted-foreground data-checked:bg-popover data-checked:font-semibold data-checked:text-foreground data-checked:shadow-sm data-checked:shadow-(color:--yoyo-shadow-near) outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-foreground"
+          className="flex-1 cursor-pointer rounded-full px-3.5 py-1.25 text-center whitespace-nowrap text-muted-foreground data-checked:bg-popover data-checked:font-semibold data-checked:text-foreground data-checked:shadow-sm data-checked:shadow-(color:--yoyo-shadow-near) forced-colors:data-checked:outline-2 forced-colors:data-checked:outline-solid forced-colors:data-checked:-outline-offset-2 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-foreground"
           key={mode}
           value={mode}
         >
@@ -89,7 +89,7 @@ function ThemeList({ appearance, label }: { appearance: ThemeAppearance; label: 
           const colors = getThemeColorsForMode(yoyoTheme, appearance) ?? yoyoTheme.colors;
           return (
             <RadioPrimitive.Root
-              className="grid w-full cursor-pointer grid-cols-[30px_1fr] items-center gap-3 rounded-xl px-2 py-1.75 text-start text-sm leading-normal hover:bg-foreground/4 data-checked:bg-foreground/6 dark:hover:bg-foreground/5 dark:data-checked:bg-foreground/6 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-foreground"
+              className="grid w-full cursor-pointer grid-cols-[30px_1fr] items-center gap-3 rounded-xl px-2 py-1.75 text-start text-sm leading-normal hover:bg-foreground/4 data-checked:bg-foreground/6 dark:hover:bg-foreground/5 dark:data-checked:bg-foreground/6 forced-colors:data-checked:outline-2 forced-colors:data-checked:outline-solid forced-colors:data-checked:-outline-offset-2 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-foreground"
               key={yoyoTheme.id}
               value={yoyoTheme.id}
             >

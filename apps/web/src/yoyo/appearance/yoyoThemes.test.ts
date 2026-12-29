@@ -42,6 +42,10 @@ describe("Yoyo themes", () => {
       colors.surface,
       colors.surfaceRaised,
       colors.surfaceOverlay,
+      colors.muted,
+      colors.secondary,
+      colors.accentSurface,
+      colors.toolbarControlHover,
     ]) {
       expect(contrast(colors.text, surface)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(colors.mutedForeground, surface)).toBeGreaterThanOrEqual(4.5);
@@ -65,6 +69,7 @@ describe("Yoyo themes", () => {
     ]) {
       expect(contrast(colors.sidebarMutedForeground, row)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(colors.secondaryLabel, row)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(colors.mutedForeground, row)).toBeGreaterThanOrEqual(4.5);
     }
     for (const button of [colors.messageAction, colors.messageActionHover]) {
       expect(contrast(colors.messageActionForeground, button)).toBeGreaterThanOrEqual(4.5);
