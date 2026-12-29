@@ -49,7 +49,7 @@ The [Yoyo guide](./docs/user/yoyo.md) explains each part of the page.
 
 ## Update
 
-Get the new version the same way as the first one. An archive goes into a new folder, which you then choose in T3 Code. Then run the command for that folder again, which also updates the helper and the skills that it installed. It keeps the T3 Code data folder of the first run. In the standard folder of t3extensions this is enough:
+Get the new version the same way as the first one. An archive goes into a new folder, which you then choose in T3 Code. Then run the command for that folder again, which also updates the helper and the skills that it installed. It keeps the T3 Code data folder of the last run. In the standard folder of t3extensions this is enough:
 
 ```sh
 sh ~/.t3-extensions/active/yoyo-package/setup install
