@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
 import { generateSigningKey, randomNonce, signPayload } from "@t3tools/yoyo-link/pairing";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -378,15 +378,40 @@ it.effect("YR-10 ignores a held HTTP response and credentials from a superseded 
   }),
 );
 
-it.effect("YR-10 ignores credentials that are read after their socket has closed", () =>
+it.effect("YR-10 uses no credentials that arrive while the socket is closing", () =>
   Effect.gen(function* () {
     const test = yield* harness();
     const { socket, protocol, attempt } = yield* pair(test);
-    const credentials = yield* protocol.credential(attempt.requestNonce);
-    yield* socket.send(credentials);
-    yield* socket.close;
-    yield* test.state((state) => state.status === "offline");
+    yield* socket.send(yield* protocol.credential(attempt.requestNonce));
+    // Its answer is used only if the attempt has not taken the credentials before it.
+    yield* socket.send({ type: "unavailable", counter: attempt.counter, reason: "bridge_busy" });
+    socket.beginClose();
+    expect(yield* test.state((state) => state.status === "offline")).toMatchObject({
+      reason: "bridge_busy",
+    });
     expect(test.calls).toHaveLength(0);
+  }),
+);
+
+it.effect("YR-10 sends no hello for a tick that is checked while the socket is closing", () =>
+  Effect.gen(function* () {
+    const test = yield* harness();
+    const { socket, protocol } = yield* ready(test);
+    const checked = Promise.withResolvers<void>();
+    const verify = crypto.subtle.verify.bind(crypto.subtle);
+    using _verify = vi.spyOn(crypto.subtle, "verify").mockImplementation(async (...input) => {
+      const isValid = await verify(...input);
+      socket.beginClose();
+      checked.resolve();
+      return isValid;
+    });
+    yield* protocol.tick(1);
+    yield* Effect.promise(() => checked.promise);
+    // The checks of the older message give a hello the time to be sent.
+    yield* socket.send(yield* protocol.credential("older-request"));
+    yield* socket.send({ type: "lease_ended", reason: "renewal_failed" });
+    yield* test.state((state) => state.status === "offline");
+    expect(test.calls).toHaveLength(4);
   }),
 );
 

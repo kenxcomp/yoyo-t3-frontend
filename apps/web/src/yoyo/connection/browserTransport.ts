@@ -68,10 +68,12 @@ const openSocket = Effect.fnUntraced(function* (port: number, onClose: () => voi
     });
   });
   yield* opened;
+  const isOpen = () => socket.readyState === WebSocket.OPEN;
   return {
+    isOpen,
     send: (text: string) =>
       Effect.suspend(() => {
-        if (socket.readyState !== WebSocket.OPEN) return closed;
+        if (!isOpen()) return closed;
         socket.send(text);
         return Effect.void;
       }),

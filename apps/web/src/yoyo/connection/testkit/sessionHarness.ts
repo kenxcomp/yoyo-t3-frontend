@@ -79,8 +79,12 @@ const makeSocket = Effect.fn("SessionHarness.makeSocket")(function* (
   const toRenderer = yield* Queue.unbounded<string, CompanionSocketClosed>();
   const sent: RendererMessage[] = [];
   let closed = false;
-  const end = Effect.gen(function* () {
+  /** The browser knows of the close, but has not reported it yet. */
+  const beginClose = () => {
     closed = true;
+  };
+  const end = Effect.gen(function* () {
+    beginClose();
     yield* Queue.fail(toRenderer, new CompanionSocketClosed());
   });
   const close = end.pipe(Effect.andThen(Effect.sync(onClose)));
@@ -89,8 +93,10 @@ const makeSocket = Effect.fn("SessionHarness.makeSocket")(function* (
     port,
     sent,
     isClosed: () => closed,
+    beginClose,
     close,
     renderer: {
+      isOpen: () => !closed,
       send: (text: string) =>
         Effect.suspend(() =>
           closed

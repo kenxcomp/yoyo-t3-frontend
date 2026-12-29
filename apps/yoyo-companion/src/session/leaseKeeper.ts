@@ -8,9 +8,11 @@ import {
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
+import * as Scope from "effect/Scope";
 
 import type { BridgeConnection, BridgeControl } from "../BridgeControl.ts";
 import { BridgeUnavailable } from "../BridgeStarter.ts";
@@ -91,39 +93,37 @@ export const makeLeaseKeeper = (services: {
   });
 
   /**
-   * Waits for its turn and for the bridge. When the caller goes away, a request that the bridge
-   * already has keeps its turn, so it does not finish after a newer one. A waiting one is dropped.
+   * Waits for its turn and for the bridge. When the caller goes away, it leaves the line. A request
+   * that the bridge already has keeps its turn, so it does not finish after a newer one.
    * After a timeout the bridge can still finish late. A thread is then listed under its old checkout
    * until the next registration. This is accepted, because the bridge never reports that end.
    */
-  const register = Effect.fnUntraced(function* (
-    pairing: Pairing,
-    socket: PairedSocket,
-    connection: BridgeConnection,
-  ) {
-    const answer = yield* Deferred.make<void, BridgeUnavailable>();
-    let isAwaited = true;
-    const turn = Effect.gen(function* () {
-      if (!isAwaited || !isActive(pairing, socket)) return;
-      const { contexts } = socket;
-      yield* bridge.registerContexts(connection, contexts);
-      socket.registered = contexts;
-    });
-    services.fork(
-      pairing.contextQueue.withPermit(turn).pipe(
-        Effect.exit,
-        Effect.flatMap((exit) => Deferred.done(answer, exit)),
-        Effect.asVoid,
-      ),
+  const register = (pairing: Pairing, socket: PairedSocket, connection: BridgeConnection) =>
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const place = yield* Scope.make();
+        const leave = Scope.close(place, Exit.void);
+        yield* restore(pairing.contextQueue.takeScoped(1).pipe(Scope.provide(place))).pipe(
+          Effect.onError(() => leave),
+        );
+        const answer = yield* Deferred.make<void, BridgeUnavailable>();
+        const turn = Effect.gen(function* () {
+          if (!isActive(pairing, socket)) return;
+          const { contexts } = socket;
+          yield* bridge.registerContexts(connection, contexts);
+          socket.registered = contexts;
+        });
+        services.fork(
+          turn.pipe(
+            Effect.ensuring(leave),
+            Effect.exit,
+            Effect.flatMap((exit) => Deferred.done(answer, exit)),
+            Effect.asVoid,
+          ),
+        );
+        yield* restore(Deferred.await(answer));
+      }),
     );
-    yield* Deferred.await(answer).pipe(
-      Effect.onInterrupt(() =>
-        Effect.sync(() => {
-          isAwaited = false;
-        }),
-      ),
-    );
-  });
 
   /** Everything before the lease. It can take long, and an interruption leaves no lease behind. */
   const prepare = Effect.fnUntraced(function* (pairing: Pairing, socket: PairedSocket) {
