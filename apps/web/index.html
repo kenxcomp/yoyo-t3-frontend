@@ -523,10 +523,28 @@
         height: 96px;
       }
 
+      #boot-shell-brand {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        line-height: 1;
+      }
+
       #boot-shell-logo {
-        width: 64px;
-        height: 64px;
-        object-fit: contain;
+        width: 48px;
+        height: 48px;
+      }
+
+      #boot-shell-name {
+        margin-top: 12px;
+        font-size: 17px;
+        font-weight: 500;
+      }
+
+      #boot-shell-unofficial {
+        margin-top: 6px;
+        font-size: 12px;
+        opacity: 0.7;
       }
 
       #boot-shell-progress {
@@ -812,20 +830,28 @@
         white-space: nowrap;
       }
     </style>
-    <script>
-      // Desktop's preload injects branding before page scripts. Titling before the <title> below
-      // parses keeps Electron from reporting the web build's channel to the window first.
-      const desktopDisplayName = window.desktopBridge?.getAppBranding?.()?.displayName;
-      if (desktopDisplayName) document.title = desktopDisplayName;
-    </script>
-    <!-- vite.config.ts stamps the web build's channel into this title. -->
-    <title>T3 Code</title>
+    <title>Yoyo (Unofficial)</title>
   </head>
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="T3 Code splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
+        <div id="boot-shell-card" aria-label="Yoyo splash screen">
+          <div id="boot-shell-brand">
+            <!-- The hub sign of src/yoyo/ui/dots.tsx, drawn before any script loads. -->
+            <svg id="boot-shell-logo" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <circle cx="10" cy="2" r="1.5" />
+              <circle cx="6" cy="6" r="1.5" />
+              <circle cx="14" cy="6" r="1.5" />
+              <circle cx="2" cy="10" r="1.5" />
+              <circle cx="10" cy="10" r="1.5" />
+              <circle cx="18" cy="10" r="1.5" />
+              <circle cx="6" cy="14" r="1.5" />
+              <circle cx="14" cy="14" r="1.5" />
+              <circle cx="10" cy="18" r="1.5" />
+            </svg>
+            <span id="boot-shell-name">Yoyo</span>
+            <span id="boot-shell-unofficial">Unofficial</span>
+          </div>
           <div id="boot-shell-progress" hidden>
             <p id="boot-shell-progress-title">Finishing update</p>
             <div id="boot-shell-progress-track" aria-hidden="true">

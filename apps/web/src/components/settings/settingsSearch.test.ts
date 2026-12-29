@@ -80,6 +80,11 @@ describe("searchSettings", () => {
         scope: "environment-defaults",
       });
     }
+    // TRADEMARK.md: a published fork says prominently that it is unofficial.
+    expect(searchSettings("unofficial")[0]).toMatchObject({
+      id: "unofficial-frontend",
+      to: "/settings/about",
+    });
   });
 
   it("shows the Tools page in nav and search only when an environment has the Labs MCP gateway on", () => {
