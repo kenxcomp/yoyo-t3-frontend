@@ -84,16 +84,31 @@ export const makeWriteChecks = (ports: WritePorts) => {
     if (!gate.open || gate.working) return yield* stop("changed");
   });
 
+  /** The bridge reads or changes the code in this checkout, so the conversation must work there. */
+  const requirePlace = Effect.fnUntraced(function* (
+    target: RetryTarget,
+  ): Effect.fn.Return<void, Stop> {
+    const place = yield* places.placeAt(target);
+    if (place === null) return yield* stop("not_now");
+    if (!place.isCertain) return yield* stop("changed");
+  });
+
   /** Gives the revision that the bridge compares again under its lock. */
   const checkRetry = Effect.fnUntraced(function* ({
     target,
     change,
   }: RetryWrite): Effect.fn.Return<string, Stop> {
-    if (change.action === "adopt.confirm") return change.prepared.expected;
+    if (change.action === "adopt.confirm") {
+      yield* requirePlace(target);
+      return change.prepared.expected;
+    }
     const isSaving = change.action === "snapshot.create";
     if (isSaving) yield* requireFacts(target.checkoutId, target.threadId, "runs");
     const revision = yield* readUnchanged(target, (now) => isSeenPartUnchanged(change, now));
-    if (isSaving) yield* requireIdle(target.threadId);
+    if (isSaving) {
+      yield* requirePlace(target);
+      yield* requireIdle(target.threadId);
+    }
     return revision;
   });
 
@@ -154,6 +169,7 @@ export const makeWriteChecks = (ports: WritePorts) => {
   return {
     requireShown,
     requireFacts,
+    requirePlace,
     readUnchanged,
     /** The checks after `requireShown`. Gives the `expected` of the body. */
     prepare: (request: WriteRequest): Effect.Effect<string, Stop> => {

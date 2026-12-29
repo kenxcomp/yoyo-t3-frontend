@@ -36,8 +36,11 @@ import { YoyoLocalState, YoyoTransport } from "./transport";
 const RETRY_AFTER = "30 seconds";
 /** So many losses without one hello in between are no restart. The next attempts then wait. */
 const LOSSES_IN_A_ROW = 10;
-/** The bridge runs Git for every conversation before it lists a move, and nobody says when it has. */
-const MOVE_ARRIVES_WITHIN_MS = 15_000;
+/**
+ * The bridge runs Git for every conversation before it lists a move, and nobody says when it has.
+ * It gives up on one Git command after this time.
+ */
+const MOVE_ARRIVES_WITHIN_MS = 30_000;
 
 export interface ReadyConnection {
   readonly bridge: BridgeConnection;
@@ -74,7 +77,7 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
   let pin: CompanionPin | null = null;
   let link: { readonly to: CompanionLink; readonly scope: Scope.Closeable } | null = null;
   let sentContexts: YoyoContexts | null = null;
-  /** The folders in the last contexts of this window, by conversation. They outlive the link. */
+  /** The last folder that was sent for each conversation. It outlives the link and the listing. */
   let folders: ReadonlyMap<string, string> = new Map();
   /** When a conversation was last sent in another folder than before. Only the recent ones. */
   let moves: ReadonlyMap<string, number> = new Map();
@@ -118,7 +121,10 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
         return isRecent ? [[threadId, movedAt] as const] : [];
       }),
     );
-    folders = new Map(contexts.threads.map(({ threadId, checkout }) => [threadId, checkout]));
+    folders = new Map([
+      ...folders,
+      ...contexts.threads.map(({ threadId, checkout }) => [threadId, checkout] as const),
+    ]);
   };
 
   const closeLink = Effect.suspend(() => {

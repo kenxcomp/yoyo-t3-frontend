@@ -455,7 +455,7 @@ it.effect("YX-04 the open plan lends its folder only to the session that it has 
     expect(yield* start(w, "planned-2")).toEqual({ status: "moved" });
     // The bridge was told of the move at the clicks before. This one is made in that folder, and
     // late enough for the bridge to know it.
-    yield* TestClock.adjust("15 seconds");
+    yield* TestClock.adjust("30 seconds");
     expect(yield* start(w, first, sibling)).toEqual({ status: "sent" });
     expect(w.threads.sends).toHaveLength(1);
   }),
@@ -497,9 +497,8 @@ it.effect("YX-04 a stored plan without an answer stays locked until a look by ha
     yield* retryPlans.lookAgain(threadId);
     expect(yield* SubscriptionRef.get(retryPlans.unanswered)).toEqual(new Set(["thread-old"]));
     expect(yield* SubscriptionRef.get(retryPlans.open)).toEqual(new Set(["thread-old"]));
-    expect(yield* SubscriptionRef.get(retryPlans.settled)).toEqual(
-      new Map([[threadId, { is: "session", sessionId: "planned-1" }]]),
-    );
+    // The click here has planned nothing, so this is not its end.
+    expect(yield* SubscriptionRef.get(retryPlans.settled)).toEqual(new Map());
     expect(world.plans.rows).toEqual(
       new Map([
         [otherKey, other],
@@ -584,7 +583,7 @@ it.effect.each([
     // The page, T3 and the sent contexts agree, but the bridge still lists the old checkout.
     expect(yield* click).toEqual(refusal);
     // Another conversation and another field of this one say nothing about its folder.
-    yield* TestClock.adjust("14 seconds");
+    yield* TestClock.adjust("29 seconds");
     const [old, , unknown] = contexts.threads;
     const threads = [
       { ...old!, checkout: sibling },
@@ -636,7 +635,7 @@ it.effect("YX-04 a new link to the companion does not make a move older", () =>
     yield* w.session.refreshTargets([retryTarget]);
     expect(yield* w.session.retryPlans.plan(plan)).toEqual({ status: "changed" });
     expect(w.bridge.journal.posts).toHaveLength(0);
-    yield* TestClock.adjust("15 seconds");
+    yield* TestClock.adjust("30 seconds");
     expect(yield* w.session.retryPlans.plan(plan)).toMatchObject({ status: "planned" });
   }),
 );
@@ -731,4 +730,59 @@ it.effect.each([
       expect(yield* retryPlans.plan(plan)).toEqual({ status: "unknown" });
       expect(yield* SubscriptionRef.get(retryPlans.settled)).toEqual(new Map());
     }),
+);
+
+it.effect("YX-04 a later plan of another window does not say how the lost one here has ended", () =>
+  Effect.gen(function* () {
+    const world = worldOf();
+    const { journal } = world.bridge;
+    const w = yield* openWindow(world);
+    journal.controls.afterPost = () => new Response("Lost answer");
+    expect(yield* w.session.retryPlans.plan(plan)).toEqual({ status: "unknown" });
+    yield* w.session.writes.lookAgain("retry");
+    const ends = new Map([[threadId, { is: "session", sessionId: "planned-1" }]]);
+    expect(yield* SubscriptionRef.get(w.session.retryPlans.settled)).toEqual(ends);
+
+    const other = yield* openWindow(world);
+    expect(yield* other.session.retryPlans.plan(plan)).toEqual({ status: "unknown" });
+    yield* other.session.release;
+    yield* w.session.retryPlans.lookAgain(threadId);
+    expect(world.plans.rows.has(key)).toBe(false);
+    expect(journal.effects).toHaveLength(2);
+    expect(yield* SubscriptionRef.get(w.session.retryPlans.settled)).toEqual(ends);
+  }),
+);
+
+it.effect.each([
+  { of: "saved moment", done: { status: "done" } },
+  { of: "preview of an adoption", done: { status: "not_now" } },
+  { of: "confirmed adoption", done: { status: "done" } },
+] as const)("YX-08 a $of needs the conversation to work in that folder now", ({ of, done }) =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    const { journal } = w.bridge;
+    const { instanceId } = service;
+    const params = { kind: "adopt", sessionId: session.sessionId, winnerId: "c1" } as const;
+    const prepared = { expected: "retry-1", confirmation: { id: "confirmation-1" } };
+    const confirm = { action: "adopt.confirm", params, prepared } as unknown;
+    const click =
+      of === "saved moment"
+        ? w.session.writes.write(write(save, journal.data.retry))
+        : of === "preview of an adoption"
+          ? w.session.writes.prepareAdoption({ instanceId, target: retryTarget, params })
+          : w.session.writes.write({
+              ...write(save, journal.data.retry),
+              change: confirm as RetryWrite["change"],
+            });
+    const asked = () => w.test.calls.filter(({ path }) => path === "/v1/retry/action").length;
+    moveTo(w, sibling);
+    // The bridge still lists the old checkout, and it would use the code in there.
+    expect(yield* click).toEqual({ status: "changed" });
+    yield* TestClock.adjust("29 seconds");
+    expect(yield* click).toEqual({ status: "changed" });
+    expect(asked()).toBe(0);
+    yield* TestClock.adjust("1 second");
+    expect(yield* click).toMatchObject(done);
+    expect(asked()).toBe(1);
+  }),
 );

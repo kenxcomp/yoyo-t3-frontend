@@ -78,7 +78,7 @@ export interface RetryPlans {
   readonly open: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>;
   /** Those of `open` whose look has ended without an answer. Nothing asks for them by itself. */
   readonly unanswered: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>;
-  /** How the last plan of a conversation has been settled in this window, by conversation. */
+  /** How the last plan that was clicked here has ended, by conversation. */
   readonly settled: SubscriptionRef.SubscriptionRef<ReadonlyMap<string, PlanEnd>>;
   /** Looks for the outcome of the open plan of a conversation again. It never sends the plan. */
   readonly lookAgain: (threadId: string) => Effect.Effect<void>;
@@ -207,7 +207,7 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
   ): Effect.fn.Return<PlanOutcome, PlanOutcome> {
     const { instanceId, target, start } = plan;
     const { checkoutId, threadId } = target;
-    yield* plans.forget(threadId);
+    yield* plans.startClick(threadId);
     yield* checks.requireShown(plan);
     yield* locks.show(write, "sending");
     const environmentId = yield* threads.environmentId;
@@ -235,6 +235,7 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
       postedAt: null,
     };
     write.operation = operation;
+    plans.nameClick(threadId, operationId);
     const row = { operationId, instanceId, checkoutId, threadId, folder, sessionId: null, at };
     const isReserved = yield* reserve(key, row).pipe(
       Effect.mapError((): PlanOutcome => ({ status: "not_recordable" })),

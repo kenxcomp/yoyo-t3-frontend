@@ -5,11 +5,18 @@ import { StateActions } from "../states/StatePage";
 import { isSaid, UNKNOWN, WriteStatus } from "../target/WriteStatus";
 import { StatusText } from "../ui/ModuleFrame";
 import { YoyoButton } from "../ui/YoyoButton";
+import type { WriteOutcome } from "../writes/write";
 import { OpenPlanStatus } from "./OpenPlanStatus";
+import type { PlanEnd } from "./planOpen";
 import type { RetryPageProps } from "./RetryModule";
 import type { Planning } from "./usePlan";
 
 const NOTHING = () => undefined;
+
+/** Whether the module says it already. Its last click can also be about something else. */
+const isSaidByModule = (outcome: WriteOutcome | null, end: PlanEnd | null) =>
+  isSaid(outcome) &&
+  (end === null || (end.is === "ended" ? end.outcome.status : end.is) === outcome?.status);
 
 /** What has become of a plan whose answer was lost. */
 function EndStatus({ planning }: { readonly planning: Planning }) {
@@ -59,7 +66,9 @@ export function PlanStatus(props: RetryPageProps & { readonly planning: Planning
     );
   }
   if (planning.isAwaited && writes.writing.open === undefined) {
-    return isSaid(writes.writing.outcome) ? null : <EndStatus planning={planning} />;
+    return isSaidByModule(writes.writing.outcome, planning.end) ? null : (
+      <EndStatus planning={planning} />
+    );
   }
   if (refusal === null) return null;
   return (

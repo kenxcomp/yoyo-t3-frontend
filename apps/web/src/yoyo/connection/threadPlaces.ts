@@ -49,28 +49,42 @@ export const makeThreadPlaces = (
   });
 
   /**
-   * The place of a conversation for a click on a retry. `clicked` is the digest of the folder that
-   * the page showed, or null if the conversation is not there any more. The bridge learns of a move
-   * later than T3, so its checkout proves something only some time after it was told of this folder.
+   * The place of a conversation, and whether this checkout is surely the folder where it works now.
+   * The bridge learns of a move later than T3, so its checkout proves something only some time
+   * after it was told of this folder.
    */
-  const placeOfClick = Effect.fnUntraced(function* (
-    { checkoutId, threadId }: Pick<RetryTarget, "checkoutId" | "threadId">,
-    shownFolder: string | null,
-  ) {
+  const placeAt = Effect.fnUntraced(function* ({
+    checkoutId,
+    threadId,
+  }: Pick<RetryTarget, "checkoutId" | "threadId">) {
     const sentFolder = connection.sentFolderOf(threadId);
     yield* connection.shareContexts;
     const askedAt = yield* Clock.currentTimeMillis;
     const place = yield* placeOf(threadId);
     if (place === null) return null;
-    const shown = shownFolder === null ? null : yield* sha256Hex(shownFolder);
-    const isThere =
-      sentFolder === shownFolder &&
-      place.folder === shown &&
+    const sent = sentFolder === null ? null : yield* sha256Hex(sentFolder);
+    const isCertain =
+      place.folder !== null &&
+      place.folder === sent &&
       place.checkoutId === checkoutId &&
       connection.isMoveKnownAt(threadId, askedAt);
-    return { ...place, clicked: isThere ? shown : null };
+    return { ...place, isCertain };
   });
 
-  return { placeOf, placeOfClick };
+  /**
+   * The place of a conversation for a click on a retry. `clicked` is the digest of the folder that
+   * the page showed, or null if the conversation is not there any more.
+   */
+  const placeOfClick = Effect.fnUntraced(function* (
+    target: Pick<RetryTarget, "checkoutId" | "threadId">,
+    shownFolder: string | null,
+  ) {
+    const place = yield* placeAt(target);
+    if (place === null) return null;
+    const shown = shownFolder === null ? null : yield* sha256Hex(shownFolder);
+    return { ...place, clicked: place.isCertain && place.folder === shown ? shown : null };
+  });
+
+  return { placeOf, placeAt, placeOfClick };
 };
 export type ThreadPlaces = ReturnType<typeof makeThreadPlaces>;

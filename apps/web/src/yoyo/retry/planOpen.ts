@@ -65,6 +65,8 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
   const open = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set());
   const unanswered = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set());
   const settled = yield* SubscriptionRef.make<ReadonlyMap<string, PlanEnd>>(new Map());
+  /** The last plan that was clicked here, by conversation. Null until it has its operation. */
+  const clicked = new Map<string, string | null>();
   /** The connection that was asked last. One that has not said it in time is not asked again. */
   const asked = new Map<string, BridgeConnection>();
   const running = new Set<string>();
@@ -77,14 +79,23 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
       row !== null && row.operationId === operationId ? change(row) : row,
     );
 
-  const note = (threadId: string, end: PlanEnd) =>
-    SubscriptionRef.update(settled, (ends) => new Map(ends).set(threadId, end));
+  /** Another window can plan for this conversation too. Its end is not that of the click here. */
+  const note = ({ threadId, operationId }: PlanRow, end: PlanEnd) =>
+    clicked.has(threadId) && clicked.get(threadId) !== operationId
+      ? Effect.void
+      : SubscriptionRef.update(settled, (ends) => new Map(ends).set(threadId, end));
 
-  const forget = (threadId: string) =>
-    SubscriptionRef.update(
+  /** From this click on, `settled` is about its plan only. */
+  const startClick = (threadId: string) => {
+    clicked.set(threadId, null);
+    return SubscriptionRef.update(
       settled,
       (ends) => new Map([...ends].filter(([noted]) => noted !== threadId)),
     );
+  };
+  const nameClick = (threadId: string, operationId: string) => {
+    clicked.set(threadId, operationId);
+  };
 
   /**
    * The session gets its own row before the open one goes, so one of them always knows the folder.
@@ -98,9 +109,8 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
         const own = sessionKey(environmentId, threadId, sessionId);
         yield* rows.update(own, () => ({ ...row, sessionId }));
       }
-      const left = yield* updateOpen(planKey(environmentId, threadId), operationId, () => null);
-      // A later plan of another window has this row now, and this one is not the last any more.
-      if (left === null) yield* note(threadId, endOf(outcome));
+      yield* updateOpen(planKey(environmentId, threadId), operationId, () => null);
+      yield* note(row, endOf(outcome));
       return true;
     },
     Effect.orElseSucceed(() => false),
@@ -122,7 +132,7 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
       return isDropped ? null : current;
     }).pipe(Effect.option);
     // Another window that has removed the row can have found the session.
-    if (isDropped && Option.isSome(left)) yield* note(threadId, { is: "no_record" });
+    if (isDropped && Option.isSome(left)) yield* note(row, { is: "no_record" });
     return Option.isSome(left) && left.value?.operationId !== operationId;
   });
 
@@ -216,7 +226,8 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
     open,
     unanswered,
     settled,
-    forget,
+    startClick,
+    nameClick,
     sync,
     lookAgain,
     sessionOf,

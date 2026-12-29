@@ -903,6 +903,28 @@ it("YX-04 a look that finds a refusal is the only one to say how the plan ended"
   }
 });
 
+it("YX-04 the failure of another change does not hide how the lost plan has ended", async () => {
+  const { context, threadId, view } = lostPlan();
+  context.targetActions.lookAtWrite.mockResolvedValue({
+    status: "failed",
+    reason: "interrupted",
+    result: null,
+    leftovers: [],
+  });
+  await using screen = await render(view({}));
+  await click(screen.getByRole("checkbox", { name: /alpha/ }));
+  await click(button(screen, "Retry with 1 model"));
+  await screen.rerender(
+    view({ writes: new Map([["retry", { action: "combo.save", phase: "unknown" }]]) }),
+  );
+  await click(button(screen, "Look again"));
+  await screen.rerender(
+    view({ settledPlans: new Map([[threadId, { is: "session", sessionId: "own-session" }]]) }),
+  );
+  await expect.element(says(screen, preparedText)).toBeVisible();
+  await expect.element(button(screen, "Go to this retry")).toBeVisible();
+});
+
 it("YX-04 a refusal that no click has asked for is said by the page", async () => {
   const { threadId, view } = lostPlan();
   await using screen = await render(view({}));
