@@ -662,6 +662,91 @@ const unreadText = "The rounds of this conversation can't be read right now.";
 const goneText = "This moment is no longer here. Choose another round.";
 const says = (screen: Screen, text: string) => screen.getByText(text, { exact: true });
 
+const knownRound = { ...emptyRetry, runs: [run(1)] };
+it.each([
+  { page: "not read", read: null, part: null, facts: "published", shows: "" },
+  { page: "waiting", read: retryRead(unknownRounds), part: null, facts: "pending", shows: "" },
+  {
+    page: "unread",
+    read: retryRead(unknownRounds),
+    part: null,
+    facts: "unavailable",
+    shows: unreadText,
+  },
+  {
+    page: "unread for the models",
+    read: retryRead(unknownRounds),
+    part: "pick",
+    facts: "catalog_only",
+    shows: unreadText,
+  },
+  {
+    page: "damaged records",
+    read: { ...retryRead(), status: "damaged" as const, data: null },
+    part: null,
+    facts: "published",
+    shows: "The records of the retries can't be read.",
+  },
+  {
+    page: "unreadable records",
+    read: { ...retryRead(), complete: false },
+    part: null,
+    facts: "published",
+    shows: "The records of the retries can't be read.",
+  },
+  {
+    page: "empty",
+    read: retryRead(),
+    part: null,
+    facts: "published",
+    shows: "Start over from here when a result isn't right",
+  },
+  {
+    page: "moment",
+    read: retryRead(knownRound),
+    part: null,
+    facts: "published",
+    shows: "Which round do you want to go back to?",
+  },
+  {
+    page: "pick",
+    read: retryRead(knownRound),
+    part: "pick",
+    facts: "published",
+    shows: "Which models should try again?",
+  },
+] as const)(
+  "YX-04 the way out of an open plan is there once on every page without a session ($page)",
+  async ({ read, part, facts, shows }) => {
+    const context = pageContext();
+    const { threadId } = retryTarget;
+    const plans = new Set([threadId]);
+    const view = (overrides: Partial<TargetModuleProps>) => (
+      <RetryModule {...context.props({ retry: read }, part, { facts, ...overrides })} />
+    );
+    await using screen = await render(view({ openPlans: plans, unansweredPlans: plans }));
+    if (shows === "") {
+      await expect.element(screen.getByLabelText("Connecting")).toBeInTheDocument();
+    } else {
+      await expect.element(screen.getByRole("heading", { name: shows, exact: true })).toBeVisible();
+    }
+    const again = button(screen, "Look again");
+    await expect.element(again).toBeVisible();
+    expect(again.elements()).toHaveLength(1);
+    await click(again);
+    expect(context.targetActions.lookAtPlan.mock.calls).toEqual([[threadId]]);
+    // A plan of this window itself is an open write, and it needs its way out here too.
+    await screen.rerender(
+      view({ writes: new Map([["retry", { action: "session.plan", phase: "unknown" }]]) }),
+    );
+    await expect.element(again).toBeVisible();
+    expect(again.elements()).toHaveLength(1);
+    await click(again);
+    expect(context.targetActions.lookAtWrite.mock.calls).toEqual([["retry"]]);
+    expect(context.targetActions.planRetry).not.toHaveBeenCalled();
+  },
+);
+
 it.each(["pending", "catalog_only", "unavailable"] as const)(
   "YX-02 a saved moment is not chosen by itself before the rounds are known (%s)",
   async (facts) => {

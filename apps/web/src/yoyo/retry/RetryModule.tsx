@@ -14,6 +14,7 @@ import { YoyoButton } from "../ui/YoyoButton";
 import { AdoptionPage } from "./AdoptionPage";
 import { EndedPage } from "./EndedPage";
 import { MomentPage } from "./MomentPage";
+import { OpenPlanStatus } from "./OpenPlanStatus";
 import { PickPage } from "./PickPage";
 import { PreparedPage } from "./PreparedPage";
 import { QuietLanes } from "./QuietLanes";
@@ -89,13 +90,35 @@ function RetryContent(props: TargetModuleProps & Pick<RetryPageProps, "shown">) 
   const isWithout = needsStart || retry?.page === "empty";
   const isUnread = isWithout && rounds === "unread";
   const isWaiting = isWithout && rounds === "waiting";
+  // The way out of an open plan must not depend on what else can be shown.
+  const openPlan = (
+    <OpenPlanStatus
+      conversation={conversation}
+      retryWrites={writes}
+      unansweredPlans={props.unansweredPlans}
+      targetActions={targetActions}
+    />
+  );
+  const hasModels = props.facts === "published" || props.facts === "catalog_only";
+  const session = retry?.session ?? null;
+  const status = (
+    <WriteStatus
+      writing={writes.writing}
+      facts={place.part === "pick" && !hasModels ? NO_MODELS : NO_ROUNDS}
+      hidesReason={read?.data == null || (session !== null && isHidden(session))}
+    />
+  );
   if (read === null || retry === null || isWaiting) {
     return (
-      <div data-yoyo="state">
-        <QuietLanes label={gt`Connecting`} />
-        <div data-yoyo="state-place">{chooser}</div>
-        <FocusAfterLoading />
-      </div>
+      <>
+        <div data-yoyo="state">
+          <QuietLanes label={gt`Connecting`} />
+          <div data-yoyo="state-place">{chooser}</div>
+          <FocusAfterLoading />
+        </div>
+        {openPlan}
+        {status}
+      </>
     );
   }
   const shownId = place.part === null ? (retry.session?.sessionId ?? null) : null;
@@ -127,28 +150,26 @@ function RetryContent(props: TargetModuleProps & Pick<RetryPageProps, "shown">) 
             </YoyoButton>
           </StateActions>
         </div>
+        {openPlan}
         {notices}
+        {status}
       </>
     );
   }
   const page = { ...props, conversation, data, retry, retryWrites: writes };
-  const hasModels = props.facts === "published" || props.facts === "catalog_only";
   return (
     <>
       {retry.page === "empty" ? (
         <>
           <EmptyPage chooser={chooser} />
+          {openPlan}
           <SessionLists {...page} />
         </>
       ) : (
         <RetryPage {...page} />
       )}
       {notices}
-      <WriteStatus
-        writing={writes.writing}
-        facts={place.part === "pick" && !hasModels ? NO_MODELS : NO_ROUNDS}
-        hidesReason={retry.session !== null && isHidden(retry.session)}
-      />
+      {status}
     </>
   );
 }

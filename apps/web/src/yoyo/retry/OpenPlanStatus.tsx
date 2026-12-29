@@ -1,12 +1,18 @@
 import { T } from "gt-react";
 import { useState } from "react";
 
+import type { TargetContext } from "../target/targetContext";
 import { WriteStatus } from "../target/WriteStatus";
 import { keepFocusInModule, StatusText } from "../ui/ModuleFrame";
-import type { RetryPageProps } from "./RetryModule";
+import type { RetryWrites } from "./useRetryWrites";
+
+interface OpenPlanProps extends Pick<TargetContext, "unansweredPlans" | "targetActions"> {
+  readonly conversation: { readonly threadId: string };
+  readonly retryWrites: Pick<RetryWrites, "isPlanOpen" | "writing">;
+}
 
 /** Why nothing can be planned or saved while the outcome of a stored plan is not known. */
-export function OpenPlanStatus(props: RetryPageProps) {
+export function OpenPlanStatus(props: OpenPlanProps) {
   const { threadId } = props.conversation;
   const { retryWrites: writes } = props;
   // The session answers the click later, and until then the page must not offer it again.
