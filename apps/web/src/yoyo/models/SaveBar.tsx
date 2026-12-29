@@ -59,18 +59,24 @@ export function SaveBar(props: StagesProps) {
   );
 }
 
+const NO_PROBLEMS = { unavailable: [], incomplete: [], moved: [] };
+
 /** What the user must know before the click, or why it is not possible. */
 function Notes({ data, view, layer, models }: StagesProps) {
   const gt = useGT();
   const roleName = useRoleName();
   const list = useNameList();
   const { draft } = models;
-  if (Object.keys(draft.roles).length === 0 || !view.hasCatalog) return null;
-  const { unavailable, incomplete, moved } = draftProblems(draft, data, layer);
+  const { isDesignMoved, ...ofRoles } = draftProblems(draft, data, layer);
+  // Without the models the changed roles can't be saved, but the design method can.
+  const hasRoles = Object.keys(draft.roles).length > 0 && view.hasCatalog;
+  const { unavailable, incomplete, moved } = hasRoles ? ofRoles : NO_PROBLEMS;
+  const movedNames = [...moved.map(roleName), ...(isDesignMoved ? [gt`Design method`] : [])];
   const roles = Object.values(view.roles);
-  const isManaged = roles.some((role) => role.isManaged);
+  const isManaged = hasRoles && roles.some((role) => role.isManaged);
   // An inner layer hides the global value, and with it whether a recommendation sets it.
   const isHidden =
+    hasRoles &&
     layer === "global" &&
     roles.some((role) => role.isOwn && data.effective[role.role]?.origin !== "global");
   const notes = [
@@ -85,9 +91,7 @@ function Notes({ data, view, layer, models }: StagesProps) {
       : isHidden
         ? gt`If Global follows the recommendation, it stops after saving.`
         : null,
-    moved.length > 0
-      ? gt`Changed elsewhere just now: ${{ roles: list(moved.map(roleName)) }}`
-      : null,
+    movedNames.length > 0 ? gt`Changed elsewhere just now: ${{ roles: list(movedNames) }}` : null,
   ].filter((note) => note !== null);
   return notes.map((note) => <small key={note}>{note}</small>);
 }

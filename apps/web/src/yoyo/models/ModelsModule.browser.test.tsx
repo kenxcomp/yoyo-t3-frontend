@@ -353,3 +353,41 @@ it("YM-03 a project without a conversation can change its design method and dele
     ],
   ]);
 });
+
+it("YM-04 a design draft names a change from elsewhere before it is saved over it", async () => {
+  const context = pageContext();
+  const unknown = { ...data, catalogStatus: "expired" as const, catalog: [] };
+  const elsewhere: BridgeModels = {
+    ...unknown,
+    policy: {
+      ...unknown.policy,
+      revision: "policy-from-elsewhere",
+      layers: {
+        ...unknown.policy.layers,
+        project: { uiDesign: "external-handoff", uiDesignPrompt: "Another brief" },
+      },
+    },
+  };
+  const view = (now: BridgeModels) => (
+    <ModelsModule {...context.props({ models: modelsRead(now) }, "project")} />
+  );
+  await using screen = await render(view(unknown));
+  await changeDesign();
+  const note = screen.getByText("Changed elsewhere just now: Design method", { exact: true });
+  expect(note.query()).toBeNull();
+  await screen.rerender(view(elsewhere));
+  await expect.element(note).toBeVisible();
+  expect(page.getByRole("textbox", { name: "Additional request" }).element()).toHaveValue(
+    design.prompt,
+  );
+  await click(button("Save"));
+  expect(context.targetActions.write.mock.calls).toEqual([
+    [
+      {
+        ...base,
+        expected: "policy-from-elsewhere",
+        change: { action: "uiDesign.save", params: { scope: "project", ...design } },
+      },
+    ],
+  ]);
+});

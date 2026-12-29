@@ -31,6 +31,8 @@ export interface LayerDraft {
   /** The own value of the layer when a role was changed first. Null if it had none. */
   readonly before: Partial<Readonly<Record<ModelRole, RoleValue | null>>>;
   readonly design: DesignChange | null;
+  /** The own design of the layer when it was changed first. Only with a `design`. */
+  readonly designBefore?: OwnDesign;
 }
 
 export const EMPTY_DRAFT: LayerDraft = { roles: {}, before: {}, design: null };
@@ -72,16 +74,40 @@ export const changeRole = (
   };
 };
 
+/** What applies if the layer sets nothing itself. */
+export const inheritedDesign = ({ policy }: BridgeModels, layer: ModelLayer) => {
+  const outer = outerLayers(layer)
+    .toReversed()
+    .map((of) => policy.layers[of]);
+  return {
+    mode: outer.find(({ uiDesign }) => uiDesign != null)?.uiDesign ?? ("dual-model" as const),
+    prompt: outer.find(({ uiDesignPrompt }) => uiDesignPrompt != null)?.uiDesignPrompt ?? "",
+  };
+};
+
+/** What the layer sets itself. */
+export const ownDesign = ({ policy }: BridgeModels, layer: ModelLayer) => {
+  const { uiDesign, uiDesignPrompt } = policy.layers[layer];
+  return { mode: uiDesign ?? null, prompt: uiDesignPrompt ?? null };
+};
+
+type OwnDesign = Readonly<ReturnType<typeof ownDesign>>;
+
+const withoutDesign = ({ designBefore: _left, ...draft }: LayerDraft): LayerDraft => ({
+  ...draft,
+  design: null,
+});
+
 export const changeDesign = (
   draft: LayerDraft,
   data: BridgeModels,
   layer: ModelLayer,
   change: DesignChange,
 ): LayerDraft => {
-  const own = data.policy.layers[layer];
-  const isBack =
-    change.mode === (own.uiDesign ?? null) && change.prompt === (own.uiDesignPrompt ?? null);
-  return { ...draft, design: isBack ? null : change };
+  const own = ownDesign(data, layer);
+  if (change.mode === own.mode && change.prompt === own.prompt) return withoutDesign(draft);
+  const designBefore = draft.design === null ? own : (draft.designBefore ?? own);
+  return { ...draft, design: change, designBefore };
 };
 
 /** What the page shows for a role. An inherited value is null if only a new read can tell it. */
@@ -233,6 +259,8 @@ export interface DraftProblems {
   readonly incomplete: ReadonlyArray<ModelRole>;
   /** Changed roles whose saved value is not the one from before. */
   readonly moved: ReadonlyArray<ModelRole>;
+  /** The same for a changed design. */
+  readonly isDesignMoved: boolean;
 }
 
 /** The full layer with the draft. A role of a later bridge stays as it is. */
@@ -251,13 +279,30 @@ const payloadRoles = (draft: LayerDraft, data: BridgeModels, layer: ModelLayer):
 const areSameValues = (left: RoleValue | null, right: RoleValue | null): boolean =>
   left === null || right === null ? left === right : areSameRoutes(routesOf(left), routesOf(right));
 
+/** The owner trims a prompt, and keeps an empty one only to hide a prompt of an outer layer. */
+const storedPrompt = (data: BridgeModels, layer: ModelLayer, prompt: string | null) => {
+  const trimmed = prompt?.trim() ?? null;
+  return trimmed === "" && inheritedDesign(data, layer).prompt === "" ? null : trimmed;
+};
+
+const isDesignMoved = (draft: LayerDraft, data: BridgeModels, layer: ModelLayer): boolean => {
+  const { design, designBefore: before } = draft;
+  if (design === null || before === undefined || data.policy.status !== "ok") return false;
+  const now = ownDesign(data, layer);
+  return (
+    before.mode !== now.mode ||
+    storedPrompt(data, layer, before.prompt) !== storedPrompt(data, layer, now.prompt)
+  );
+};
+
 export const draftProblems = (
   draft: LayerDraft,
   data: BridgeModels,
   layer: ModelLayer,
 ): DraftProblems => {
   const changed = changedRoles(draft);
-  if (changed.length === 0) return { unavailable: [], incomplete: [], moved: [] };
+  const design = { isDesignMoved: isDesignMoved(draft, data, layer) };
+  if (changed.length === 0) return { unavailable: [], incomplete: [], moved: [], ...design };
   const payload = payloadRoles(draft, data, layer);
   const isOwnGone = (role: ModelRole) => {
     const effective = data.effective[role];
@@ -286,6 +331,7 @@ export const draftProblems = (
     moved: changed.filter(
       (role) => !areSameValues(draft.before[role] ?? null, data.layers[layer][role] ?? null),
     ),
+    ...design,
   };
 };
 
@@ -367,10 +413,8 @@ export const afterSave = (draft: LayerDraft, sent: LayerDraft, result: SavedResu
           before: { ...next.before, [role]: saved === "inherit" ? null : valueOf(role, saved) },
         };
   }
-  const isDesignSaved =
-    result.saved !== "models" &&
-    sent.design !== null &&
-    next.design?.mode === sent.design.mode &&
-    next.design.prompt === sent.design.prompt;
-  return isDesignSaved ? { ...next, design: null } : next;
+  if (result.saved === "models" || sent.design === null || next.design === null) return next;
+  return next.design.mode === sent.design.mode && next.design.prompt === sent.design.prompt
+    ? withoutDesign(next)
+    : { ...next, designBefore: sent.design };
 };

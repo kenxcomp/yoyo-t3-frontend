@@ -3,12 +3,14 @@ import { expect, it } from "vite-plus/test";
 
 import { choice, recordedModels, route } from "../testkit/businessPages";
 import {
+  afterSave,
   applyPreset,
   changeDesign,
   changeRole,
   draftProblems,
   draftSize,
   EMPTY_DRAFT,
+  type LayerDraft,
   presetRoles,
   saveChange,
 } from "./draft";
@@ -122,4 +124,53 @@ it("YM-02 keeps design independently writable when an unchanged own route is una
   });
   expect(saveChange(EMPTY_DRAFT, given)).toBeNull();
   expect(saveChange(mixed, { ...given, revision: null })).toBeNull();
+});
+
+const withDesign = (
+  own: BridgeModels["policy"]["layers"]["project"],
+  revision = "later-design-revision",
+): BridgeModels => ({
+  ...models,
+  policy: { ...models.policy, revision, layers: { ...models.policy.layers, project: own } },
+});
+const isMoved = (draft: LayerDraft, data: BridgeModels) =>
+  draftProblems(draft, data, layer).isDesignMoved;
+
+it("YM-04 reports a design that changed elsewhere, and the next save uses its new revision", () => {
+  const elsewhere = withDesign({ uiDesign: "external-handoff", uiDesignPrompt: "From elsewhere" });
+  const alone = changeDesign(EMPTY_DRAFT, models, layer, external);
+  const mixed = changeRole(alone, models, layer, "HOST", [b]);
+  for (const draft of [alone, mixed]) {
+    expect(isMoved(draft, models)).toBe(false);
+    expect(isMoved(draft, elsewhere)).toBe(true);
+    // More typing after it does not make the other value the base.
+    const typed = changeDesign(draft, elsewhere, layer, { ...external, prompt: "Use the brief!" });
+    expect(isMoved(typed, elsewhere)).toBe(true);
+    const back = changeDesign(typed, elsewhere, layer, {
+      mode: "external-handoff",
+      prompt: "From elsewhere",
+    });
+    expect(back.design).toBeNull();
+    expect(isMoved(back, models)).toBe(false);
+  }
+  expect(draftProblems(mixed, elsewhere, layer).moved).toEqual([]);
+  expect(saveChange(alone, { ...given, data: elsewhere })?.expected).toBe("later-design-revision");
+  const unreadable = { ...elsewhere, policy: { ...elsewhere.policy, status: "damaged" as const } };
+  expect(isMoved(alone, unreadable)).toBe(false);
+});
+
+it("YM-04 the page's own save is the base for what was typed after it", () => {
+  const sent = changeDesign(EMPTY_DRAFT, models, layer, { ...external, prompt: "Use the brief " });
+  const typed = changeDesign(sent, models, layer, { ...external, prompt: "Use the brief twice" });
+  const later = afterSave(typed, sent, { saved: "all" });
+  // The owner stores the prompt without the space at its end.
+  const saved = withDesign({ uiDesign: "external-handoff", uiDesignPrompt: "Use the brief" });
+  expect(later.design?.prompt).toBe("Use the brief twice");
+  expect(isMoved(later, saved)).toBe(false);
+  expect(isMoved(later, withDesign({ uiDesign: "dual-model" }))).toBe(true);
+  // Only the models were saved, so the design still has its first base.
+  const partly = afterSave(typed, sent, { saved: "models", reason: null });
+  expect(isMoved(partly, models)).toBe(false);
+  expect(isMoved(partly, saved)).toBe(true);
+  expect(afterSave(sent, sent, { saved: "all" })).toEqual(EMPTY_DRAFT);
 });

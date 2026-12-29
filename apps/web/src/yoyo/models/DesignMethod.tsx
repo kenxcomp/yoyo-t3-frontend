@@ -4,22 +4,11 @@ import { useState } from "react";
 
 import { Segmented } from "../ui/RadioGroup";
 import { YoyoButton } from "../ui/YoyoButton";
-import { changeDesign, type LayerDraft } from "./draft";
-import { type DesignView, outerLayers } from "./modelsView";
+import { changeDesign, inheritedDesign, type LayerDraft, ownDesign } from "./draft";
+import type { DesignView } from "./modelsView";
 import type { Models } from "./useModels";
 
 const PROMPT_LIMIT = 1_000;
-
-/** What applies if the layer sets nothing itself. */
-const inheritedDesign = ({ policy }: BridgeModels, layer: ModelLayer) => {
-  const outer = outerLayers(layer)
-    .toReversed()
-    .map((of) => policy.layers[of]);
-  return {
-    mode: outer.find(({ uiDesign }) => uiDesign != null)?.uiDesign ?? ("dual-model" as const),
-    prompt: outer.find(({ uiDesignPrompt }) => uiDesignPrompt != null)?.uiDesignPrompt ?? "",
-  };
-};
 
 /** The design method with what is not saved. */
 export const draftedDesign = (
@@ -51,10 +40,7 @@ export function DesignMethod(props: {
   const { data, layer, models, design } = props;
   // What was typed comes back with the external tool.
   const [typed, setTyped] = useState<string | null>(null);
-  const own = {
-    mode: data.policy.layers[layer].uiDesign ?? null,
-    prompt: data.policy.layers[layer].uiDesignPrompt ?? null,
-  };
+  const own = ownDesign(data, layer);
   const inherited = inheritedDesign(data, layer);
   const isOff = !models.canWrite || !design.canChange;
 
