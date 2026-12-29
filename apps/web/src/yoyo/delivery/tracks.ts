@@ -44,6 +44,13 @@ export interface Track {
   isEnding: boolean;
 }
 
+/**
+ * T3 has a request that this window has sent again, but not every text is the same. Its end can come
+ * from another window, so the text is looked for on its own.
+ */
+export const isTextOpen = ({ subject, sentText, delivery: { phase, text } }: Track): boolean =>
+  subject.kind === "new-request" && phase.status === "sent" && sentText !== null && text === null;
+
 type TrackStart = Omit<Track, "delivery" | "proof" | "nextAt" | "isEnding" | "subject"> & {
   readonly key: string;
   readonly text: string | null;
@@ -121,7 +128,7 @@ export const makeTracks = Effect.gen(function* () {
     const end = endOf(phase);
     if (end !== null) {
       track.isEnding = true;
-      track.nextAt = null;
+      if (!isSamePhase(track.delivery.phase, phase)) track.nextAt = null;
       const key = attemptKey(track.environmentId, track.delivery.key);
       // Without a readable row the next click writes this end, see `withEnd` in the submission.
       const written = yield* store
@@ -179,15 +186,7 @@ export const makeTracks = Effect.gen(function* () {
     adopt: (environmentId: string, key: string, row: AttemptRow): Track | null => {
       const known = tracks.get(key);
       if (known !== undefined) {
-        // Another window has found the message, but only a look tells which text T3 has.
-        const isTextOpen =
-          known.subject.kind === "new-request" &&
-          known.nextAt !== null &&
-          known.sentText !== null &&
-          known.delivery.text === null &&
-          row.attempt === known.row.attempt &&
-          row.ended === "recorded";
-        const isBusy = known.isEnding || known.delivery.phase.status === "sending" || isTextOpen;
+        const isBusy = known.isEnding || known.delivery.phase.status === "sending";
         // The rows were read a moment ago, and this window may have sent since then.
         const isOlder =
           row.attempt < known.row.attempt ||

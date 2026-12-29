@@ -5,10 +5,10 @@ import * as Queue from "effect/Queue";
 import { type AttemptRow, AttemptStore } from "./attempts";
 import type { DeliveryPhase } from "./delivery";
 import type { ModuleAccess, ModuleRead } from "./moduleAccess";
-import { endOf, hasHubMoved } from "./rules";
+import { hasHubMoved } from "./rules";
 import { findTask, openItems, type Subject, subjectOf } from "./subject";
 import { YoyoThreads } from "./threads";
-import { ownRows, type Track, type Tracks } from "./tracks";
+import { isTextOpen, ownRows, type Track, type Tracks } from "./tracks";
 
 const OFTEN_FOR_MS = 60_000;
 const OFTEN_MS = 2_000;
@@ -52,6 +52,13 @@ export const makeFollower = Effect.fnUntraced(function* (tracks: Tracks, modules
     yield* Queue.offer(wake, undefined);
   });
 
+  const followAdopted = (track: Track) =>
+    isFollowed(track.delivery.phase)
+      ? follow(track, "send")
+      : isTextOpen(track)
+        ? follow(track, "now")
+        : Effect.void;
+
   const lookFor = (track: Track) =>
     threads
       .find(track.row.threadId, track.row.messageId)
@@ -63,7 +70,7 @@ export const makeFollower = Effect.fnUntraced(function* (tracks: Tracks, modules
     const now = yield* Clock.currentTimeMillis;
     const elapsed = now - track.followFrom;
     track.nextAt =
-      !isFollowed(phase) || elapsed >= FOLLOW_FOR_MS
+      !(isFollowed(phase) || isTextOpen(track)) || elapsed >= FOLLOW_FOR_MS
         ? null
         : now + (elapsed < OFTEN_FOR_MS ? OFTEN_MS : RARELY_MS);
     // Neither the conversation nor the module shows it, so the user may enter it again.
@@ -136,15 +143,14 @@ export const makeFollower = Effect.fnUntraced(function* (tracks: Tracks, modules
       }
       const known = tracks.get(key);
       const track = tracks.adopt(environmentId, key, row);
-      if (track !== null && track !== known && endOf(track.delivery.phase) === null) {
-        yield* follow(track, "send");
-      }
+      if (track !== null && track !== known) yield* followAdopted(track);
     }
     yield* tracks.publish;
   });
 
   return {
     follow,
+    followAdopted,
     lookFor,
     observe: Effect.fnUntraced(function* (read: ModuleRead) {
       if (read.summary.complete || !hasSynced) yield* sync(read);

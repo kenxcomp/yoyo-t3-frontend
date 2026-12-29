@@ -109,9 +109,7 @@ export const makeSubmission = Effect.fnUntraced(function* (
     } else {
       const known = tracks.get(key);
       const track = tracks.adopt(environmentId, key, row);
-      if (track !== null && track !== known && row.ended === null) {
-        yield* follower.follow(track, "send");
-      }
+      if (track !== null && track !== known) yield* follower.followAdopted(track);
     }
     yield* tracks.publish;
     return ALREADY;
@@ -204,6 +202,11 @@ export const makeSubmission = Effect.fnUntraced(function* (
     const stored = attemptKey(environmentId, key);
     const row = yield* readRow(stored, key);
     if ((row?.attempt ?? 0) !== submission.shownAttempt) {
+      return yield* showRow(environmentId, key, row);
+    }
+    if (submission.kind !== "continue" && row?.ended === "recorded") {
+      // What has arrived is never sent again, whatever an older page still offers. Only a request
+      // can ask the next question under the same version.
       return yield* showRow(environmentId, key, row);
     }
     const before = tracks.get(key);

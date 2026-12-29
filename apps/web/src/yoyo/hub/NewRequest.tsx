@@ -13,12 +13,14 @@ import type { useHubMemory } from "./hubMemory";
 import { PhaseText } from "./PhaseText";
 import { useSubmit } from "./useSubmit";
 
-/** The last request of this window, or an earlier one whose outcome is open. */
-const earlierRequest = (deliveries: ReadonlyMap<string, Delivery>): Delivery | undefined =>
-  [...deliveries.values()].findLast(
-    ({ kind, text, phase }) =>
-      kind === "new-request" && (text !== null || phase.status === "unknown"),
+/** An earlier request whose outcome is open, otherwise the last one of this window. */
+const earlierRequest = (deliveries: ReadonlyMap<string, Delivery>): Delivery | undefined => {
+  const requests = [...deliveries.values()].filter(({ kind }) => kind === "new-request");
+  return (
+    requests.findLast(({ phase }) => phase.status === "unknown") ??
+    requests.findLast(({ text }) => text !== null)
   );
+};
 
 /** The request whose attempt the form enters again. T3 can then tell that it is not a second one. */
 const requestToEnterAgain = (delivery: Delivery | undefined): string | null =>

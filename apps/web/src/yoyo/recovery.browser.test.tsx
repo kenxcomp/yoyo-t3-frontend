@@ -377,3 +377,15 @@ it("the reason of the last check goes away when the cleanup goes on", async () =
   expect(text(screen, "It isn't clear whether the message arrived.").element()).toBeVisible();
   expect(notice.query()).toBeNull();
 });
+
+it("a request with an open outcome is named before a later one that was sent", async () => {
+  const later = newRequest(
+    { status: "sent" },
+    { key: deliveryKey.newRequest("later"), about: { newRequest: "later" } },
+  );
+  const context = moduleContext({
+    deliveries: inMap(newRequest({ status: "unknown", canEnterAgain: false }), later),
+  });
+  await using screen = await render(<HubModule {...context} hub={hub()} turnOnHub={turnOnHub} />);
+  expect(text(screen, "It isn't clear whether the message arrived.").element()).toBeVisible();
+});

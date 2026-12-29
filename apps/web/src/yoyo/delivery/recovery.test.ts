@@ -363,3 +363,71 @@ it.effect.each([
       });
     }),
 );
+
+it.effect("a request that another window has found is never sent as a second message", () =>
+  Effect.gen(function* () {
+    const first = requestWith("one", "First text");
+    const w = yield* openWindow(worldOf());
+    failSends(w);
+    yield* w.accept(first);
+    yield* w.session.release;
+    const sender = yield* openWindow(w);
+    yield* TestClock.adjust(2_000);
+    yield* sender.accept(requestWith("one", "Second text", 1));
+    yield* TestClock.adjust(2_000);
+    for (const [key, row] of w.store.rows) w.store.rows.set(key, { ...row, ended: "recorded" });
+    // A click from a page that was drawn before, and one after the next read.
+    expect(yield* sender.submit(requestWith("one", "Second text", 1))).toEqual({
+      status: "already",
+    });
+    yield* sender.session.refreshHub;
+    expect(yield* sender.phase(first)).toEqual({ status: "sent" });
+    expect(yield* sender.submit(requestWith("one", "Second text", 1))).toEqual({
+      status: "already",
+    });
+    expect(new Set(w.threads.sends.map(({ commandId }) => commandId)).size).toBe(1);
+  }),
+);
+
+it.effect.each([
+  { name: "First text", isEarlierText: true },
+  { name: "Second text", isEarlierText: false },
+])("the kept text is found even after the page stopped looking: $name", ({ name, isEarlierText }) =>
+  Effect.gen(function* () {
+    const first = requestWith("one", "First text");
+    const w = yield* openWindow(worldOf());
+    failSends(w);
+    yield* w.accept(first);
+    yield* w.session.release;
+    const sender = yield* openWindow(w);
+    yield* TestClock.adjust(2_000);
+    yield* sender.accept(requestWith("one", "Second text", 1));
+    yield* TestClock.adjust("31 minutes");
+    const text = w.threads.sends[name === "First text" ? 0 : 1]?.text ?? "";
+    w.threads.behavior.find = () => ({ status: "found", text, run: null });
+    for (const [key, row] of w.store.rows) w.store.rows.set(key, { ...row, ended: "recorded" });
+    yield* sender.session.refreshHub;
+    yield* TestClock.adjust(2_000);
+    expect(yield* deliveryIn(sender, first)).toMatchObject({
+      phase: { status: "sent" },
+      text,
+      isEarlierText,
+    });
+  }),
+);
+
+it.effect("an answer or a cleanup that another window has recorded is not sent again", () =>
+  Effect.gen(function* () {
+    const { world, submission } = cleanupWorld();
+    const w = yield* openWindow(world);
+    yield* w.session.refreshGroups;
+    for (const sent of [answerTo(itemOf()), submission] satisfies ReadonlyArray<Submission>) {
+      yield* w.accept(sent);
+      for (const [key, row] of w.store.rows) w.store.rows.set(key, { ...row, ended: "recorded" });
+      const stale = yield* openWindow(w);
+      yield* stale.session.refreshGroups;
+      expect(yield* stale.submit({ ...sent, shownAttempt: 1 })).toEqual({ status: "already" });
+    }
+    expect(w.threads.sends).toHaveLength(2);
+  }),
+);
