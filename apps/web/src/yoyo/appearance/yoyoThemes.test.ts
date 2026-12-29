@@ -45,6 +45,26 @@ describe("Yoyo themes", () => {
     ]) {
       expect(contrast(colors.text, surface)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(colors.mutedForeground, surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(colors.secondaryLabel, surface)).toBeGreaterThanOrEqual(4.5);
+    }
+    // The unselected labels of the appearance mode control sit on a 6% text tint of the popover.
+    const track = rgb(colors.surfaceOverlay);
+    const tint = rgb(colors.text);
+    expect(
+      themeContrastRatio(rgb(colors.mutedForeground), {
+        r: track.r * 0.94 + tint.r * 0.06,
+        g: track.g * 0.94 + tint.g * 0.06,
+        b: track.b * 0.94 + tint.b * 0.06,
+      }),
+    ).toBeGreaterThanOrEqual(4.5);
+    for (const row of [
+      colors.sidebar,
+      colors.sidebarRowHover,
+      colors.sidebarRowActive,
+      colors.sidebarRowSelected,
+    ]) {
+      expect(contrast(colors.sidebarMutedForeground, row)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(colors.secondaryLabel, row)).toBeGreaterThanOrEqual(4.5);
     }
     for (const button of [colors.messageAction, colors.messageActionHover]) {
       expect(contrast(colors.messageActionForeground, button)).toBeGreaterThanOrEqual(4.5);

@@ -9,6 +9,8 @@ import { OpenPopupRegistration } from "../../components/ui/open-popups";
 import { Popover } from "../../components/ui/popover";
 import { usePortalContainer } from "../../components/ui/portal-container";
 import { SharedTooltipTrigger } from "../../components/ui/shared-tooltip";
+import { useCustomThemes } from "../../hooks/useCustomThemes";
+import { useEnvironmentThemeDefinitions } from "../../hooks/useEnvironmentTheme";
 import { useTheme } from "../../hooks/useTheme";
 import {
   getThemeColorsForMode,
@@ -16,7 +18,7 @@ import {
   type ThemeAppearance,
   type ThemePreferenceMode,
 } from "../../themePalette";
-import { YOYO_THEMES } from "./yoyoThemes";
+import { availableYoyoThemes } from "./yoyoThemes";
 
 function AppearanceIcon() {
   return (
@@ -69,6 +71,7 @@ function ThemeList({ appearance, label }: { appearance: ThemeAppearance; label: 
   const messages = useMessages();
   const labelId = useId();
   const { theme, themeHalves, setThemeHalf } = useTheme();
+  const themes = availableYoyoThemes(useCustomThemes(), useEnvironmentThemeDefinitions());
   const selectedId = themeHalves?.[appearance] ?? getThemeDefinition(theme)?.id ?? "";
   return (
     <div>
@@ -82,7 +85,7 @@ function ThemeList({ appearance, label }: { appearance: ThemeAppearance; label: 
           if (!setThemeHalf(appearance, themeId)) notifyThemeSaveFailure(messages);
         }}
       >
-        {YOYO_THEMES.map((yoyoTheme) => {
+        {themes.map((yoyoTheme) => {
           const colors = getThemeColorsForMode(yoyoTheme, appearance) ?? yoyoTheme.colors;
           return (
             <RadioPrimitive.Root

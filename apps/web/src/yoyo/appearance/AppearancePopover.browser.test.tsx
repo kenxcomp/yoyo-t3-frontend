@@ -86,12 +86,17 @@ describe("AppearancePopover", () => {
     await expect.poll(() => document.documentElement.dataset.themeId).toBe("yoyo-nord");
   });
 
-  it("leaves a saved theme with the ID of a Yoyo theme in charge", () => {
+  it("leaves a saved theme with the ID of a Yoyo theme in charge", async () => {
     using _theme = savedCustomTheme();
     expect(getThemeDefinition("yoyo-nord")?.label).toBe("Nord");
     localStorage.setItem(CUSTOM_THEMES_STORAGE_KEY, MY_THEME.replace('"mine"', '"yoyo-nord"'));
     invalidateCustomThemes();
     expect(getThemeDefinition("yoyo-nord")?.label).toBe("Mine");
+
+    await using screen = await render(<AppearancePopover />);
+    await screen.getByRole("button", { name: "Appearance" }).click();
+    await expect.element(page.getByRole("radio", { name: "Paper" }).first()).toBeVisible();
+    expect(page.getByRole("radio", { name: "Nord" }).elements()).toEqual([]);
   });
 
   it("is operable by keyboard and returns focus to its button", async () => {

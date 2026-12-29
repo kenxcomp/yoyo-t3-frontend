@@ -11,6 +11,7 @@
   --yoyo-raise: var(--surface-raised);
   --yoyo-action: var(--primary);
   --yoyo-action-ink: var(--primary-foreground);
+  --yoyo-action-hover: var(--message-action-hover);
   --yoyo-signal: var(--app-theme-accent, var(--primary));
   --yoyo-broken: var(--yoyo-alert, var(--error));
   --yoyo-aura: var(--yoyo-glow, color-mix(in srgb, var(--yoyo-signal) 14%, transparent));
@@ -309,8 +310,8 @@
   color: var(--yoyo-action-ink);
   background: var(--yoyo-action);
 }
-[data-yoyo~="button"][data-look="primary"]:hover {
-  filter: brightness(1.06);
+[data-yoyo~="button"][data-look="primary"]:hover:not(:disabled) {
+  background: var(--yoyo-action-hover);
 }
 [data-yoyo~="button"][data-look="ink"] {
   color: var(--yoyo-bg);
@@ -326,7 +327,6 @@
   color: var(--yoyo-sub);
   background: color-mix(in srgb, var(--yoyo-ink) 9%, transparent);
   cursor: default;
-  filter: none;
 }
 [data-yoyo~="text"] {
   padding: 6px 0;

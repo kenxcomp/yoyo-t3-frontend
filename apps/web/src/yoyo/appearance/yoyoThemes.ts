@@ -20,3 +20,11 @@ export const YOYO_THEMES: ReadonlyArray<ThemeDefinition> = [
   catppuccin,
   nord,
 ].map((file) => parseThemeFile(file));
+
+/** The Yoyo themes a user can still get: a saved or published theme with the same id wins. */
+export function availableYoyoThemes(
+  ...replacements: ReadonlyArray<ReadonlyArray<ThemeDefinition>>
+): ReadonlyArray<ThemeDefinition> {
+  const replacedIds = new Set(replacements.flat().map(({ id }) => id));
+  return YOYO_THEMES.filter(({ id }) => !replacedIds.has(id));
+}
