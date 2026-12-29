@@ -29,7 +29,7 @@ import {
   type YoyoConnectionView,
   type YoyoSessionState,
 } from "./model";
-import { type CheckoutKeys, nextCheckoutKeys } from "../target/target";
+import { type CheckoutKeys, nextCheckoutKeys, nextSharedNames } from "../target/target";
 import { readHubModule } from "./moduleRoutes";
 import type { RegisteredThreads } from "./registration";
 import type { YoyoRequestError } from "./requestError";
@@ -86,6 +86,8 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
   let listedConfirmations = 0;
   /** They stay for as long as the bridge instance, also while nothing is shown. */
   let keyed: { readonly instanceId: string; readonly keys: CheckoutKeys } | null = null;
+  /** The names of more than one checkout. They stay for as long as the window. */
+  let sharedNames: ReadonlySet<string> = new Set();
   let attempts = 0;
   let lossesInARow = 0;
   let offlineSince: number | null = null;
@@ -142,7 +144,8 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
   });
   const toView = ({ instanceId }: BridgeConnection, now: BridgeContexts) => {
     const known = keyed?.instanceId === instanceId ? keyed.keys : new Map<string, string>();
-    keyed = { instanceId, keys: nextCheckoutKeys(known, now) };
+    sharedNames = nextSharedNames(sharedNames, known, now);
+    keyed = { instanceId, keys: nextCheckoutKeys(known, now, sharedNames) };
     return { contexts: now, checkoutKeys: keyed.keys };
   };
   /** What the bridge lists now, for the page too. Null without an answer. */

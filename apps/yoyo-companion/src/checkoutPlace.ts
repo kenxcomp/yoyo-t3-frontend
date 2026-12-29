@@ -18,9 +18,6 @@ type RegisteredPlaces = Extract<CompanionMessage, { readonly type: "registered" 
 
 const GIT_FILE_BYTES = 64 * 1024;
 const GIT_DIRECTORY = "gitdir: ";
-const BRANCH = "ref: refs/heads/";
-/** In a repository with another format of its references, `HEAD` names no branch. */
-const NO_BRANCH = ".invalid";
 /** The bridge has run Git for the same folders just now, so a few reads at a time are quick. */
 const FOLDERS_AT_ONCE = 8;
 
@@ -59,16 +56,12 @@ const checkoutNames = Effect.fnUntraced(function* (folder: string) {
     if (pointer?.startsWith(GIT_DIRECTORY) !== true) return null;
     own = path.resolve(top, pointer.slice(GIT_DIRECTORY.length).replace(/\n$/u, ""));
   } else if (type !== "Directory") return null;
-  const head = (yield* readText(path.join(own, "HEAD")))?.trim();
-  if (head === undefined) return null;
   // Only the directory of a linked worktree names another one, which all of them share.
   const shared = (yield* readText(path.join(own, "commondir")))?.trim() ?? ".";
   const common = yield* fileSystem.realPath(path.resolve(own, shared));
-  const branch = head.startsWith(BRANCH) ? head.slice(BRANCH.length) : null;
   const names: CheckoutNames = {
     repository: path.basename(path.basename(common) === ".git" ? path.dirname(common) : common),
     checkout: path.basename(yield* nameOnDisk(top)),
-    branch: branch === NO_BRANCH ? null : branch,
   };
   return isCheckoutNames(names) ? names : null;
 });

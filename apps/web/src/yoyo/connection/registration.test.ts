@@ -9,7 +9,7 @@ const at = (...rows: ReadonlyArray<readonly [threadId: string, checkout: string]
   projects: [],
   threads: rows.map(([threadId, checkout]) => ({ threadId, checkout, projectId: null })),
 });
-const place = { repository: "repo", checkout: "topic", branch: null };
+const place = { repository: "repo", checkout: "topic" };
 const confirmed = (count: number, ...missing: ReadonlyArray<string>) =>
   ({
     type: "registered",

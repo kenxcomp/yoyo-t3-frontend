@@ -793,23 +793,28 @@ const placeCases: ReadonlyArray<{
     wrong: { ...older, path: "/worktrees/packages" },
   },
   {
-    name: "one of two equal names with different branches",
+    name: "one of two worktrees with equal names",
     folder: topic.path,
     right: { ...topic, branch: "new" },
     wrong: { ...older, branch: "old" },
-  },
-  {
-    name: "one of two equal names on one branch",
-    folder: topic.path,
-    right: { ...topic, branch: "main" },
-    wrong: { ...older, branch: "main", repositoryId: "a-second-clone" },
     isProven: false,
   },
   {
-    name: "one of two equal names without a branch",
+    name: "one of two clones with equal names",
     folder: topic.path,
-    right: topic,
-    wrong: older,
+    right: { ...topic, projects: [recent.projectId] },
+    wrong: { ...older, projects: ["another-project"], repositoryId: "a-second-clone" },
+  },
+  {
+    name: "one of two clones that both have its project",
+    folder: topic.path,
+    right: { ...topic, projects: [recent.projectId], branch: "new" },
+    wrong: {
+      ...older,
+      projects: [recent.projectId],
+      branch: "old",
+      repositoryId: "a-second-clone",
+    },
     isProven: false,
   },
   {
@@ -866,6 +871,19 @@ it.effect.each(
       expect(last).toMatchObject(at[1]!);
       expect(journal.posts).toMatchObject([{ target: { checkoutId: right.checkoutId } }]);
     }),
+);
+
+it.effect.each(codeClicks)("YX-04 a $of does not follow a branch to another worktree", (row) =>
+  Effect.gen(function* () {
+    const world = worldWith({ ...older, branch: "main" }, { ...topic, branch: "feature" });
+    const w = yield* openWindow(world, (test) => test.setContexts(movedTo(topic.path)));
+    world.bridge.state.checkouts = [{ ...older, branch: "feature" }, topic];
+    world.bridge.register([{ ...recent, checkout: older.path }]);
+    const target = yield* showIn(w, older.checkoutId);
+    expect(yield* row.click(w, target, topic.path)).toMatchObject(row.unplaced);
+    expect(world.bridge.journal.posts).toHaveLength(0);
+    expect(w.plans.rows.size).toBe(0);
+  }),
 );
 
 const siblingTarget = { ...retryTarget, checkoutId: siblingPlace.checkoutId };
@@ -1083,6 +1101,57 @@ it.effect.each(
       expect(status).toBe("unknown");
       expect(reads.at(-1)!.path).toMatch(/^\/v1\/operations\//);
     }),
+);
+
+it.effect.each(
+  clicks
+    .filter(({ of }) => of !== "start of a session from elsewhere")
+    .flatMap((row) =>
+      (row.of === "preview of an adoption" ? ["first request"] : ["first request", "repeat"]).map(
+        (request) => ({ ...row, request }),
+      ),
+    ),
+)("YX-04 a $request of a $of never leaves after a move", ({ click, request }) =>
+  Effect.gen(function* () {
+    /** Where T3 has the conversation at each request, if it moves right after this look at T3. */
+    const movingAfter = Effect.fnUntraced(function* (last: number) {
+      const w = yield* openWindow(worldWith(homePlace, siblingPlace));
+      let looks = 0;
+      let isMoved = false;
+      const begin = () =>
+        w.test.onLook(() => {
+          looks += 1;
+          if (looks !== last) return;
+          isMoved = true;
+          moveTo(w, sibling);
+        });
+      let isLost = request === "first request";
+      if (isLost) begin();
+      const sentFrom: Array<string | undefined> = [];
+      w.test.respond((call) => {
+        if (call.path !== "/v1/retry/action") return w.bridge.respond(call);
+        if (!isLost) {
+          isLost = true;
+          begin();
+          return new Response("Lost answer");
+        }
+        const { threads } = w.test.contexts();
+        sentFrom.push(threads.find((thread) => thread.threadId === threadId)?.checkout);
+        return w.bridge.respond(call);
+      });
+      yield* click(w, retryTarget, home);
+      return { isMoved, sentFrom };
+    });
+    expect(yield* movingAfter(1)).toEqual({ isMoved: true, sentFrom: [] });
+    let last = 2;
+    for (let isMoved = true; isMoved; last += 1) {
+      const round = yield* movingAfter(last);
+      expect(round.sentFrom.filter((folder) => folder !== home)).toEqual([]);
+      isMoved = round.isMoved;
+    }
+    // It has moved after each look of the click, also after the one directly before the request.
+    expect(last).toBeGreaterThan(4);
+  }),
 );
 
 it.effect.each(uses)(

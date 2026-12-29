@@ -50,8 +50,7 @@ export const fakeBusinessBridge = (initial: BridgeHub = hubOf()) => {
       .filter((checkout) => holds(checkout, folder))
       .toSorted((left, right) => right.path.length - left.path.length);
     if (real === undefined) return null;
-    const { repository = "Sample", branch = null } = real;
-    return { repository, checkout: nameOf(real), branch };
+    return { repository: real.repository ?? "Sample", checkout: nameOf(real) };
   };
   const folders = new Map<string, string>();
   const register = (threads: YoyoContexts["threads"]) => {

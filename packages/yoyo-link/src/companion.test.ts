@@ -13,7 +13,6 @@ it.effect("YL-05 the confirmation of 200 conversations with the longest names is
       places: Array.from({ length: COMPANION_LIMITS.threads }, (_, index) => ({
         repository: text(index, 255),
         checkout: text(index, 255),
-        branch: text(index, 500),
         threads: [text(index, 200)],
       })),
     } as const;

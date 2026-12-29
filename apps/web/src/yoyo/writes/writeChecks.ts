@@ -113,12 +113,12 @@ export const makeWriteChecks = (ports: WritePorts) => {
   const requirePlace = Effect.fnUntraced(function* (
     target: RetryTarget,
     shownFolder?: string | null,
-  ): Effect.fn.Return<string, Stop> {
+  ) {
     const place = yield* places.placeAt(target, shownFolder);
     if (place === null) return yield* stop("not_now");
     if (place.proof === "unknown") return yield* stop("unplaced");
     if (place.proof === "elsewhere") return yield* stop("changed");
-    return place.folder;
+    return place;
   });
 
   /**
@@ -141,7 +141,7 @@ export const makeWriteChecks = (ports: WritePorts) => {
     });
     return Effect.gen(function* () {
       yield* requireRest();
-      const folder = yield* requirePlace(target, use.shownFolder);
+      const { folder, isStillHere } = yield* requirePlace(target, use.shownFolder);
       proven ??= folder;
       if (folder !== proven) return yield* stop("changed");
       if (use.facts !== null) yield* requireFacts(checkoutId, threadId, use.facts);
@@ -152,7 +152,7 @@ export const makeWriteChecks = (ports: WritePorts) => {
       const noted = yield* use.note({ folder, expected });
       yield* requireRest();
       // Nothing slow may follow.
-      if ((yield* places.folderNow(threadId)) !== folder) return yield* stop("changed");
+      if (!(yield* isStillHere)) return yield* stop("changed");
       return noted;
     });
   };

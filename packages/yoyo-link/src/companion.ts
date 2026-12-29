@@ -94,8 +94,6 @@ export const CheckoutNames = Schema.Struct({
   repository: CheckoutName,
   /** The last part of its real top folder. */
   checkout: CheckoutName,
-  /** Null for a detached one. */
-  branch: Schema.NullOr(PlainText.check(Schema.isMaxLength(500))),
 });
 export type CheckoutNames = typeof CheckoutNames.Type;
 export const isCheckoutNames = Schema.is(CheckoutNames);

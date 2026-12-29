@@ -114,24 +114,43 @@ export const targetProjects = (
 /** By checkout ID, with those that this bridge instance has listed before. */
 export type CheckoutKeys = ReadonlyMap<string, string>;
 
-/**
- * The keys after one more listing of the same bridge instance. The next instance gives every
- * checkout a new ID, so a key is made of names, but only while they can mean no other checkout. A
- * key never changes, whatever is listed later.
- */
-export const nextCheckoutKeys = (keys: CheckoutKeys, contexts: BridgeContexts): CheckoutKeys => {
-  const listed = contexts.repositories.flatMap(({ name, checkouts }) =>
+const listedNames = ({ repositories }: BridgeContexts) =>
+  repositories.flatMap(({ name, checkouts }) =>
     checkouts.map((checkout) => ({
       id: checkout.checkoutId,
       names: JSON.stringify([name, checkout.name]),
     })),
   );
-  const taken = new Set(keys.values());
-  const isFree = (names: string) =>
-    !taken.has(names) && listed.filter((other) => other.names === names).length === 1;
-  const added = listed
+
+/** The names that have meant more than one checkout, after one more listing. None is forgotten. */
+export const nextSharedNames = (
+  before: ReadonlySet<string>,
+  keys: CheckoutKeys,
+  contexts: BridgeContexts,
+): ReadonlySet<string> => {
+  const shared = new Set(before);
+  const owners = new Map([...keys].map(([id, names]) => [names, id]));
+  for (const { id, names } of listedNames(contexts)) {
+    if ((owners.get(names) ?? id) !== id) shared.add(names);
+    owners.set(names, id);
+  }
+  return shared;
+};
+
+/**
+ * The keys after one more listing of the same bridge instance. The next instance gives every
+ * checkout a new ID, so a key is made of names, but only if they have never meant another checkout.
+ * A key never changes, whatever is listed later.
+ */
+export const nextCheckoutKeys = (
+  keys: CheckoutKeys,
+  contexts: BridgeContexts,
+  /** Also those from the instances before. */
+  shared = nextSharedNames(new Set(), keys, contexts),
+): CheckoutKeys => {
+  const added = listedNames(contexts)
     .filter(({ id }) => !keys.has(id))
-    .map(({ id, names }) => [id, isFree(names) ? names : id] as const);
+    .map(({ id, names }) => [id, shared.has(names) ? id : names] as const);
   return added.length === 0 ? keys : new Map([...keys, ...added]);
 };
 

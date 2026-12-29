@@ -129,7 +129,8 @@ export const makeDirectWrites = (
         yield* checks.requireShown(request);
         const bridge = connection.ready()?.bridge;
         if (bridge === undefined) return { status: "reload" };
-        yield* checks.requirePlace(request.target);
+        const { isStillHere } = yield* checks.requirePlace(request.target);
+        if (!(yield* isStillHere)) return { status: "changed" };
         const { checkoutId, threadId } = request.target;
         const envelope = yield* bridge
           .request({

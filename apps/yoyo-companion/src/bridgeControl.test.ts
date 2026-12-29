@@ -14,7 +14,7 @@ import { BridgeControl } from "./BridgeControl.ts";
 import { frontendDigest } from "./DesktopFrontend.ts";
 
 const GIT_CONFIG = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test"];
-const APART = { repository: "store", checkout: "apart", branch: "own" };
+const APART = { repository: "store", checkout: "apart" };
 
 it.effect.each([
   ["missing", "discovery_invalid"],
@@ -159,14 +159,14 @@ it.effect("YC-16 a registration names the real checkout of each folder that the 
       await NodeFSP.mkdir(at("broken"));
       await NodeFSP.writeFile(at("broken", ".git"), `gitdir: ${at("nowhere")}\n`);
     });
-    const main = { repository: "Main", checkout: "Main", branch: "trunk" };
-    const web = { repository: "Main", checkout: "web", branch: "feature/web" };
+    const main = { repository: "Main", checkout: "Main" };
+    const web = { repository: "Main", checkout: "web" };
     const cases = [
       ["the main checkout", at("Main"), main],
       ["a folder two levels below it", at("Main", "packages", "web"), main],
       ["a linked worktree", at("trees", "web"), web],
       ["a link to it", at("current"), web],
-      ["a detached one", at("trees", "loose"), { ...web, checkout: "loose", branch: null }],
+      ["a detached one", at("trees", "loose"), { ...web, checkout: "loose" }],
       ["a Git directory elsewhere", at("apart"), { ...main, ...APART }],
       ["a folder outside Git", at("plain"), null],
       ["a lost Git directory", at("broken"), null],

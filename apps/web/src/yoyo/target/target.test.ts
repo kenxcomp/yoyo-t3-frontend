@@ -130,6 +130,40 @@ it.effect("YT-01 a checkout keeps its key while another one of the same name com
   }),
 );
 
+it.effect("YT-01 no clone takes the key of another one after a restart of the bridge", () =>
+  Effect.gen(function* () {
+    const world = worldOf();
+    const { state } = world.bridge;
+    const home = { checkoutId, path: "/sample/repo-worktree" };
+    const twin = { checkoutId: "twin", path: "/older/repo-worktree", repositoryId: "second-clone" };
+    state.checkouts = [home];
+    const w = yield* openWindowOn(world, modelsTarget);
+    state.checkouts = [home, twin];
+    yield* w.session.refreshTargets([]);
+    yield* w.test.state(
+      (now) => now.status === "ready" && now.view.contexts.repositories.length === 2,
+    );
+    const { protocol, socket } = w.paired;
+    // The second clone comes back alone, and then both do.
+    for (const listed of [[twin], [home, twin]]) {
+      state.instanceId += "-next";
+      const { instanceId } = state;
+      const idOf = (place: { readonly checkoutId: string }) => `${place.checkoutId}:${instanceId}`;
+      state.checkouts = listed.map((place) => ({ ...place, checkoutId: idOf(place) }));
+      const started = { ...service, instanceId };
+      w.test.setService(started);
+      yield* socket.send({ type: "lease_ended", reason: "renewal_failed" });
+      const { requestNonce } = yield* protocol.connect;
+      yield* socket.send(yield* protocol.credential(requestNonce, { service: started }));
+      const shown = yield* w.test.state(
+        (now) => now.status === "ready" && now.view.instanceId === instanceId,
+      );
+      const keys = shown.status === "ready" ? shown.view.checkoutKeys : null;
+      expect(keys).toEqual(new Map(listed.map((place) => [idOf(place), idOf(place)])));
+    }
+  }),
+);
+
 it("YT-01 two folders of one repository are two places without a conversation", () => {
   const [project] = targetProjects(base, []);
   const keyOf = (folder: string) =>

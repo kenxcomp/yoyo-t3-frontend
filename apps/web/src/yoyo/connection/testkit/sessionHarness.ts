@@ -77,7 +77,6 @@ export const refusal = (instanceId: string, code: keyof typeof refusalStatus) =>
 const listedPlace: CheckoutNames = {
   repository: "Sample",
   checkout: "Sample worktree",
-  branch: "topic",
 };
 
 const makeSocket = Effect.fn("SessionHarness.makeSocket")(function* (
@@ -246,6 +245,7 @@ export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
   let currentService: BridgeService = service;
   let knownContexts = true;
   let localContexts = contexts;
+  let onLook = () => {};
   let localFacts: ReturnType<YoyoLocalState["Service"]["facts"]> = Effect.succeed({
     catalog,
     runs: [],
@@ -308,7 +308,10 @@ export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
   });
   const local = Layer.succeed(YoyoLocalState, {
     locale: Effect.succeed("en" as const),
-    contexts: Effect.sync(() => localContexts),
+    contexts: Effect.sync(() => {
+      onLook();
+      return localContexts;
+    }),
     contextChanges: Stream.never,
     facts: () => Effect.suspend(() => localFacts),
   });
@@ -384,6 +387,10 @@ export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
     contexts: () => localContexts,
     setContexts: (value: typeof contexts) => {
       localContexts = value;
+    },
+    /** Runs at each look of the window at the contexts in T3. It can't change what that one sees. */
+    onLook: (look: () => void) => {
+      onLook = () => queueMicrotask(look);
     },
     setFacts: (value: typeof localFacts) => {
       localFacts = value;
