@@ -1,4 +1,10 @@
 import { it } from "@effect/vitest";
+import { EndpointFile as EndpointFileSchema, HELPER_REVISION } from "@t3tools/yoyo-link/companion";
+import * as Schema from "effect/Schema";
+import * as ApprovalDialog from "./ApprovalDialog.ts";
+import * as BridgeControl from "./BridgeControl.ts";
+import * as BridgeStarter from "./BridgeStarter.ts";
+import * as SessionServer from "./SessionServer.ts";
 import { ENDPOINT_FILE_NAME, type EndpointFile } from "@t3tools/yoyo-link/companion";
 import { generateSigningKey } from "@t3tools/yoyo-link/pairing";
 import * as Effect from "effect/Effect";
@@ -104,5 +110,43 @@ it.effect("YC-14 folder moves and retraction preserve the foreign endpoint", () 
     yield* absent(aFile);
     yield* absent(bFile);
     expect(JSON.parse(yield* read(foreignFile))).toEqual(foreignValue);
+  }),
+);
+
+it.live("YB-15 publishes the running helper revision and accepts legacy endpoint files", () =>
+  Effect.gen(function* () {
+    const env = yield* temporaryHome();
+    const dependencies = Layer.mergeAll(
+      env.layer,
+      DesktopFrontend.layer.pipe(Layer.provide(env.layer)),
+      ApprovalDialog.layer.pipe(Layer.provide(env.layer)),
+      BridgeControl.layer.pipe(
+        Layer.provide(Layer.merge(env.layer, BridgeStarter.layer.pipe(Layer.provide(env.layer)))),
+      ),
+    );
+    const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(EndpointFileSchema));
+    yield* Effect.gen(function* () {
+      const { endpoint: liveEndpoint } = yield* SessionServer.SessionServer;
+      const publisher = yield* EndpointPublisher.EndpointPublisher;
+      yield* publisher.sync(liveEndpoint);
+      const published = yield* read(NodePath.join(env.frontend, ENDPOINT_FILE_NAME)).pipe(
+        Effect.flatMap(decode),
+      );
+
+      expect(
+        (yield* decode(
+          JSON.stringify({
+            schema: published.schema,
+            port: published.port,
+            publicKey: published.publicKey,
+          }),
+        )).helper,
+      ).toBeUndefined();
+      expect(published.helper).toBe(HELPER_REVISION);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(SessionServer.layer, EndpointPublisher.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
   }),
 );

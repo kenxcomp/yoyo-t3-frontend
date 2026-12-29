@@ -1,0 +1,188 @@
+import { it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Scope from "effect/Scope";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Fixture paths are shared with OS-level assertions.
+import * as NodePath from "node:path";
+import { expect } from "vite-plus/test";
+import { listing, realPackage } from "../../testkit/payload.ts";
+import { pythonStart, scriptAt, statusOf } from "../../testkit/pythonBridge.ts";
+import { absent, installedState, link, put, refusal, setupFixture } from "../../testkit/setup.ts";
+import { uninstallSummary } from "./summary.ts";
+import { Setup } from "./Setup.ts";
+
+const snapshot = (root: string) => Effect.promise(() => listing(root));
+const workflow = (version: string) => NodePath.join(version, "yoyo/plugins/t3-workflow");
+
+it.live("YB-06 preserves foreign files, records and indirect links across repeated uninstall", () =>
+  Effect.gen(function* () {
+    const env = yield* setupFixture();
+    yield* env.install();
+    const records = NodePath.join(env.home, ".config/t3-workflow");
+    yield* put(NodePath.join(records, "records"), "existing records", 0o600);
+    const unknown = NodePath.join(env.paths.root, "foreign-note");
+    const alias = NodePath.join(env.home, "user-skill-alias");
+    const skill = NodePath.join(env.paths.skillFolders[0], "private-workflow");
+    yield* put(unknown, "keep me", 0o600);
+    yield* link(
+      NodePath.join(
+        env.paths.versions,
+        env.payload.id,
+        "yoyo/plugins/t3-workflow/skills/t3-branch-coordinator",
+      ),
+      alias,
+    );
+    yield* link(alias, skill);
+    yield* put(NodePath.join(env.paths.skillFolders[0], "unrelated/SKILL.md"), "private skill");
+    const before = yield* snapshot(env.home);
+    const report = yield* env.uninstall;
+    expect(report.foreignFiles).toContain(unknown);
+    expect(uninstallSummary(report)).toContain(
+      `${unknown} was not made by this program and is kept.`,
+    );
+    expect(uninstallSummary(report)).toContain(
+      "To get the normal interface back, choose View → Restore Bundled Frontend in T3 Code.",
+    );
+    const after = yield* snapshot(env.home);
+    const preserved = (entry: (typeof before)[number]) =>
+      entry.path.startsWith(".config/t3-workflow") ||
+      /unrelated|private-workflow|user-skill-alias|foreign-note/u.test(entry.path);
+    expect(after.filter(preserved)).toEqual(before.filter(preserved));
+    yield* absent(env.paths.plist);
+    yield* absent(NodePath.join(env.paths.skillFolders[0], "t3-branch-coordinator"));
+    yield* env.uninstall;
+    expect(yield* snapshot(env.home)).toEqual(after);
+    expect(env.events).toEqual([]);
+  }),
+);
+
+it.effect.each([".claude/settings.json", ".codex/hooks.json", ".gemini/config/hooks.json"])(
+  "YB-12 leaves the installation unchanged when %s refers to it",
+  (path) =>
+    Effect.gen(function* () {
+      const env = yield* setupFixture();
+      yield* env.install();
+      const file = NodePath.join(env.home, path);
+      yield* put(
+        file,
+        JSON.stringify({
+          hooks: [scriptAt(workflow(NodePath.join(env.paths.versions, env.payload.id)))],
+        }),
+      );
+      const before = yield* snapshot(env.home);
+      yield* refusal(env.uninstall, "hooks_in_use", file);
+      expect(yield* snapshot(env.home)).toEqual(before);
+    }),
+);
+
+it.live(
+  "YB-12 ends the owned bridge from an earlier T3 home and leaves a foreign bridge running",
+  () =>
+    Effect.gen(function* () {
+      const env = yield* setupFixture();
+      const oldHome = NodePath.join(env.home, "old-t3");
+      yield* env.install({ load: false, t3Home: oldHome });
+      yield* installedState(env, env.payload, oldHome);
+      const next = yield* env.update;
+      yield* env.install({ load: false, t3Home: env.config.t3Home }, { bundlePath: next.bundle });
+      const owned = yield* pythonStart(
+        env,
+        scriptAt(workflow(NodePath.join(env.paths.versions, env.payload.id))),
+        oldHome,
+      );
+      const foreign = yield* pythonStart(
+        env,
+        scriptAt(workflow(env.payload.folder)),
+        env.config.t3Home,
+      );
+      expect((yield* statusOf(env, oldHome)).service.instanceId).toBe(owned.instanceId);
+      yield* env.uninstall;
+      expect(yield* Effect.exit(statusOf(env, oldHome))).toMatchObject({ _tag: "Failure" });
+      expect((yield* statusOf(env, env.config.t3Home)).service.instanceId).toBe(foreign.instanceId);
+    }),
+);
+
+// The real bridge has no fixture command to hold its drain open.
+if (!realPackage) {
+  it.live("YB-12 reports and keeps a version while the checked bridge instance still drains", () =>
+    Effect.gen(function* () {
+      const env = yield* setupFixture();
+      yield* env.install();
+      yield* installedState(env);
+      const version = NodePath.join(env.paths.versions, env.payload.id);
+      const hold = NodePath.join(env.config.t3Home, "hold-drain");
+      yield* put(hold, "");
+      const service = yield* pythonStart(env, scriptAt(workflow(version)), env.config.t3Home);
+      const report = yield* Setup.pipe(
+        Effect.flatMap((setup) => setup.uninstall({ load: false })),
+        Effect.provide(env.setup({ bridgeEndLimitMs: 50 })),
+      );
+      expect(report.usedVersions).toContain(version);
+      expect(yield* statusOf(env, env.config.t3Home)).toMatchObject({
+        service: { instanceId: service.instanceId },
+        draining: true,
+      });
+      expect(uninstallSummary(report)).toContain(
+        `${version} is still used by a running program. Run this command again when it has ended.`,
+      );
+      const contents = yield* snapshot(version);
+      expect(contents.map(({ path }) => path)).toEqual(
+        expect.arrayContaining(["setup", "companion.mjs"]),
+      );
+    }),
+  );
+}
+
+// Only the stand-in can publish a successor while leaving its predecessor alive.
+if (!realPackage) {
+  it.live("YB-12 a successor at the inspected socket survives uninstall", () =>
+    Effect.gen(function* () {
+      const env = yield* setupFixture();
+      yield* env.install();
+      yield* installedState(env);
+      const version = NodePath.join(env.paths.versions, env.payload.id);
+      const t3Home = env.config.t3Home;
+      const before = yield* pythonStart(env, scriptAt(workflow(version)), t3Home);
+      const outerScope = yield* Scope.Scope;
+      const fs = yield* FileSystem.FileSystem.pipe(Effect.provide(env.layer));
+      let successor: string | undefined;
+      const swap = () =>
+        pythonStart(env, scriptAt(workflow(env.payload.folder)), t3Home, "replace").pipe(
+          Effect.provideService(Scope.Scope, outerScope),
+          Effect.orDie,
+          Effect.tap((service) =>
+            Effect.sync(() => {
+              successor = service.instanceId;
+            }),
+          ),
+        );
+      const intercepted: FileSystem.FileSystem = {
+        ...fs,
+        open: (path, options) =>
+          fs.open(path, options).pipe(
+            Effect.map((file) =>
+              NodePath.basename(path) !== "discovery.json"
+                ? file
+                : {
+                    ...file,
+                    readAlloc: (size) =>
+                      file
+                        .readAlloc(size)
+                        .pipe(Effect.tap(() => (successor === undefined ? swap() : Effect.void))),
+                  },
+            ),
+          ),
+      };
+      const result = yield* Setup.pipe(
+        Effect.flatMap((setup) => setup.uninstall({ load: false })),
+        Effect.provide(env.setup({ bridgeEndLimitMs: 50 }, env.launch, intercepted)),
+      );
+      const after = yield* statusOf(env, t3Home);
+      expect(successor).toBeDefined();
+      expect(after.service.instanceId).toBe(successor);
+      expect(after.service.instanceId).not.toBe(before.instanceId);
+      expect(after.draining).toBe(false);
+      expect(result.usedVersions).toContain(version);
+    }),
+  );
+}
