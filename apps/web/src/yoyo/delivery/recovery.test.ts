@@ -82,6 +82,25 @@ it.effect("continuing a request that then asks its first question is recorded", 
   }),
 );
 
+it.effect("a reload still tells the first question from an unrecorded Continue", () =>
+  Effect.gen(function* () {
+    const stopped = requestOf(13, { continuation: "resume", prompt: null, offers: [] });
+    const w = yield* openWindow(worldOf(fakeBusinessBridge({ ...hubOf(), requests: [stopped] })));
+    const resume = {
+      kind: "continue",
+      request: stopped,
+      params: {},
+      shownAttempt: 0,
+    } satisfies Submission;
+    yield* w.accept(resume);
+    yield* w.session.release;
+    w.bridge.state.hub = { ...hubOf(), requests: [requestOf(13)] };
+    const reload = yield* openWindow(w);
+    yield* TestClock.adjust(2_000);
+    expect(yield* reload.phase(resume)).toEqual({ status: "recorded" });
+  }),
+);
+
 it.effect("a choice for a revised request waits until the hub is free", () =>
   Effect.gen(function* () {
     const revised = requestOf(13, { version: "13:2", label: "#13 r2" });

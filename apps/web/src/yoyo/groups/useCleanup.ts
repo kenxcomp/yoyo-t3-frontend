@@ -10,7 +10,6 @@ import {
   cleanupTask,
   entryKey,
   type LookState,
-  NONE_SEEN,
   ownDelivery,
   readyWith,
   stageOf,
@@ -19,7 +18,7 @@ import {
 import type { TaskRow } from "./groupsView";
 
 const entriesOf = (rows: ReadonlyArray<TaskRow>): ReadonlyArray<CleanupEntry> =>
-  rows.map((row) => ({ key: entryKey(row), row, state: { is: "looking", seen: NONE_SEEN } }));
+  rows.map((row) => ({ key: entryKey(row), row, state: { is: "looking" }, seen: new Set() }));
 
 const NOT_CHECKED: CleanupLook = {
   status: "refused",
@@ -66,7 +65,7 @@ export function useCleanup(input: {
       setEntries((before) =>
         before.map((entry) =>
           entry.key === nextLook && entry.state.is === "looking"
-            ? { ...entry, state: afterLook(result, entry.state.seen) }
+            ? { ...entry, state: afterLook(result) }
             : entry,
         ),
       );
@@ -113,10 +112,11 @@ export function useCleanup(input: {
           : {
               ...candidate,
               row: latest(entry),
+              seen,
               state:
                 state.is === "changed" && state.preview !== null
                   ? readyWith(state.preview)
-                  : { is: "looking", seen },
+                  : { is: "looking" },
             },
       ),
     );

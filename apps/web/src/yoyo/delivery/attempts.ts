@@ -1,3 +1,4 @@
+import { HubRequest } from "@t3tools/yoyo-link/hub";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -25,6 +26,8 @@ export const AttemptRow = Schema.Struct({
   /** Milliseconds since the epoch. */
   sentAt: Schema.Number,
   ended: Schema.NullOr(AttemptEnd),
+  /** What a request asked for at the click. Only for `continue`. */
+  continuation: Schema.optional(HubRequest.fields.continuation),
 });
 export type AttemptRow = typeof AttemptRow.Type;
 

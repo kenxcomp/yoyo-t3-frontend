@@ -198,7 +198,10 @@ export const makeTracks = Effect.gen(function* () {
         key,
         environmentId,
         // A request offers a choice only in this state.
-        clickedRequest: own?.clickedRequest ?? { state: "choosing" },
+        clickedRequest: own?.clickedRequest ?? {
+          state: "choosing",
+          continuation: row.continuation,
+        },
         needsIdleHub: own?.needsIdleHub ?? false,
         cleanup: own?.cleanup ?? null,
         enteredAgain: own?.enteredAgain ?? null,

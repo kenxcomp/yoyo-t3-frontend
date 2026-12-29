@@ -236,7 +236,14 @@ export const makeSubmission = Effect.fnUntraced(function* (
     }
 
     const now = yield* Clock.currentTimeMillis;
-    const next: AttemptRow = { attempt, ...target, ...identity, sentAt: now, ended: null };
+    const next: AttemptRow = {
+      attempt,
+      ...target,
+      ...identity,
+      sentAt: now,
+      ended: null,
+      ...(submission.kind === "continue" ? { continuation: submission.request.continuation } : {}),
+    };
     const reserved = yield* writeRow(stored, row, next);
     if (!reserved.isWritten) return yield* showRow(environmentId, key, reserved.row);
     if (cleanup !== null && !isAgain) {

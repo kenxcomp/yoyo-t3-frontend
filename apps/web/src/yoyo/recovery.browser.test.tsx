@@ -84,6 +84,26 @@ it("an unclear message that asks to show an item can be checked again", async ()
   expect(context.actions.checkAgain).toHaveBeenCalledExactlyOnceWith(shown.key);
 });
 
+it.each([
+  { text: "My answer: Canary", notice: "This message was already sent, not the last one:" },
+  { text: null, notice: "An answer was already sent. Its text is in the conversation." },
+])("an answer that T3 had before is named: $text", async ({ text: kept, notice }) => {
+  const delivery: Delivery = {
+    ...answerDelivery(question, { status: "waiting", passedOn: false }),
+    text: kept,
+    isEarlierText: true,
+  };
+  await using screen = await render(
+    <HubModule
+      {...moduleContext({ deliveries: inMap(delivery) })}
+      hub={hub(hubData({ active: question }))}
+      turnOnHub={turnOnHub}
+    />,
+  );
+  expect(text(screen, notice).element()).toBeVisible();
+  if (kept !== null) expect(text(screen, kept).element()).toBeVisible();
+});
+
 it("a request whose choice was recorded still leads to its conversation", async () => {
   const followup = request({ state: "sent", continuation: null, prompt: null });
   const delivery: Delivery = {
@@ -154,6 +174,27 @@ it("a cleanup of an earlier preview is shown until it ends", async () => {
   await using _ = screen;
   expect(text(screen, "It isn't clear whether the message arrived.").element()).toBeVisible();
   expect(button(screen, "Start cleanup").element()).toBeDisabled();
+  await userEvent.click(button(screen, "Open conversation").element());
+  expect(context.actions.openConversation).toHaveBeenCalledExactlyOnceWith({
+    thread: "earlier-lead",
+  });
+});
+
+it("a refused preview does not hide the cleanup that is under way", async () => {
+  const context = moduleContext({
+    place: wrapPlace,
+    deliveries: inMap(cleanup("earlier-digest", { status: "slow" }, "earlier-lead")),
+  });
+  await using screen = await render(
+    <GroupsModule
+      {...context}
+      groups={groups({ groups: [project] })}
+      hub={hub()}
+      turnOnHub={turnOnHub}
+    />,
+  );
+  await expect.poll(() => context.actions.lookAtCleanup.mock.settledResults.length).toBe(1);
+  expect(text(screen, "Not recorded yet.").element()).toBeVisible();
   await userEvent.click(button(screen, "Open conversation").element());
   expect(context.actions.openConversation).toHaveBeenCalledExactlyOnceWith({
     thread: "earlier-lead",

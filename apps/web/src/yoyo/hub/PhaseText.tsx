@@ -1,6 +1,7 @@
 import { msg, useMessages } from "gt-react";
 
 import type { Delivery } from "../delivery/delivery";
+import { withoutLinks } from "../ui/links";
 import {
   NOT_RECORDED_YET,
   NOT_SENT,
@@ -20,7 +21,8 @@ const ANSWER_LOST = msg("The hub didn't record this answer. Its conversation say
 const CHOICE_LOST = msg("The hub didn't record this choice. Its conversation says why.");
 const SHOW_ASKED = msg("The hub was asked to show it. Check its conversation.");
 
-/** T3 took the last click for an attempt that it may already have with another text. */
+const EARLIER_TEXT = msg("This message was already sent, not the last one:");
+/** The same while the text that T3 has can't be read. */
 const EARLIER: Partial<Record<Delivery["kind"], string>> = {
   answer: msg("An answer was already sent. Its text is in the conversation."),
   continue: msg("A choice was already sent. Its text is in the conversation."),
@@ -74,12 +76,15 @@ export function PhaseText({ delivery }: { readonly delivery: Delivery }) {
   const text = textOf(delivery);
   if (text === null) return null;
   const isEarlier = delivery.isEarlierText === true && HAS_ARRIVED.has(delivery.phase.status);
-  const earlier = isEarlier ? EARLIER[delivery.kind] : undefined;
+  const earlier = delivery.text === null ? EARLIER[delivery.kind] : EARLIER_TEXT;
   return (
     <>
       {delivery.phase.status === "refused_now" ? <p>{delivery.phase.message}</p> : null}
       <p>{m(text)}</p>
-      {earlier === undefined ? null : <p>{m(earlier)}</p>}
+      {!isEarlier || earlier === undefined ? null : <p>{m(earlier)}</p>}
+      {!isEarlier || delivery.text === null ? null : (
+        <p data-yoyo="written">{withoutLinks(delivery.text)}</p>
+      )}
     </>
   );
 }

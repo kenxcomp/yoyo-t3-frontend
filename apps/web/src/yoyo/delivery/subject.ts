@@ -58,8 +58,7 @@ export const numberOf = (version: string): string => version.slice(0, version.la
 /** How a request was listed at the click. */
 export interface ClickedRequest {
   readonly state: HubRequest["state"];
-  /** Undefined after a reload. */
-  readonly continuation?: HubRequest["continuation"];
+  readonly continuation?: HubRequest["continuation"] | undefined;
 }
 
 const asksForChoice = ({ continuation }: Pick<ClickedRequest, "continuation">): boolean =>
