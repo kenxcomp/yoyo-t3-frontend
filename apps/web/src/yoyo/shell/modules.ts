@@ -1,7 +1,6 @@
 import { msg, type Msg } from "gt-react";
 
-/** A product name, so it is the same in every language. */
-export const YOYO_NAME = "Yoyo";
+export { YOYO_NAME } from "../brand/brand";
 
 export const YOYO_MODULES = ["hub", "groups", "review", "retry", "models"] as const;
 export type YoyoModule = (typeof YOYO_MODULES)[number];

@@ -1127,6 +1127,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("generated thread titles prompt custom style naming rename regenerate")],
   },
   {
+    id: "unofficial-frontend",
+    title: msg("Unofficial frontend"),
+    to: "/settings/about",
+    searchTerms: [msg("Yoyo not affiliated T3 Tools fork source code repository license")],
+  },
+  {
     id: "app-version",
     title: msg("Version"),
     to: "/settings/about",
