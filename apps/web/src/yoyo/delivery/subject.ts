@@ -47,6 +47,10 @@ export const subjectOf = (key: string): Subject | null => {
   }
 };
 
+/** The module whose data says what became of a message. */
+export const moduleOf = ({ kind }: Pick<Subject, "kind">): "hub" | "groups" | "retry" =>
+  kind === "settle" ? "groups" : kind === "retry" ? "retry" : "hub";
+
 /** Two previews of one task have two keys, but the task takes only one message at a time. */
 export const taskOf = (key: string): string | null => {
   const about = subjectOf(key)?.about;

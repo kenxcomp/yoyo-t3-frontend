@@ -1,22 +1,31 @@
 import type { BridgeHub } from "@t3tools/yoyo-link/hub";
 
-import type { AttemptEnd, AttemptRow } from "./attempts";
+import type { AttemptEnd } from "./attempts";
 import type { DeliveryPhase } from "./delivery";
+import {
+  type Evidence,
+  hasHubMoved,
+  isAfterRun,
+  type Judgment,
+  type Proof,
+  PROOF_READS,
+  RUN_SETTLES_AFTER_MS,
+} from "./evidence";
 import type { ModuleRead } from "./moduleAccess";
+import { judgeRetry } from "./retryMessage";
 import {
   type ClickedRequest,
   findTask,
   hasNewQuestion,
   labelNumber,
   labelOf,
+  moduleOf,
   numberOf,
   openItems,
   type Subject,
 } from "./subject";
 import type { MessageLookup } from "./threads";
 
-const PROOF_READS = 2;
-const RUN_SETTLES_AFTER_MS = 10_000;
 /** A lead hands the cleanup on, so its record comes later than the end of its run. */
 const CLEANUP_SETTLES_AFTER_MS = 2 * 60_000;
 const SLOW_AFTER_MS = 2 * 60_000;
@@ -32,39 +41,6 @@ export const isCleanupFree = (task: {
   readonly reason: { readonly code: string };
   readonly settle: { readonly available: boolean };
 }): boolean => task.settle.available && WITHOUT_CLEANUP.has(task.reason.code);
-
-/** What was seen of a message since it was sent. */
-export interface Proof {
-  /** T3 has accepted the message, or its thread shows it. */
-  readonly found: boolean;
-  readonly runEndedAt: number | null;
-  /** Complete reads after the run that show no record. */
-  readonly unrecorded: number;
-  /** Complete reads with another thread or epoch of the hub. */
-  readonly moved: number;
-  /** Complete reads that do not list the item or the request. */
-  readonly absent: number;
-}
-export const NO_PROOF: Proof = {
-  found: false,
-  runEndedAt: null,
-  unrecorded: 0,
-  moved: 0,
-  absent: 0,
-};
-
-export const hasHubMoved = ({ moved }: Proof): boolean => moved >= PROOF_READS;
-
-export interface Evidence {
-  readonly subject: Subject;
-  readonly row: AttemptRow;
-  readonly phase: DeliveryPhase;
-  readonly proof: Proof;
-  readonly clickedRequest: ClickedRequest;
-  /** False if the text is gone, so that the same attempt can only be entered again. */
-  readonly hasText: boolean;
-}
-export type Judgment = Pick<Evidence, "phase" | "proof">;
 
 /** The row's reason for a phase that ends its attempt. */
 export const endOf = (phase: DeliveryPhase): AttemptEnd | null => {
@@ -187,9 +163,6 @@ const findInHub = (hub: BridgeHub, { subject, clickedRequest }: Evidence): Findi
   return { is: "unclear" };
 };
 
-const isAfterRun = (proof: Proof, startedAt: number, settlesAfter: number) =>
-  proof.runEndedAt !== null && startedAt >= proof.runEndedAt + settlesAfter;
-
 /** Nothing of this message is on its way in the module any longer. */
 const withoutReply = (phase: DeliveryPhase, proof: Proof, hasText: boolean): DeliveryPhase => {
   const isOnItsWay =
@@ -285,7 +258,9 @@ const judgeCleanup = (
 /** What a read of the module proves. An incomplete one, or one from before the send, nothing. */
 export const judgeRead = (evidence: Evidence, read: ModuleRead): Judgment => {
   const { subject, row, phase, proof } = evidence;
-  const isAboutThis = (read.module === "groups") === (subject.kind === "settle");
+  const isAboutThis =
+    read.module === moduleOf(subject) &&
+    (read.module !== "retry" || read.summary.target.threadId === row.threadId);
   if (
     !isAboutThis ||
     !read.summary.complete ||
@@ -295,6 +270,7 @@ export const judgeRead = (evidence: Evidence, read: ModuleRead): Judgment => {
     return { phase, proof };
   }
   if (read.module === "groups") return judgeCleanup(evidence, read);
+  if (read.module === "retry") return judgeRetry(evidence, read);
   return read.summary.data === null
     ? { phase, proof }
     : judgeHub(evidence, read.summary.data, read.startedAt);

@@ -6,17 +6,9 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { attemptKey, AttemptStore, type AttemptRow, isSameSend } from "./attempts";
 import type { CleanupTask, Delivery, DeliveryPhase } from "./delivery";
-import {
-  endOf,
-  type Evidence,
-  judgeLookup,
-  judgeRead,
-  type Judgment,
-  NO_PROOF,
-  phaseOfEnd,
-  type Proof,
-} from "./rules";
+import { type Evidence, type Judgment, NO_PROOF, type Proof } from "./evidence";
 import type { ModuleRead } from "./moduleAccess";
+import { endOf, judgeLookup, judgeRead, phaseOfEnd } from "./rules";
 import { type ClickedRequest, type Subject, subjectOf } from "./subject";
 import type { MessageLookup } from "./threads";
 
@@ -27,7 +19,8 @@ const isSamePhase = (left: DeliveryPhase, right: DeliveryPhase) =>
 export interface Track {
   readonly environmentId: string;
   readonly subject: Subject;
-  readonly clickedRequest: ClickedRequest;
+  /** That of the last send, whichever window has made it. */
+  clickedRequest: ClickedRequest;
   /** The hub refuses this message while it works. */
   readonly needsIdleHub: boolean;
   /** Only a cleanup that this window has sent. */
@@ -134,10 +127,13 @@ export const makeTracks = Effect.gen(function* () {
   };
 
   /** The delivery of a later send. Its text is only known here if T3 has shown it. */
-  const takeOver = (track: Track, { attempt, threadId }: AttemptRow) => {
+  const takeOver = (track: Track, { attempt, threadId, continuation }: AttemptRow) => {
     track.isTextRead &&= attempt === track.row.attempt;
     const text = track.isTextRead ? {} : { text: null, isEarlierText: true };
-    track.delivery = { ...track.delivery, attempt, threadId, ...text };
+    const asked = continuation === undefined ? {} : { continuation };
+    const { continuation: _earlier, ...delivery } = track.delivery;
+    track.delivery = { ...delivery, attempt, threadId, ...asked, ...text };
+    track.clickedRequest = { state: track.clickedRequest.state, ...asked };
   };
 
   /** An end is written before it is shown. The row then says in every window what has ended. */
@@ -238,15 +234,15 @@ export const makeTracks = Effect.gen(function* () {
       if (subject === null) return null;
       const own = known?.row.attempt === row.attempt ? known : undefined;
       const isTextRead = own?.isTextRead === true;
-      const isOwnText = isTextRead || (own !== undefined && isSameSend(own.row, row));
+      const isOwnSend = own !== undefined && isSameSend(own.row, row);
+      const isOwnText = isTextRead || isOwnSend;
       return begin({
         key,
         environmentId,
-        // A request offers a choice only in this state.
-        clickedRequest: own?.clickedRequest ?? {
-          state: "choosing",
-          continuation: row.continuation,
-        },
+        clickedRequest: isOwnSend
+          ? own.clickedRequest
+          : // A request offers a choice only in this state.
+            { state: own?.clickedRequest.state ?? "choosing", continuation: row.continuation },
         needsIdleHub: own?.needsIdleHub ?? false,
         cleanup: own?.cleanup ?? null,
         sentText: own?.sentText ?? null,

@@ -5,9 +5,9 @@ import * as Queue from "effect/Queue";
 import { listsEveryTask } from "../connection/model";
 import { type AttemptRow, AttemptStore } from "./attempts";
 import type { DeliveryPhase } from "./delivery";
+import { hasHubMoved } from "./evidence";
 import type { ModuleAccess, ModuleRead } from "./moduleAccess";
-import { hasHubMoved } from "./rules";
-import { findTask, openItems, type Subject, subjectOf } from "./subject";
+import { findTask, moduleOf, openItems, type Subject, subjectOf } from "./subject";
 import { YoyoThreads } from "./threads";
 import { isTextOpen, ownRows, type Track, type Tracks } from "./tracks";
 
@@ -73,10 +73,12 @@ export const makeFollower = Effect.fnUntraced(function* (tracks: Tracks, modules
     if (tracks.get(track.delivery.key) !== track) return;
     const now = yield* Clock.currentTimeMillis;
     const elapsed = now - track.followFrom;
+    // The bridge asks Git for every read of a retry.
+    const isFast = track.subject.kind !== "retry";
     track.nextAt =
       !(isFollowed(phase) || isTextOpen(track)) || elapsed >= FOLLOW_FOR_MS
         ? null
-        : now + (elapsed < OFTEN_FOR_MS ? OFTEN_MS : RARELY_MS);
+        : now + (isFast && elapsed < OFTEN_FOR_MS ? OFTEN_MS : RARELY_MS);
     // Neither the conversation nor the module shows it, so the user may enter it again.
     const { proof } = track;
     if (phase.status === "unknown" && text === null && !proof.found && !hasHubMoved(proof)) {
@@ -95,8 +97,12 @@ export const makeFollower = Effect.fnUntraced(function* (tracks: Tracks, modules
     );
     const open = due.filter(({ delivery }) => isFollowed(delivery.phase));
     // Every read reaches `observe` before it returns.
-    if (open.some(({ subject }) => subject.kind !== "settle")) yield* modules.read("hub");
-    if (open.some(({ subject }) => subject.kind === "settle")) yield* modules.read("groups");
+    const about = (module: ReturnType<typeof moduleOf>) =>
+      open.filter(({ subject }) => moduleOf(subject) === module);
+    if (about("hub").length > 0) yield* modules.read("hub");
+    if (about("groups").length > 0) yield* modules.read("groups");
+    const threadIds = new Set(about("retry").map(({ row }) => row.threadId));
+    yield* Effect.forEach(threadIds, modules.readRetry, { discard: true });
   });
 
   const step = Effect.fnUntraced(function* (due: ReadonlyArray<Track>) {
@@ -140,7 +146,9 @@ export const makeFollower = Effect.fnUntraced(function* (tracks: Tracks, modules
       const subject = subjectOf(key);
       if (subject === null) continue;
       const isOld = now - row.sentAt > KEEP_ROWS_FOR_MS;
-      if (isOld && isWhole(read) && !isStillOpen(subject, read)) {
+      // The data of a retry is never read for all conversations.
+      const isOver = subject.kind === "retry" || (isWhole(read) && !isStillOpen(subject, read));
+      if (isOld && isOver) {
         yield* store.remove(stored).pipe(Effect.ignore);
         tracks.drop(key);
         continue;

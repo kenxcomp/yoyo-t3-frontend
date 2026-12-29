@@ -16,12 +16,21 @@ import {
   submissionKey,
   type SubmitResult,
 } from "./delivery";
+import { hasHubMoved } from "./evidence";
 import type { Follower } from "./follower";
 import { messageIdentity } from "./identity";
 import { prepareReply, prepareSettle, readMessage, refused } from "./instructions";
-import type { ModuleAccess, ModuleName } from "./moduleAccess";
-import { endOf, hasHubMoved } from "./rules";
-import { type ClickedRequest, isTakenChoice, type Subject, subjectOf, taskOf } from "./subject";
+import type { ModuleAccess } from "./moduleAccess";
+import { requireRetry } from "./retryMessage";
+import { endOf } from "./rules";
+import {
+  type ClickedRequest,
+  isTakenChoice,
+  moduleOf,
+  type Subject,
+  subjectOf,
+  taskOf,
+} from "./subject";
 import {
   hasReply,
   knownHubTarget,
@@ -31,6 +40,7 @@ import {
   requireOpenGate,
   type Target,
   withCurrentRepository,
+  workingGate,
 } from "./targets";
 import { YoyoThreads } from "./threads";
 import { isTextOpen, ownRows, type Track, type Tracks, withEnd } from "./tracks";
@@ -48,10 +58,14 @@ const rivalOf = <Row extends { readonly row: AttemptRow }>(others: ReadonlyArray
   others.find(({ row }) => row.ended === "recorded") ??
   others.find(({ row }) => row.ended === null);
 
-/** What has arrived is never sent again, whatever an older page still offers. */
-const hasArrived = (submission: Submission, row: AttemptRow | null): boolean =>
-  row?.ended === "recorded" &&
-  (submission.kind !== "continue" || isTakenChoice(row, submission.request));
+/**
+ * What has arrived is never sent again, whatever an older page still offers. Nothing is left to
+ * start in a session that is closed or gone.
+ */
+const isOver = (submission: Submission, row: AttemptRow | null): boolean =>
+  row?.ended === "recorded"
+    ? submission.kind !== "continue" || isTakenChoice(row, submission.request)
+    : submission.kind === "retry" && (row?.ended === "closed" || row?.ended === "unlisted");
 
 /** Whether the page offers the form again for an attempt that has not ended. */
 const isOffered = ({ row, isEnding, delivery: { phase } }: Track, current: AttemptRow) =>
@@ -80,7 +94,7 @@ export const makeSubmission = Effect.fnUntraced(function* (
       runFork(
         run.pipe(
           Effect.catch((result) => Effect.succeed(result)),
-          Effect.tap((result) => readAgain(taskOf(key) === null ? "hub" : "groups", result)),
+          Effect.tap((result) => readAgain(subjectOf(key), result)),
           Effect.catchDefect(() =>
             Effect.logError("A Yoyo message could not be prepared.").pipe(
               Effect.as<SubmitResult>(refused("refused")),
@@ -97,14 +111,15 @@ export const makeSubmission = Effect.fnUntraced(function* (
       return Deferred.await(done);
     });
 
-  /** The page then shows what the bridge has now. */
-  const readAgain = (module: ModuleName, result: SubmitResult | PrepareResult) => {
+  /** The page then shows what the bridge has now. The checks of a retry have just read it. */
+  const readAgain = (subject: Subject | null, result: SubmitResult | PrepareResult) => {
+    const module = subject === null ? "hub" : moduleOf(subject);
     const isOutdated =
       result.status === "refused" &&
       (result.reason === "state_changed" ||
         result.reason === "chat_only" ||
         result.reason === "target_moved");
-    return isOutdated ? modules.read(module) : Effect.void;
+    return isOutdated && module !== "retry" ? modules.read(module) : Effect.void;
   };
 
   const showRow = Effect.fnUntraced(function* (
@@ -200,21 +215,23 @@ export const makeSubmission = Effect.fnUntraced(function* (
     const environmentId = yield* threads.environmentId;
     if (environmentId === null) return { status: "blocked", gate: "offline" };
     const needsIdle = needsIdleHub(submission);
+    const whenWorking = workingGate(subject, needsIdle);
     const cleanup = submission.kind === "settle" ? submission.task : null;
     if (cleanup !== null && cleanup.leadThreadId === null) return refused("target_moved");
+    const ownThread =
+      submission.kind === "retry" ? submission.threadId : (cleanup?.leadThreadId ?? null);
     const target: Target =
-      cleanup === null || cleanup.leadThreadId === null
-        ? yield* knownHubTarget(modules)
-        : { threadId: cleanup.leadThreadId, epoch: null };
-    yield* requireOpenGate(threads, target.threadId, needsIdle);
+      ownThread === null ? yield* knownHubTarget(modules) : { threadId: ownThread, epoch: null };
+    yield* requireOpenGate(threads, target.threadId, whenWorking);
 
     const stored = attemptKey(environmentId, key);
     const row = yield* readRow(stored, key);
     if ((row?.attempt ?? 0) !== submission.shownAttempt) {
       return yield* showRow(environmentId, key, row);
     }
-    if (hasArrived(submission, row)) {
-      yield* modules.read(cleanup === null ? "hub" : "groups");
+    if (isOver(submission, row)) {
+      const module = moduleOf(subject);
+      yield* module === "retry" ? modules.readRetry(target.threadId) : modules.read(module);
       return yield* showRow(environmentId, key, row);
     }
     const before = tracks.get(key);
@@ -235,14 +252,17 @@ export const makeSubmission = Effect.fnUntraced(function* (
     const clickedRequest: ClickedRequest =
       submission.kind === "continue" ? submission.request : { state: "choosing" };
     let isReplied = false;
-    if (cleanup === null) {
+    if (submission.kind === "retry") {
+      const { threadId, sessionId, folder } = submission;
+      yield* requireRetry(modules, threadId, sessionId, folder);
+    } else if (cleanup === null) {
       const hub = yield* requireHub(modules, target, subject, clickedRequest);
       isReplied = hasReply(hub, subject);
     } else {
       const hasEarlier = row !== null || others.length > 0;
       yield* requireLead(modules, cleanup, target.threadId, hasEarlier);
     }
-    yield* requireOpenGate(threads, target.threadId, needsIdle);
+    yield* requireOpenGate(threads, target.threadId, whenWorking);
     // The new read may have shown what became of the attempt that would be entered again.
     if (isAgain && !(before !== null && isOffered(before, row))) {
       return yield* showRow(environmentId, key, row);
@@ -258,6 +278,7 @@ export const makeSubmission = Effect.fnUntraced(function* (
       sentAt: now,
       ended: null,
       ...(submission.kind === "continue" ? { continuation: submission.request.continuation } : {}),
+      ...(submission.kind === "retry" ? { folder: submission.folder } : {}),
     };
     const reserved = yield* writeRow(stored, row, next);
     if (!reserved.isWritten) return yield* showRow(environmentId, key, reserved.row);
@@ -304,17 +325,21 @@ export const makeSubmission = Effect.fnUntraced(function* (
     track: Track,
   ): Effect.fn.Return<void, SubmitResult> {
     const { row, subject, cleanup } = track;
+    const whenWorking = workingGate(subject, track.needsIdleHub);
     let isReplied = false;
-    if (cleanup === null) {
+    if ("retrySession" in subject.about) {
+      yield* requireOpenGate(threads, row.threadId, whenWorking);
+      yield* requireRetry(modules, row.threadId, subject.about.retrySession, row.folder);
+    } else if (cleanup === null) {
       const target = yield* knownHubTarget(modules);
       if (target.threadId !== row.threadId || target.epoch !== row.epoch) {
         return yield* Effect.fail(refused("target_moved"));
       }
-      yield* requireOpenGate(threads, row.threadId, track.needsIdleHub);
+      yield* requireOpenGate(threads, row.threadId, whenWorking);
       const hub = yield* requireHub(modules, row, subject, track.clickedRequest);
       isReplied = hasReply(hub, subject);
     } else {
-      yield* requireOpenGate(threads, row.threadId, false);
+      yield* requireOpenGate(threads, row.threadId, whenWorking);
       const current = yield* withCurrentRepository(modules, cleanup);
       const { preview } = yield* prepareSettle(modules, current);
       if (deliveryKey.settle(current, preview) !== track.delivery.key) {
@@ -322,7 +347,7 @@ export const makeSubmission = Effect.fnUntraced(function* (
       }
       yield* requireLead(modules, current, row.threadId, false);
     }
-    yield* requireOpenGate(threads, row.threadId, track.needsIdleHub);
+    yield* requireOpenGate(threads, row.threadId, whenWorking);
     if (isReplied) return yield* Effect.fail(ALREADY);
   });
 
@@ -378,11 +403,11 @@ export const makeSubmission = Effect.fnUntraced(function* (
     prepareAnswer: Effect.fn("Deliveries.prepareAnswer")(
       function* (item: HubItem, answer: HubAnswer) {
         const { threadId } = yield* knownHubTarget(modules);
-        yield* requireOpenGate(threads, threadId, true);
+        yield* requireOpenGate(threads, threadId, "hub_working");
         const preview = yield* prepareReply(modules, item, answer);
         return { status: "prepared", preview } satisfies PrepareResult;
       },
-      Effect.catch((result) => readAgain("hub", result).pipe(Effect.as(result))),
+      Effect.catch((result) => readAgain(null, result).pipe(Effect.as(result))),
     ),
   };
 });

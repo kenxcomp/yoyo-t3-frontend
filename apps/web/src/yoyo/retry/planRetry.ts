@@ -1,12 +1,27 @@
 import type { ModelRoute } from "@t3tools/yoyo-link/models";
-import type { BridgeRetry } from "@t3tools/yoyo-link/retry";
+import { type BridgeRetry, retryInstruction } from "@t3tools/yoyo-link/retry";
+import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as FiberSet from "effect/FiberSet";
+import * as Option from "effect/Option";
+import type * as SubscriptionRef from "effect/SubscriptionRef";
 
-import type { SubmitResult } from "../delivery/delivery";
+import { bridgeBody } from "../connection/bridgeConnection";
+import { attemptKey, AttemptStore } from "../delivery/attempts";
+import type { Deliveries } from "../delivery/deliveries";
+import { deliveryKey, type Submission, type SubmitResult } from "../delivery/delivery";
+import { refused } from "../delivery/instructions";
 import type { ClosedGate } from "../delivery/threads";
 import type { RetryTarget } from "../target/target";
+import { newOperationId, type Operation, type Operations, TAKEN } from "../writes/operations";
+import { isSeenStartUnchanged } from "../writes/seenRetry";
 import type { WriteOutcome } from "../writes/write";
+import { actionPath } from "../writes/writeBody";
+import type { WriteChecks, WritePorts } from "../writes/writeChecks";
+import type { HeldWrite, WriteLocks } from "../writes/writeLocks";
+import { makeOpenPlans, plannedSession } from "./planOpen";
+import { planKey, type PlanRow, PlanRows } from "./planRows";
 
 /** Where a retry starts from. */
 export type RetryStart = { readonly runId: string } | { readonly snapshotId: string };
@@ -63,10 +78,233 @@ export interface RetryPlans {
   readonly start: (request: StartRequest) => Effect.Effect<StartResult>;
 }
 
-export const makeRetryPlans: Effect.Effect<RetryPlans> = Effect.gen(function* () {
-  return {
-    open: yield* SubscriptionRef.make<ReadonlySet<string>>(new Set()),
-    plan: () => Effect.succeed({ status: "not_now" } as const),
-    start: () => Effect.succeed({ status: "changed" } as const),
+const planBody = (plan: RetryPlan, operationId: string, expected: string) =>
+  bridgeBody(plan.instanceId, {
+    operationId,
+    action: "session.plan",
+    target: { checkoutId: plan.target.checkoutId, threadId: plan.target.threadId },
+    expected,
+    params: {
+      ...("runId" in plan.start
+        ? { anchor: { type: "run", runId: plan.start.runId } }
+        : { snapshotId: plan.start.snapshotId }),
+      candidates: plan.candidates.map(({ provider, model, effort }) => ({
+        provider,
+        model,
+        effort,
+      })),
+      mode: "worktree",
+      blind: plan.blind,
+      prompt: plan.prompt,
+      originPrompt: "",
+      replacePrompt: true,
+    },
+  });
+
+/** The words of a delivery for the two results that only a retry has. */
+const startResultOf = (result: SubmitResult): StartResult => {
+  if (result.status !== "refused") return result;
+  if (result.reason === "target_moved") return { status: "moved" };
+  return result.reason === "state_changed" ? { status: "changed" } : result;
+};
+
+const UNKNOWN = { status: "unknown" } as const;
+
+/** One plan makes one session, and its message goes through the deliveries like every other one. */
+export const makeRetryPlans = Effect.fnUntraced(function* (
+  { connection, reader, places, threads }: WritePorts,
+  checks: WriteChecks,
+  locks: WriteLocks,
+  operations: Operations,
+  deliveries: Deliveries,
+) {
+  const rows = yield* PlanRows;
+  const attempts = yield* AttemptStore;
+  const plans = yield* makeOpenPlans(
+    rows,
+    threads,
+    connection,
+    operations,
+    (operationId) => locks.get("retry")?.operation?.operationId === operationId,
+  );
+  const runFork = yield* FiberSet.makeRuntime<never>();
+
+  /** The delivery row has the folder now. Without a delivery the plan row keeps it for a start. */
+  const send = Effect.fnUntraced(function* (
+    environmentId: string,
+    submission: Extract<Submission, { readonly kind: "retry" }>,
+  ) {
+    const result = startResultOf(yield* deliveries.submit(submission));
+    if (result.status === "sent" || result.status === "already") {
+      yield* rows
+        .update(planKey(environmentId, submission.threadId), (row) =>
+          row?.sessionId === submission.sessionId ? null : row,
+        )
+        .pipe(Effect.ignore);
+    }
+    return result;
+  });
+
+  /** False if another plan of this conversation is open, in this window or in another one. */
+  const reserve = Effect.fnUntraced(function* (key: string, row: PlanRow) {
+    const written = yield* rows.update(key, (current) =>
+      current === null || current.sessionId !== null ? row : current,
+    );
+    return written?.operationId === row.operationId;
+  });
+
+  /** This window's own row, with the time of the request that follows. */
+  const renew = Effect.fnUntraced(
+    function* (key: string, operationId: string) {
+      const at = yield* Clock.currentTimeMillis;
+      const row = yield* plans.updateOpen(key, operationId, (current) => ({ ...current, at }));
+      return row?.operationId === operationId && row.sessionId === null;
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
+  const planNow = Effect.fnUntraced(function* (
+    plan: RetryPlan,
+    write: HeldWrite,
+  ): Effect.fn.Return<PlanOutcome, PlanOutcome> {
+    const { instanceId, target, start } = plan;
+    const { checkoutId, threadId } = target;
+    yield* checks.requireShown(plan);
+    yield* locks.show(write, "sending");
+    const environmentId = yield* threads.environmentId;
+    if (environmentId === null) return { status: "blocked", gate: "offline" };
+    const gate = yield* threads.gate(threadId);
+    if (!gate.open) return { status: "blocked", gate: gate.reason };
+    if (gate.working) return { status: "working" };
+    yield* checks.requireFacts(checkoutId, threadId, "catalog");
+    const expected = yield* checks.readUnchanged(target, (now) =>
+      isSeenStartUnchanged(start, plan.seen, now),
+    );
+    const folder = yield* places.folderOf(threadId);
+    if (folder === null) return { status: "changed" };
+
+    const key = planKey(environmentId, threadId);
+    const operationId = yield* newOperationId;
+    const at = yield* Clock.currentTimeMillis;
+    const operation: Operation = {
+      operationId,
+      instanceId,
+      path: actionPath("retry"),
+      body: planBody(plan, operationId, expected),
+      postedAt: null,
+    };
+    write.operation = operation;
+    const row = { operationId, instanceId, checkoutId, threadId, folder, sessionId: null, at };
+    const isReserved = yield* reserve(key, row).pipe(
+      Effect.mapError((): PlanOutcome => ({ status: "not_recordable" })),
+    );
+    yield* plans.sync;
+    if (!isReserved) return { status: "busy" };
+
+    const readAfter = reader.refreshTargets([reader.watchedTarget("retry") ?? target]);
+    const settle = (outcome: WriteOutcome) =>
+      plans.settle(key, operationId, outcome).pipe(Effect.andThen(plans.sync));
+    // A later look only finds the session. Its message then waits for a click on "Start".
+    write.onKnown = (outcome) => settle(outcome).pipe(Effect.andThen(readAfter));
+    const outcome = yield* operations.run(operation, {
+      onPhase: (phase) => locks.show(write, phase),
+      mayRepeat: renew(key, operationId),
+    });
+    if (outcome === TAKEN) {
+      // The other window finds out what became of it, so this one frees its lock.
+      write.operation = null;
+      yield* plans.sync;
+      return UNKNOWN;
+    }
+    if (outcome.status === "unknown") return outcome;
+    yield* settle(outcome);
+    const planned = plannedSession(outcome);
+    if (planned === null) {
+      if (outcome.status !== "reload") yield* readAfter;
+      if (
+        outcome.status !== "done" &&
+        outcome.status !== "unconfirmed" &&
+        outcome.status !== "open"
+      )
+        return outcome;
+      // The bridge has made a session that it can't name here. The page lists it after the read.
+      write.operation = null;
+      return UNKNOWN;
+    }
+    const { sessionId, instruction } = planned;
+    const { kind, text } = instruction;
+    const isForThis = kind === "compose" && instruction.threadId === threadId && text !== null;
+    const started: StartResult =
+      isForThis && text !== ""
+        ? yield* send(environmentId, {
+            kind: "retry",
+            threadId,
+            sessionId,
+            text,
+            folder,
+            shownAttempt: 0,
+          })
+        : { status: "moved" };
+    yield* readAfter;
+    return { status: "planned", sessionId, started };
+  });
+
+  const startNow = Effect.fnUntraced(function* (
+    request: StartRequest,
+  ): Effect.fn.Return<StartResult> {
+    const { instanceId, target, sessionId, shownAttempt } = request;
+    const { checkoutId, threadId } = target;
+    if (connection.ready()?.bridge.instanceId !== instanceId) return { status: "changed" };
+    const environmentId = yield* threads.environmentId;
+    if (environmentId === null) return { status: "blocked", gate: "offline" };
+    const place = yield* places.placeOf(threadId);
+    if (place === null) return refused("no_answer");
+    if (place.checkoutId !== checkoutId) return { status: "moved" };
+    const key = attemptKey(environmentId, deliveryKey.retry({ threadId, sessionId }));
+    const stored = yield* Effect.all({ sent: attempts.all, planned: rows.all }).pipe(Effect.option);
+    if (Option.isNone(stored)) return refused("not_recordable");
+    const planned = stored.value.planned.get(planKey(environmentId, threadId));
+    const folder =
+      stored.value.sent.get(key)?.folder ??
+      (planned?.sessionId === sessionId ? planned.folder : place.folder);
+    if (folder === null) return { status: "moved" };
+    const text = retryInstruction(sessionId);
+    return yield* send(environmentId, {
+      kind: "retry",
+      threadId,
+      sessionId,
+      text,
+      folder,
+      shownAttempt,
+    });
+  });
+
+  const service: RetryPlans = {
+    open: plans.open,
+    plan: (plan) =>
+      Effect.suspend(() => {
+        const write = locks.take("retry", "session.plan");
+        if (write === null) return Effect.succeed({ status: "busy" } as const);
+        return locks.run(
+          write,
+          planNow(plan, write).pipe(Effect.catch((outcome) => Effect.succeed(outcome))),
+        );
+      }),
+    start: (request) =>
+      Effect.suspend(() => {
+        const done = Deferred.makeUnsafe<StartResult>();
+        runFork(
+          startNow(request).pipe(
+            Effect.catchDefect(() =>
+              Effect.logError("A Yoyo retry could not be started.").pipe(
+                Effect.as<StartResult>(refused("refused")),
+              ),
+            ),
+            Effect.flatMap((result) => Deferred.succeed(done, result)),
+          ),
+        );
+        return Deferred.await(done);
+      }),
   };
+  return { service, sync: plans.sync };
 });

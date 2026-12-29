@@ -6,6 +6,7 @@ import {
   decodeBridgeEnvelope,
 } from "@t3tools/yoyo-link/bridge";
 import type { CredentialsPayload } from "@t3tools/yoyo-link/companion";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import type * as Schema from "effect/Schema";
@@ -14,11 +15,16 @@ import { connectionEnding, type Ending } from "./ending";
 import { YoyoRequestError } from "./requestError";
 import type { YoyoTransport } from "./transport";
 
-interface BridgeRequest {
+export interface BridgeRequest {
   readonly method: "GET" | "POST";
   readonly path: `/v1/${string}`;
   /** The encoded body of a `POST`. */
   readonly body?: string;
+  /**
+   * For a request on which the bridge can work for long. Its end says nothing about the connection.
+   * Without it a request that takes 15 seconds ends the connection.
+   */
+  readonly limit?: Duration.Input;
 }
 
 /** The access to one bridge instance through one lease. A new lease gets a new object. */
@@ -128,11 +134,18 @@ export const makeBridgeConnection = (input: {
       if (code !== undefined && connectionEnding(code) !== null) return yield* failure(code);
       return envelope;
     },
-    Effect.timeoutOrElse({
-      duration: "15 seconds",
-      orElse: () => Effect.fail(failure("timed_out")),
-    }),
-    Effect.tapError((error) => Effect.sync(() => lose(error.reason))),
+    (effect, { limit }) =>
+      effect.pipe(
+        Effect.timeoutOrElse({
+          duration: limit ?? "15 seconds",
+          orElse: () => Effect.fail(failure("timed_out")),
+        }),
+        Effect.tapError(({ reason }) =>
+          Effect.sync(() => {
+            if (limit === undefined || reason !== "timed_out") lose(reason);
+          }),
+        ),
+      ),
   );
 
   return {

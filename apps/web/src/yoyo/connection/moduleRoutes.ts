@@ -18,7 +18,7 @@ import { YoyoRequestError } from "./requestError";
 /** One read of a module has at most so many pages. A longer list is incomplete. */
 const MODULE_PAGES = 10;
 
-interface Pages<A> {
+export interface Pages<A> {
   /** Null if not even the envelope could be read. */
   readonly first: BridgeEnvelope | null;
   readonly pages: ReadonlyArray<A>;
@@ -30,8 +30,8 @@ const readPages = Effect.fnUntraced(function* <A, I>(
   path: `/v1/${string}`,
   schema: Schema.Codec<A, I>,
 ) {
-  const read = (query: string) =>
-    bridge.request({ method: "GET", path: `${path}${query}` }).pipe(
+  const read = (page: `/v1/${string}`) =>
+    bridge.request({ method: "GET", path: page }).pipe(
       Effect.catchIf(
         (error) => error.reason === "invalid_response",
         () => Effect.succeed(null),
@@ -40,7 +40,7 @@ const readPages = Effect.fnUntraced(function* <A, I>(
   const decode = (envelope: BridgeEnvelope) =>
     decodeBridgeData(schema, envelope).pipe(Effect.orElseSucceed(() => null));
 
-  const first = yield* read("");
+  const first = yield* read(path);
   const data = first === null ? null : yield* decode(first);
   const pages = data === null ? [] : [data];
   const ended = (end: Pages<A>["end"]): Pages<A> => ({ first, pages, end });
@@ -48,7 +48,8 @@ const readPages = Effect.fnUntraced(function* <A, I>(
   let cursor = first.nextCursor;
   while (cursor !== null) {
     if (pages.length === MODULE_PAGES) return ended("incomplete");
-    const next = yield* read(`?cursor=${encodeURIComponent(cursor)}`);
+    const mark = path.includes("?") ? "&" : "?";
+    const next = yield* read(`${path}${mark}cursor=${encodeURIComponent(cursor)}`);
     if (next === null || next.error !== undefined) return ended("incomplete");
     if (next.revision !== first.revision) return ended("changed");
     const page = yield* decode(next);
@@ -60,7 +61,7 @@ const readPages = Effect.fnUntraced(function* <A, I>(
 });
 
 /** The pages of one state of the module. If it changes in between, one more try starts. */
-const readModule = <A, I>(
+export const readModule = <A, I>(
   bridge: BridgeConnection,
   path: `/v1/${string}`,
   schema: Schema.Codec<A, I>,

@@ -180,7 +180,7 @@ const instructSettle = Effect.fnUntraced(function* (
 
 const instructionFor = (
   modules: ModuleAccess,
-  submission: Submission,
+  submission: Exclude<Submission, { readonly kind: "retry" }>,
 ): Effect.Effect<BridgeInstruction, Refused | Changed> => {
   switch (submission.kind) {
     case "answer":
@@ -223,8 +223,6 @@ const instructionFor = (
       );
     case "settle":
       return instructSettle(modules, submission.task, submission.preview);
-    case "retry":
-      return Effect.fail(refused("refused"));
   }
 };
 
@@ -233,6 +231,8 @@ export const readMessage = Effect.fnUntraced(function* (
   modules: ModuleAccess,
   submission: Submission,
 ): Effect.fn.Return<{ readonly threadId: string; readonly text: string }, Refused | Changed> {
+  // The plan of the session has already given its text.
+  if (submission.kind === "retry") return submission;
   const { instruction } = yield* instructionFor(modules, submission);
   const { kind, threadId, text } = instruction;
   if (kind !== "compose" || threadId === null || text === null || text === "") {

@@ -127,14 +127,19 @@ export const needsIdleHub = (submission: Submission): boolean =>
     ? submission.item.strict || submission.item.rev > 1
     : submission.kind === "continue" && isChoiceForIdleHub(submission.request);
 
+/** What closes the gate while the conversation works. Null if the message can wait in its queue. */
+type WorkingGate = "hub_working" | "thread_busy" | null;
+export const workingGate = ({ kind }: Pick<Subject, "kind">, needsIdleHub: boolean): WorkingGate =>
+  kind === "retry" ? "thread_busy" : needsIdleHub ? "hub_working" : null;
+
 export const requireOpenGate = Effect.fnUntraced(function* (
   threads: YoyoThreads["Service"],
   threadId: string,
-  needsIdle: boolean,
+  whenWorking: WorkingGate,
 ): Effect.fn.Return<void, Blocked> {
   const gate = yield* threads.gate(threadId);
   if (!gate.open) return yield* Effect.fail({ status: "blocked", gate: gate.reason } as const);
-  if (needsIdle && gate.working) {
-    return yield* Effect.fail({ status: "blocked", gate: "hub_working" } as const);
+  if (whenWorking !== null && gate.working) {
+    return yield* Effect.fail({ status: "blocked", gate: whenWorking } as const);
   }
 });

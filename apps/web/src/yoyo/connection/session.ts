@@ -8,7 +8,7 @@ import type * as SubscriptionRef from "effect/SubscriptionRef";
 
 import type { AttemptStore } from "../delivery/attempts";
 import { type Deliveries, makeDeliveries } from "../delivery/deliveries";
-import type { YoyoThreads } from "../delivery/threads";
+import { YoyoThreads } from "../delivery/threads";
 import { CurrentModules, type ModuleAccess } from "../delivery/moduleAccess";
 import type { WrapUp } from "../groups/wrapUp";
 import { makeWrapUp } from "../groups/wrapUpService";
@@ -18,6 +18,9 @@ import type { PlanRows } from "../retry/planRows";
 import type { ModuleTarget, ReviewTarget } from "../target/target";
 import type { CandidateFiles, FilesRequest } from "../target/targetContext";
 import { type DirectWrites, makeDirectWrites } from "../writes/directWrites";
+import { makeOperations } from "../writes/operations";
+import { makeWriteChecks, type WritePorts } from "../writes/writeChecks";
+import { makeWriteLocks } from "../writes/writeLocks";
 import { bridgeBody } from "./bridgeConnection";
 import { postFacts, readEnableInstruction, readOperation } from "./bridgeRoutes";
 import { encodeYoyoFacts } from "./facts";
@@ -26,6 +29,8 @@ import { makeModuleReader } from "./moduleReader";
 import { readConversation } from "./moduleRoutes";
 import { YoyoRequestError } from "./requestError";
 import { makeSessionConnection, type ReadyConnection } from "./sessionConnection";
+import { readFiles, readUses } from "./targetRoutes";
+import { makeThreadPlaces } from "./threadPlaces";
 import { YoyoLocalState, type YoyoTransport } from "./transport";
 
 export { YoyoRequestError } from "./requestError";
@@ -108,7 +113,7 @@ export const makeYoyoSession: Effect.Effect<
     const body = encodeYoyoFacts({ instanceId, checkoutId, threadId, ...facts });
     if (body === null) return "unavailable";
     return yield* postFacts(bridge, body).pipe(
-      Effect.as("published" as const),
+      Effect.as(facts.catalog === null ? ("runs_only" as const) : ("published" as const)),
       Effect.orElseSucceed(() => "unavailable" as const),
     );
   });
@@ -121,6 +126,8 @@ export const makeYoyoSession: Effect.Effect<
     onReady: (hubStartedAt) => reader.connected(hubStartedAt),
   });
   const reader = yield* makeModuleReader(connection);
+  const threads = yield* YoyoThreads;
+  const places = makeThreadPlaces(connection, local);
 
   const whileReady = <A>(run: (ready: ReadyConnection) => Effect.Effect<A, YoyoRequestError>) =>
     Effect.suspend(() => {
@@ -129,6 +136,11 @@ export const makeYoyoSession: Effect.Effect<
         ? Effect.fail(new YoyoRequestError({ reason: "not_connected" }))
         : run(ready);
     });
+
+  const publishFacts: YoyoSession["publishFacts"] = (target) =>
+    whileReady((ready) => publish(ready, target)).pipe(
+      Effect.orElseSucceed(() => "unavailable" as const),
+    );
 
   yield* local.contextChanges.pipe(
     // A burst of changes needs only one more look at the current contexts.
@@ -139,7 +151,18 @@ export const makeYoyoSession: Effect.Effect<
 
   const modules: ModuleAccess = {
     hub: () => connection.ready()?.view.hub ?? null,
-    read: reader.read,
+    read: (module) => reader.read({ module }),
+    readRetry: (threadId) =>
+      Effect.suspend(() => {
+        const view = connection.ready()?.view;
+        const checkout = view && checkoutsOf(view).find((item) => item.threads.includes(threadId));
+        if (checkout === undefined) return Effect.succeed(null);
+        const { checkoutId } = checkout;
+        return reader
+          .read({ module: "retry", checkoutId, threadId })
+          .pipe(Effect.map((read) => (read?.module === "retry" ? read : null)));
+      }),
+    placeOf: places.placeOf,
     listen: reader.listen,
     ask: (module, fields) =>
       whileReady(({ bridge }) =>
@@ -152,12 +175,18 @@ export const makeYoyoSession: Effect.Effect<
   };
   const deliveries = yield* makeDeliveries.pipe(Effect.provideService(CurrentModules, modules));
   const wrapUp = yield* makeWrapUp(deliveries, modules);
-  const writes = yield* makeDirectWrites;
-  const retryPlans = yield* makeRetryPlans;
+  const ports: WritePorts = { connection, reader, places, threads, publishFacts };
+  const checks = makeWriteChecks(ports);
+  const locks = yield* makeWriteLocks;
+  const operations = makeOperations(connection);
+  const writes = makeDirectWrites(ports, checks, locks, operations);
+  const retryPlans = yield* makeRetryPlans(ports, checks, locks, operations, deliveries);
+  // The hub is read whenever a connection becomes ready, and the retry data while it is shown.
+  reader.listen(() => retryPlans.sync);
 
   return {
-    refreshHub: Effect.asVoid(reader.read("hub")),
-    refreshGroups: Effect.asVoid(reader.read("groups")),
+    refreshHub: Effect.asVoid(reader.read({ module: "hub" })),
+    refreshGroups: Effect.asVoid(reader.read({ module: "groups" })),
     watchModule: reader.watch,
     conversationOf: (target) =>
       "thread" in target
@@ -165,22 +194,23 @@ export const makeYoyoSession: Effect.Effect<
         : whileReady(({ bridge }) => readConversation(bridge, target)),
     deliveries,
     wrapUp,
-    watchTargets: () => Effect.void,
-    refreshTargets: () => Effect.void,
-    readUses: () => Effect.succeed(null),
-    readFiles: () => Effect.succeed(null),
+    watchTargets: reader.watchTargets,
+    refreshTargets: reader.refreshTargets,
+    readUses: (target, offset) =>
+      whileReady(({ bridge }) => readUses(bridge, target, offset)).pipe(
+        Effect.orElseSucceed(() => null),
+      ),
+    readFiles: (request) =>
+      whileReady(({ bridge }) => readFiles(bridge, request)).pipe(Effect.orElseSucceed(() => null)),
     writes,
-    retryPlans,
+    retryPlans: retryPlans.service,
     state: connection.state,
     setPageOpen: connection.setPageOpen,
     askAgain: connection.askAgain,
     reconnect: connection.reconnect,
     release: connection.release,
     enableInstruction: whileReady(({ bridge }) => readEnableInstruction(bridge)),
-    publishFacts: (target) =>
-      whileReady((ready) => publish(ready, target)).pipe(
-        Effect.orElseSucceed(() => "unavailable" as const),
-      ),
+    publishFacts,
     operation: (operationId) => whileReady(({ bridge }) => readOperation(bridge, operationId)),
   };
 });

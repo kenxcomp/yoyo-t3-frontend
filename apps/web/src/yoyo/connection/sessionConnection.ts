@@ -23,7 +23,12 @@ import {
   type WindowKeys,
 } from "./companionLink";
 import { approval, AttemptEnded, type Ending, offline, offlineReason } from "./ending";
-import { NO_TARGET_READS, type YoyoConnectionView, type YoyoSessionState } from "./model";
+import {
+  NO_TARGET_READS,
+  type PublishedFacts,
+  type YoyoConnectionView,
+  type YoyoSessionState,
+} from "./model";
 import { readHubModule } from "./moduleRoutes";
 import type { YoyoRequestError } from "./requestError";
 import { YoyoLocalState, YoyoTransport } from "./transport";
@@ -50,7 +55,7 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
   readonly publishFirstFacts: (
     ready: ReadyConnection,
     sent: YoyoContexts,
-  ) => Effect.Effect<"published" | "unavailable">;
+  ) => Effect.Effect<PublishedFacts>;
   /** Runs for each ready connection. Its hub was read from this time on. */
   readonly onReady: (hubStartedAt: number) => void;
 }) {
@@ -358,3 +363,4 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     }),
   };
 });
+export type SessionConnection = Effect.Success<ReturnType<typeof makeSessionConnection>>;

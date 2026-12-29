@@ -80,3 +80,50 @@ The user confirms a list of tasks once, but the bridge's confirmation belongs to
 after a minute. So the page keeps what it has shown and asks for each preview again just before that
 task is sent. Only an equal preview goes on. A difference stops that task alone, and its lead checks
 the same digest once more before it removes anything. The ID of an earlier preview is never used.
+
+## Why a direct write is repeated and never made again
+
+Reviews, retries and models are changed through the bridge itself, without a message to a
+conversation. An answer can be lost there too: a timeout or a closed connection says nothing about
+whether the change was made. The bridge keeps a record of each operation under its ID, so the page
+sends **the same ID with the same body** and gets the first result instead of a second change. A new
+ID would be a new change, for example a second retry session with its own worktrees. So nothing but a
+new click makes one.
+
+- **The operation belongs to the bridge instance that it was made for.** After a restart of the bridge
+  the page only reads the record. "No record" is an answer there, because no request of the page can
+  still reach the old instance.
+- **On the same instance "no record" is not proof at once.** The request can still be on its way, so it
+  counts only when the time limit of the last request is over.
+- **A refusal of a repeat can be about the repeat alone.** The bridge refuses an old ID before it looks
+  at the records. Then the record decides, and not the refusal.
+- **An outcome that nobody knows keeps the module locked** until the user looks again. Another write on
+  top of it could undo a change that the page can't show yet.
+- **A write goes to the target whose data was on the screen at the click**, and not to the one that is
+  selected when it is sent.
+
+A retry plan also has a row in `localStorage`, for the same reason as a message: a reload or a second
+window must find the open plan instead of making another one. It is a store of its own, because its row
+is about an operation of the bridge and not about a message in T3. A window that finds a row only asks
+for the record, and a window whose row is gone does not repeat its request.
+
+## Why the retry page reads directly before it writes
+
+The revision of the retry data covers the whole store, and a running candidate changes it every few
+seconds. With the revision on the screen nearly every click during a retry would be refused. So the
+page reads again, compares only **the part that the click is about**, and sends the new revision.
+Leaving out the comparison would be wrong: the new revision alone would approve a change that the user
+has never seen. Review and models keep the revision on the screen, because they change only when
+somebody saves.
+
+The message that starts a retry goes to a conversation, and that one can have moved to another folder
+since the plan. Its candidates were made for the code of the first folder. So the folder is compared
+before each send, as a digest, because the path would be readable by all content of `t3code://app`.
+
+## Why the page says what a retry brings back
+
+T3 keeps the request of each round, but not the code from before it. **An unsaved round therefore
+repeats its request on the code as it is now. Only a saved moment brings its code back.** Both look
+like "try this round again", and the difference is only visible when the results are there. So the page
+names it before the start. A moment can only be saved for the newest finished round for the same reason:
+a later one has already changed the code.

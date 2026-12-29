@@ -1,10 +1,5 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
-import {
-  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
-  type OrchestrationV2RunStatus,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts";
 import type { HubAnswer, HubItem } from "@t3tools/yoyo-link/hub";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -29,6 +24,7 @@ import type { FilesRequest } from "../target/targetContext";
 import type { AdoptionRequest, OpenWrite, WriteModule, WriteRequest } from "../writes/write";
 import * as BrowserTransport from "./browserTransport";
 import * as LocalState from "./localState";
+import { isThreadWorking, localRoundsAtom, localThreadsAtom, NO_ROUNDS_ATOM } from "./localThreads";
 import type { FactsState, PublishedFacts, YoyoSessionState } from "./model";
 import { makeYoyoSession, type YoyoSession } from "./session";
 
@@ -46,6 +42,18 @@ const yoyoDeliveriesAtom = Atom.make(NO_DELIVERIES).pipe(
   Atom.withLabel("yoyo-deliveries"),
 );
 
+const NO_WRITES: ReadonlyMap<WriteModule, OpenWrite> = new Map();
+const yoyoWritesAtom = Atom.make(NO_WRITES).pipe(Atom.keepAlive, Atom.withLabel("yoyo-writes"));
+
+const NO_PLANS: ReadonlySet<string> = new Set();
+const yoyoPlansAtom = Atom.make(NO_PLANS).pipe(Atom.keepAlive, Atom.withLabel("yoyo-open-plans"));
+
+/** Shows a state of the session to React. */
+const mirror = <A>(from: SubscriptionRef.SubscriptionRef<A>, to: Atom.Writable<A>) =>
+  SubscriptionRef.changes(from).pipe(
+    Stream.runForEach((value) => Effect.sync(() => appAtomRegistry.set(to, value))),
+  );
+
 const made = Deferred.makeUnsafe<YoyoSession>();
 let isMade = false;
 
@@ -57,17 +65,10 @@ const keepSession = Effect.gen(function* () {
     runFork(session.release);
   });
   yield* Deferred.succeed(made, session);
-  yield* SubscriptionRef.changes(session.deliveries.state).pipe(
-    Stream.runForEach((deliveries) =>
-      Effect.sync(() => appAtomRegistry.set(yoyoDeliveriesAtom, deliveries)),
-    ),
-    Effect.forkScoped,
-  );
-  yield* SubscriptionRef.changes(session.state).pipe(
-    Stream.runForEach((state) =>
-      Effect.sync(() => appAtomRegistry.set(yoyoSessionStateAtom, state)),
-    ),
-  );
+  yield* Effect.forkScoped(mirror(session.deliveries.state, yoyoDeliveriesAtom));
+  yield* Effect.forkScoped(mirror(session.writes.state, yoyoWritesAtom));
+  yield* Effect.forkScoped(mirror(session.retryPlans.open, yoyoPlansAtom));
+  yield* mirror(session.state, yoyoSessionStateAtom);
 }).pipe(
   Effect.provide(
     Layer.mergeAll(
@@ -134,33 +135,20 @@ export function useYoyoSession() {
 export const useYoyoDeliveries = (): ReadonlyMap<string, Delivery> =>
   useAtomValue(yoyoDeliveriesAtom);
 
-const NO_WRITES: ReadonlyMap<WriteModule, OpenWrite> = new Map();
-const yoyoWritesAtom = Atom.make(NO_WRITES).pipe(Atom.keepAlive, Atom.withLabel("yoyo-writes"));
-
 /** The writes of review, retry and models that have not ended. */
 export const useYoyoWrites = (): ReadonlyMap<WriteModule, OpenWrite> =>
   useAtomValue(yoyoWritesAtom);
 
-const NO_PLANS: ReadonlySet<string> = new Set();
-const yoyoPlansAtom = Atom.make(NO_PLANS).pipe(Atom.keepAlive, Atom.withLabel("yoyo-open-plans"));
-
 /** The conversations with a plan of a retry whose outcome is not known. */
 export const useOpenRetryPlans = (): ReadonlySet<string> => useAtomValue(yoyoPlansAtom);
 
-const NO_THREADS: ReadonlyArray<LocalThread> = [];
-const localThreadsAtom = Atom.make(NO_THREADS).pipe(Atom.withLabel("yoyo-local-threads"));
 /** The conversations of this machine, as T3 lists them. */
 export const useLocalThreads = (): ReadonlyArray<LocalThread> => useAtomValue(localThreadsAtom);
 
-const NO_ROUNDS: ReadonlyMap<string, LocalRound> = new Map();
-const NO_ROUNDS_ATOM = Atom.make(NO_ROUNDS).pipe(Atom.withLabel("yoyo-local-rounds:none"));
 /** The user's messages of one conversation from T3's own copy, by run ID. */
-export const useLocalRounds = (_threadId: string | null): ReadonlyMap<string, LocalRound> =>
-  useAtomValue(NO_ROUNDS_ATOM);
+export const useLocalRounds = (threadId: string | null): ReadonlyMap<string, LocalRound> =>
+  useAtomValue(threadId === null ? NO_ROUNDS_ATOM : localRoundsAtom(threadId));
 
-const OPEN_RUNS: ReadonlySet<OrchestrationV2RunStatus> = new Set(
-  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
-);
 const HUB_IDLE_ATOM = Atom.make(false).pipe(Atom.withLabel("yoyo-hub-working:none"));
 
 const hubWorkingAtom = Atom.family((threadId: string) =>
@@ -170,9 +158,7 @@ const hubWorkingAtom = Atom.family((threadId: string) =>
     const thread = get(
       environmentThreadShells.threadShellAtom({ environmentId, threadId: ThreadId.make(threadId) }),
     );
-    if (thread === null) return false;
-    const latest = thread.latestRun?.status;
-    return threadRuntimeIsActive(thread.runtime) || (latest !== undefined && OPEN_RUNS.has(latest));
+    return thread !== null && isThreadWorking(thread);
   }).pipe(Atom.withLabel(`yoyo-hub-working:${threadId}`)),
 );
 

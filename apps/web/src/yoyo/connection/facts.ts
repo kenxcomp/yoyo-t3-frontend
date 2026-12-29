@@ -37,7 +37,7 @@ const isContextThread = Schema.is(ContextThread);
 const TITLE_LIMIT = 1000;
 
 /** The agent's own activity does not count, so a running thread does not change the order. */
-const threadUsedAt = (thread: EnvironmentThreadShell) =>
+export const threadUsedAt = (thread: EnvironmentThreadShell) =>
   Date.parse(thread.latestUserMessageAt ?? thread.updatedAt);
 
 /** The folder in which a thread works. Null without a worktree and without its project. */
@@ -226,7 +226,7 @@ export function buildYoyoRuns(
 
 /**
  * The body of `POST /v1/contexts`. It leaves out the oldest runs until the body fits. Null if
- * there is no catalog, or if the body does not fit without any run.
+ * there is neither a catalog nor a run, or if the body does not fit without any run.
  */
 export function encodeYoyoFacts(input: {
   readonly instanceId: string;
@@ -236,13 +236,13 @@ export function encodeYoyoFacts(input: {
   readonly runs: ReadonlyArray<BridgeRun>;
 }): string | null {
   const { instanceId, checkoutId, threadId, catalog } = input;
-  if (catalog === null) return null;
+  if (catalog === null && input.runs.length === 0) return null;
   const body = (runs: ReadonlyArray<BridgeRun>) => ({
     version: BRIDGE_CONTRACT_VERSION,
     instanceId,
     checkoutId,
     threadId,
-    catalog,
+    ...(catalog === null ? {} : { catalog }),
     runs,
   });
   const oldestFirst = newestFirst(input.runs).slice(0, BRIDGE_RUNS_LIMIT).toReversed();
