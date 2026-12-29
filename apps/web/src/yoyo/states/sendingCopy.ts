@@ -42,12 +42,21 @@ const OTHER_REFUSALS: Partial<Record<SubmitRefusal, string>> = {
   not_recordable: msg("This Mac couldn't note the message, so nothing was sent."),
 };
 
+export const RETRY_CHANGED = msg("This retry has changed. Nothing was sent.");
+export const RETRY_MOVED = msg("This conversation works in another folder now.");
+const RETRY_REFUSALS: Partial<Record<SubmitRefusal, string>> = {
+  ...OTHER_REFUSALS,
+  state_changed: RETRY_CHANGED,
+  target_moved: RETRY_MOVED,
+};
+
 /** Why a click has sent nothing. */
 export const whyNotSent = (
   result: Extract<SubmitResult, { readonly status: "blocked" | "refused" }>,
   kind: Submission["kind"],
 ): string => {
   if (result.status === "blocked") return GATES[result.gate];
+  if (kind === "retry") return RETRY_REFUSALS[result.reason] ?? NOTHING_SENT;
   return kind === "answer" || kind === "continue"
     ? (REFUSALS[result.reason] ?? REFUSED_BY_HUB)
     : (OTHER_REFUSALS[result.reason] ?? NOTHING_SENT);

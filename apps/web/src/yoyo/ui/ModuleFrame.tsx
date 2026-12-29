@@ -1,4 +1,5 @@
 import "./module.css";
+import "./parts.css";
 
 import { createContext, type ReactNode, use, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -47,6 +48,16 @@ export function keepFocusInModule() {
   requestAnimationFrame(() => {
     if (document.activeElement !== document.body) return;
     focusTitle(document.querySelector('[data-yoyo~="frame"]'));
+  });
+}
+
+/** After a click that shows something else on the same page, the user goes on from its title. */
+export function showTitle() {
+  // What the click has changed is there with the next commit.
+  requestAnimationFrame(() => {
+    const frame = document.querySelector('[data-yoyo~="frame"]');
+    frame?.closest('[data-yoyo~="scroll"]')?.scrollTo(0, 0);
+    focusTitle(frame);
   });
 }
 

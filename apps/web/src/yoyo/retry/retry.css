@@ -1,0 +1,225 @@
+/* The retry. Colors come only from the --yoyo-* values of yoyo.css. */
+
+[data-yoyo~="quiet-lanes"] {
+  height: 116px;
+}
+[data-yoyo~="quiet-lanes"] ~ [data-yoyo~="state-place"] {
+  margin-top: 24px;
+}
+
+/* The rounds as a slider */
+[data-yoyo~="timeline"] {
+  position: relative;
+  height: 150px;
+  margin-top: 34px;
+}
+[data-yoyo~="timeline-rounds"] > [data-yoyo~="dots"] {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+[data-yoyo~="timeline-rounds"] > button {
+  position: absolute;
+  top: 18px;
+  width: 44px;
+  height: 96px;
+  border-radius: 22px;
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+[data-yoyo~="timeline-rounds"] > button:hover {
+  background: var(--yoyo-hover);
+}
+[data-yoyo~="timeline-hand"] {
+  --yoyo-glass-top: 30%;
+  --yoyo-glass-bottom: 16%;
+  position: absolute;
+  top: 18px;
+  width: 34px;
+  height: 96px;
+  border-radius: 17px;
+  transform: translateX(-50%);
+  transition: left 0.3s cubic-bezier(0.3, 1.3, 0.5, 1);
+  pointer-events: none;
+}
+[data-yoyo~="timeline-rounds"] text {
+  font-size: 11px;
+}
+[data-yoyo~="timeline-label"] {
+  position: absolute;
+  top: 124px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: left 0.3s;
+}
+[data-yoyo~="timeline-label"] > b {
+  font-weight: 600;
+}
+[data-yoyo~="timeline-label"] > span {
+  margin-left: 13px;
+  color: var(--yoyo-sub);
+}
+[data-yoyo~="timeline-more"] {
+  margin-top: 12px;
+}
+[data-yoyo~="moment-actions"] {
+  margin-top: 40px;
+}
+[data-yoyo~="moment-name"] {
+  margin-bottom: 14px;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+[data-yoyo~="note-part"]::before {
+  content: " · ";
+}
+
+/* One start and a lane for each model */
+[data-yoyo~="fork"] {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  margin-top: 26px;
+}
+[data-yoyo~="lane"] {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: 64px;
+  padding: 0 12px;
+  border-radius: 16px;
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: left;
+}
+button[data-yoyo~="lane"]:not(:disabled) {
+  cursor: pointer;
+}
+button[data-yoyo~="lane"]:hover:not(:disabled) {
+  background: var(--yoyo-hover);
+}
+[data-yoyo~="lane"][role="radio"][aria-checked="true"] {
+  background: color-mix(in srgb, var(--yoyo-ink) 6%, transparent);
+}
+[data-yoyo~="lane"][data-quiet],
+[data-yoyo~="lane"][role="checkbox"]:disabled {
+  color: var(--yoyo-sub);
+}
+[data-yoyo~="lane"] > span {
+  min-width: 0;
+}
+[data-yoyo~="lane"] > span > span,
+[data-yoyo~="lane"] > span > small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow-wrap: anywhere;
+}
+[data-yoyo~="lane"] small {
+  font-size: 13px;
+  color: var(--yoyo-sub);
+}
+[data-yoyo~="pick-lane"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+[data-yoyo~="below-fork"] {
+  margin-top: 28px;
+}
+[data-yoyo~="more-models"] {
+  margin-top: 14px;
+}
+[data-yoyo~="more-models"] > [data-yoyo~="dialog-search"] {
+  margin: 10px 0 0;
+}
+
+/* The request and what is added to it */
+[data-yoyo~="request"] {
+  margin-bottom: 4px;
+  padding: 8px 14px 10px;
+  background: radial-gradient(circle at 1px 1px, var(--yoyo-dot-faint) 0.8px, transparent 1.1px) 0
+    100% / 6px 2px repeat-x;
+}
+[data-yoyo~="request"] > label,
+[data-yoyo~="request"] > p {
+  color: var(--yoyo-sub);
+}
+[data-yoyo~="request"] > textarea {
+  display: block;
+  width: 100%;
+  max-height: 172px;
+  padding: 4px 0;
+  font-size: 15px;
+  line-height: 22px;
+  background: none;
+  resize: none;
+  scrollbar-width: none;
+  field-sizing: content;
+}
+[data-yoyo~="page"] [data-yoyo~="request"] > textarea:focus-visible,
+[data-yoyo~="page"] [data-yoyo~="say"] > input:focus-visible {
+  outline: none;
+}
+[data-yoyo~="say"] > input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  font-size: 15px;
+  background: none;
+}
+[data-yoyo~="say"] > input::placeholder {
+  color: var(--yoyo-sub);
+  opacity: 1;
+}
+[data-yoyo~="say"] > [data-yoyo~="text"] {
+  align-self: center;
+}
+[data-yoyo~="pick-options"] {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+[data-yoyo~="pick-options"] p {
+  margin: 4px 0 0 48px;
+}
+
+/* Files */
+[data-yoyo~="file"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 47px;
+  padding: 9px 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+[data-yoyo~="file"] > small {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--yoyo-sub);
+}
+
+[data-yoyo~="ended-place"] {
+  margin-top: 22px;
+}
+[data-yoyo~="state"][data-yoyo~="retry-ended"] > [data-yoyo~="title"] {
+  margin-top: 0;
+}
+
+@container (max-width: 620px) {
+  [data-yoyo~="fork"] {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  [data-yoyo~="pick-options"] {
+    flex-direction: column;
+    gap: 6px;
+  }
+}

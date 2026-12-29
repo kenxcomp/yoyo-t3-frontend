@@ -1,0 +1,132 @@
+/* The review. Colors come only from the --yoyo-* values of yoyo.css. */
+
+[data-yoyo~="tally"] {
+  height: 16px;
+}
+[data-yoyo~="frame"] > [data-yoyo~="tally"] {
+  margin: 26px 0 30px;
+}
+/* The conversation stands between the drawing and the title of an empty page. */
+[data-yoyo~="state-place"] {
+  margin-top: 40px;
+}
+[data-yoyo~="state"] > [data-yoyo~="state-place"] + [data-yoyo~="title"] {
+  margin-top: 0;
+}
+[data-yoyo~="start-place"] {
+  margin-top: 4px;
+}
+[data-yoyo~="page-list"] {
+  margin-top: 26px;
+}
+
+/* A category */
+[data-yoyo~="category"] {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+[data-yoyo~="category"] > span {
+  flex: none;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--yoyo-sub);
+}
+summary[data-yoyo~="plain-row"] {
+  grid-template-columns: minmax(0, 1fr) 12px;
+}
+summary[data-yoyo~="state-row"] {
+  grid-template-columns: minmax(0, 1fr) auto 12px;
+}
+[data-yoyo~="decision"] {
+  overflow-wrap: anywhere;
+}
+[data-yoyo~="decision"] > small {
+  margin-left: 10px;
+  font-size: 13px;
+  color: var(--yoyo-sub);
+}
+[data-yoyo~="decision"] > [data-yoyo~="high-risk"] {
+  color: var(--yoyo-broken);
+}
+[data-yoyo~="row-body"][data-yoyo~="flush"] {
+  padding-left: 0;
+}
+[data-yoyo~="row-body"][data-yoyo~="flush"] > [data-yoyo~="actions"] {
+  margin-top: 12px;
+}
+[data-yoyo~="row-body"] strong {
+  font-weight: 500;
+  color: var(--yoyo-ink);
+}
+[data-yoyo~="option"]:not(:last-child)::after {
+  content: " / ";
+}
+[data-yoyo~="copy-text"] {
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  font-size: 13px;
+  color: var(--yoyo-ink);
+  background: color-mix(in srgb, var(--yoyo-ink) 5%, transparent);
+}
+
+/* One line of controls in the glass */
+[data-yoyo~="slab-line"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 50px;
+  padding: 6px 6px 6px 14px;
+}
+[data-yoyo~="slab-line"] > [data-look="primary"] {
+  margin-left: auto;
+}
+[data-yoyo~="slab-note"],
+[data-yoyo~="slab-below"] {
+  color: var(--yoyo-sub);
+}
+[data-yoyo~="slab-below"] {
+  margin-top: 14px;
+}
+
+/* Rules */
+[data-yoyo~="use"] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Only the user */
+[data-yoyo~="mine"] {
+  margin-top: 34px;
+}
+[data-yoyo~="mine"] > h2 {
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+[data-yoyo~="mine-body"] > [data-yoyo~="actions"] {
+  margin-top: 28px;
+}
+[data-yoyo~="mine"] > [data-yoyo~="mine-body"] > [data-yoyo~="actions"] {
+  margin-top: 14px;
+}
+[data-yoyo~="mine-body"] ul {
+  padding-left: 18px;
+  list-style: disc;
+}
+[data-yoyo~="mine-body"] > details {
+  margin-top: 28px;
+}
+[data-yoyo~="mine"] > [data-yoyo~="mine-body"] > details {
+  margin-top: 6px;
+}

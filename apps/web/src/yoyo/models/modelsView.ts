@@ -1,11 +1,15 @@
 import {
   type BridgeModels,
   type DesignMode,
+  type EffectiveRole,
   MODEL_LAYERS,
+  MODEL_ROLES,
   type ModelLayer,
   type ModelRole,
   type ModelRoute,
 } from "@t3tools/yoyo-link/models";
+
+import { isUsable, routesOf } from "./routes";
 
 export const MODEL_STAGES = [
   { id: "lead", roles: ["DISPATCHER", "HOST", "HANDOFF"] },
@@ -60,8 +64,92 @@ export interface ModelsView {
   readonly isDispatcher: boolean;
 }
 
+/** A group whose members may differ, also if it has only one now. */
+export const isGroup = (role: ModelRole): boolean => GROUP_SIZE[role] !== undefined;
+
+const unknownRole = (role: ModelRole): RoleView => ({
+  role,
+  routes: [],
+  origin: "elsewhere",
+  isOwn: false,
+  isManaged: false,
+  isAvailable: null,
+});
+
+/** An inner layer or the project's own settings can hide the global value, so it is never guessed. */
+const globalRole = (data: BridgeModels, role: ModelRole, effective: EffectiveRole): RoleView => {
+  const own = data.layers.global[role];
+  if (own === undefined) {
+    return effective.origin === "default"
+      ? { ...effectiveRole(role, effective, "global"), isOwn: false }
+      : unknownRole(role);
+  }
+  const routes = routesOf(own);
+  const isShown = effective.origin === "global";
+  return {
+    role,
+    routes,
+    origin: "global",
+    isOwn: true,
+    isManaged: isShown && effective.managed,
+    isAvailable: isShown
+      ? effective.available
+      : hasCatalog(data)
+        ? routes.every((route) => isUsable(route, data.catalog))
+        : null,
+  };
+};
+
+const effectiveRole = (
+  role: ModelRole,
+  { value, origin, managed, available }: EffectiveRole,
+  layer: ModelLayer,
+): RoleView => ({
+  role,
+  routes: routesOf(value),
+  origin,
+  isOwn: false,
+  isManaged: managed && origin === layer,
+  isAvailable: available,
+});
+
+export const hasCatalog = ({ catalogStatus, catalog }: BridgeModels): boolean =>
+  catalogStatus === "ok" && catalog.length > 0;
+
+const designOf = ({ policy }: BridgeModels, layer: ModelLayer): DesignView => {
+  const own = policy.layers[layer];
+  const shown = layer === "global" ? own : policy.effective;
+  const isReadable = policy.status === "ok";
+  return {
+    mode: shown.uiDesign ?? (isReadable ? "dual-model" : "unknown"),
+    prompt: shown.uiDesignPrompt ?? "",
+    isOwn: own.uiDesign != null || own.uiDesignPrompt != null,
+    canChange: isReadable && policy.revision !== null,
+  };
+};
+
 /** What applies in one layer. `data` is a read with exactly the scope of this layer. */
-export const modelsView = (_data: BridgeModels, _layer: ModelLayer): ModelsView | null => null;
+export const modelsView = (data: BridgeModels, layer: ModelLayer): ModelsView | null => {
+  const roles: Partial<Record<ModelRole, RoleView>> = {};
+  for (const role of MODEL_ROLES) {
+    const effective = data.effective[role];
+    if (effective === undefined) return null;
+    roles[role] =
+      layer === "global"
+        ? globalRole(data, role, effective)
+        : {
+            ...effectiveRole(role, effective, layer),
+            isOwn: data.layers[layer][role] !== undefined,
+          };
+  }
+  return {
+    // Every role was set above, and a missing one has returned.
+    roles: roles as Record<ModelRole, RoleView>,
+    design: designOf(data, layer),
+    hasCatalog: hasCatalog(data),
+    isDispatcher: data.scope.role === "dispatcher",
+  };
+};
 
 export const outerLayers = (layer: ModelLayer): ReadonlyArray<ModelLayer> =>
   MODEL_LAYERS.slice(0, MODEL_LAYERS.indexOf(layer));

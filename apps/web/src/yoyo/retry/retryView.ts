@@ -1,15 +1,22 @@
-import type { BridgeModels, ModelChoice, ModelRoute } from "@t3tools/yoyo-link/models";
-import type {
-  AdoptionStep,
-  RetryCandidate,
-  RetryCombo,
-  RetryFile,
-  RetrySession,
-  RetrySnapshot,
+import type { ModelChoice, ModelRoute } from "@t3tools/yoyo-link/models";
+import {
+  ADOPTION_STEPS,
+  type AdoptionStep,
+  type BridgeRetry,
+  type RetryCandidate,
+  type RetryFile,
+  type RetrySession,
+  type RetrySnapshot,
 } from "@t3tools/yoyo-link/retry";
 
 import type { RetrySummary } from "../connection/model";
+import { isUnreadable } from "../hub/hubView";
+import { labelOf } from "../models/routes";
+import { withoutLinks } from "../ui/links";
 import type { RetryStart } from "./planRetry";
+
+export { isSelectable } from "../models/routes";
+export { comboNameState, suggestedModels, useableCombo } from "./suggestions";
 
 export const MODELS_LIMIT = 12;
 export const COMBOS_LIMIT = 20;
@@ -72,30 +79,126 @@ export interface RetryView {
   readonly earlier: ReadonlyArray<RetrySession>;
 }
 
-export const retryView = (_given: {
+/** The retry makes these by itself for a round that was not saved. */
+const AUTOMATIC = "Auto (";
+const TITLE_LIMIT = 80;
+const SESSION_PART = "session:";
+
+const titleOf = (text: string | undefined): string | null => {
+  const line = text
+    ?.split("\n")
+    .map(withoutLinks)
+    .find((row) => row !== "");
+  return line === undefined ? null : Array.from(line).slice(0, TITLE_LIMIT).join("");
+};
+
+const newestFirst = <Row extends { readonly createdAt: number }>(rows: ReadonlyArray<Row>) =>
+  rows.toSorted((left, right) => right.createdAt - left.createdAt);
+
+const roundsOf = (
+  { runs }: BridgeRetry,
+  saved: ReadonlyArray<RetrySnapshot>,
+  local: ReadonlyMap<string, LocalRound>,
+): ReadonlyArray<Round> =>
+  runs
+    .filter(({ status }) => status === "completed")
+    .toSorted((left, right) => left.ordinal - right.ordinal)
+    .map(({ runId, ordinal, model, provider }) => ({
+      runId,
+      ordinal,
+      title: titleOf(local.get(runId)?.text),
+      model,
+      provider,
+      saved: saved.filter(({ sourcePoint }) => sourcePoint?.runId === runId),
+    }));
+
+const isAdoptionOpen = ({ adoption }: RetrySession): boolean =>
+  adoption?.state === "resumable" || adoption?.state === "uncertain";
+
+const pageOfSession = (session: RetrySession): RetryPage => {
+  const { candidates, adoption, outcome } = session;
+  if (isAdoptionOpen(session)) return "adoption";
+  if (outcome !== null) return "ended";
+  if (adoption?.state === "unknown") return "adoption";
+  if (candidates.length > 0 && candidates.every(({ status }) => status === "pending")) {
+    return "prepared";
+  }
+  return candidates.some(({ status }) => status === "pending" || status === "running")
+    ? "running"
+    : "results";
+};
+
+export const retryView = (given: {
   readonly retry: RetrySummary;
   readonly local: ReadonlyMap<string, LocalRound>;
   /** `ModulePlace.part`. */
   readonly part: string | null;
-}): RetryView => ({
-  page: "unreadable",
-  session: null,
-  rounds: [],
-  moments: [],
-  open: [],
-  earlier: [],
-});
+}): RetryView => {
+  const { retry, local, part } = given;
+  const { data, status } = retry;
+  if (status === "damaged" || data === null || isUnreadable(status)) {
+    const page = status === "damaged" ? "damaged" : "unreadable";
+    return { page, session: null, rounds: [], moments: [], open: [], earlier: [] };
+  }
+  const saved = newestFirst(data.snapshots.filter(({ label }) => !label.startsWith(AUTOMATIC)));
+  const rounds = roundsOf(data, saved, local);
+  const moments = saved.map((snapshot) => ({
+    snapshot,
+    round: rounds.find(({ runId }) => runId === snapshot.sourcePoint?.runId) ?? null,
+  }));
+  const sessions = newestFirst(data.sessions);
+  const isOpen = (session: RetrySession) => session.outcome === null || isAdoptionOpen(session);
+  const open = [
+    ...sessions.filter(isAdoptionOpen),
+    ...sessions.filter((session) => isOpen(session) && !isAdoptionOpen(session)),
+  ];
+  const wanted = part?.startsWith(SESSION_PART) === true ? part.slice(SESSION_PART.length) : null;
+  const session =
+    part === "new" || part === "pick"
+      ? null
+      : (sessions.find(({ sessionId }) => sessionId === wanted) ?? open.at(0) ?? null);
+
+  const hasNothing = rounds.length === 0 && moments.length === 0;
+  // A record that is missing from the answer would make a full store look empty.
+  const isPart = status === "partial" || !retry.complete;
+  const start = hasNothing
+    ? isPart && sessions.length === 0
+      ? "unreadable"
+      : "empty"
+    : part === "pick"
+      ? "pick"
+      : "moment";
+  return {
+    page: session === null ? start : pageOfSession(session),
+    session,
+    rounds,
+    moments,
+    open: open.filter((row) => row !== session),
+    earlier: sessions.filter((row) => !isOpen(row) && row !== session),
+  };
+};
 
 /** The rounds of the slider that end with `last`, or the newest ones for null. */
 export const roundWindow = (
-  _rounds: ReadonlyArray<Round>,
-  _last: string | null,
+  rounds: ReadonlyArray<Round>,
+  last: string | null,
 ): {
   readonly shown: ReadonlyArray<Round>;
   /** The run IDs with which the window moves. Null at an end. */
   readonly earlier: string | null;
   readonly later: string | null;
-} => ({ shown: [], earlier: null, later: null });
+} => {
+  const newest = rounds.length - 1;
+  const wanted = rounds.findIndex(({ runId }) => runId === last);
+  const end = wanted < 0 ? newest : wanted;
+  const start = Math.max(0, end - ROUNDS_SHOWN + 1);
+  const idAt = (index: number) => rounds[index]?.runId ?? null;
+  return {
+    shown: rounds.slice(start, end + 1),
+    earlier: start === 0 ? null : idAt(Math.max(end - ROUNDS_SHOWN, ROUNDS_SHOWN - 1)),
+    later: end >= newest ? null : idAt(Math.min(end + ROUNDS_SHOWN, newest)),
+  };
+};
 
 /** What the user has selected: a round, or a saved moment. */
 export interface Moment {
@@ -109,52 +212,52 @@ export interface Moment {
 }
 
 /** Null if it is not listed any more. The newest round is selected for null. */
-export const momentOf = (_view: RetryView, _start: RetryStart | null): Moment | null => null;
+export const momentOf = (view: RetryView, start: RetryStart | null): Moment | null => {
+  const newest = view.rounds.at(-1);
+  if (start !== null && "snapshotId" in start) {
+    const found = view.moments.find(({ snapshot }) => snapshot.snapshotId === start.snapshotId);
+    return found === undefined
+      ? null
+      : { start, round: found.round, snapshot: found.snapshot, code: "restores", canSave: false };
+  }
+  const round = start === null ? newest : view.rounds.find(({ runId }) => runId === start.runId);
+  if (round === undefined) return null;
+  return {
+    start: { runId: round.runId },
+    round,
+    snapshot: null,
+    code: "stays",
+    canSave: round === newest && round.saved.length === 0,
+  };
+};
 
 /**
  * The request that is repeated. For a saved moment it is that of the round after it, because the
  * user is unhappy with that one. An empty text must be written by the user.
  */
 export const requestOf = (
-  _view: RetryView,
-  _moment: Moment,
-  _local: ReadonlyMap<string, LocalRound>,
-): LocalRound => ({ text: "", hasAttachments: false });
+  view: RetryView,
+  moment: Moment,
+  local: ReadonlyMap<string, LocalRound>,
+): LocalRound => {
+  const { round, snapshot } = moment;
+  const next =
+    snapshot === null || round === null
+      ? undefined
+      : view.rounds.find(({ ordinal }) => ordinal > round.ordinal);
+  const repeated = next ?? round;
+  const known = repeated === null ? undefined : local.get(repeated.runId);
+  return known ?? { text: "", hasAttachments: false };
+};
 
 /** The exact `prompt` of the plan: the request, a blank line, and what was added. */
-export const promptOf = (_request: string, _extra: string): string => "";
+export const promptOf = (request: string, extra: string): string =>
+  [request.trim(), extra.trim()].filter((part) => part !== "").join("\n\n");
 
 /** One choice of the model page. */
 export interface PickedModel extends ModelRoute {
   readonly label: string;
 }
-
-/** The models that are offered first, without repetition. Only ones that can be selected. */
-export const suggestedModels = (_given: {
-  readonly view: RetryView;
-  readonly moment: Moment;
-  readonly combos: ReadonlyArray<RetryCombo>;
-  /** The read of the project, with its catalog. */
-  readonly models: BridgeModels;
-}): ReadonlyArray<ModelChoice> => [];
-
-/** The owner takes no other model for a retry. */
-export const isSelectable = (_choice: ModelChoice): boolean => false;
-
-/** A combination as it can be used now. `missing` has the names of models that are gone. */
-export const useableCombo = (
-  _combo: RetryCombo,
-  _catalog: ReadonlyArray<ModelChoice>,
-): { readonly picked: ReadonlyArray<PickedModel>; readonly missing: ReadonlyArray<string> } => ({
-  picked: [],
-  missing: [],
-});
-
-/** Whether the present choice can be saved under a name. The name is compared without spaces around. */
-export const comboNameState = (
-  _name: string,
-  _combos: ReadonlyArray<RetryCombo>,
-): "ok" | "empty" | "too_long" | "replaces" | "full" => "empty";
 
 /** A session that must not say which model has made which result. */
 export const isHidden = (session: RetrySession): boolean => session.blind && !session.revealed;
@@ -163,18 +266,23 @@ export const isHidden = (session: RetrySession): boolean => session.blind && !se
 export type CandidateName = { readonly option: string } | { readonly model: string };
 
 export const candidateName = (
-  _session: RetrySession,
-  _candidate: RetryCandidate,
-  _catalog: ReadonlyArray<ModelChoice>,
-): CandidateName => ({ option: "" });
+  session: RetrySession,
+  candidate: RetryCandidate,
+  catalog: ReadonlyArray<ModelChoice>,
+): CandidateName => {
+  const { provider, model, alias } = candidate;
+  if (isHidden(session) || model === null)
+    return { option: alias.trim().split(/\s+/).at(-1) ?? "" };
+  return { model: provider === null ? model : labelOf({ provider, model }, catalog) };
+};
 
 /**
  * The files of a result. While the session is hidden, a new or unknown file is only counted,
  * because a model can write its own name there.
  */
 export const shownFiles = (
-  _session: RetrySession,
-  _files: ReadonlyArray<RetryFile>,
+  session: RetrySession,
+  files: ReadonlyArray<RetryFile>,
 ): {
   readonly files: ReadonlyArray<RetryFile>;
   readonly withheld: {
@@ -182,7 +290,24 @@ export const shownFiles = (
     readonly added: number;
     readonly removed: number;
   } | null;
-} => ({ files: [], withheld: null });
+} => {
+  if (!isHidden(session)) return { files, withheld: null };
+  const isOld = ({ change }: RetryFile) =>
+    change === "modified" || change === "deleted" || change === "type_changed";
+  const others = files.filter((file) => !isOld(file));
+  const sum = (of: "added" | "removed") =>
+    others.reduce((total, file) => total + (file[of] ?? 0), 0);
+  return {
+    files: files.filter(isOld),
+    withheld:
+      others.length === 0
+        ? null
+        : { count: others.length, added: sum("added"), removed: sum("removed") },
+  };
+};
 
 /** The ways on that the bridge offers, in its order. An unknown one is left out. */
-export const adoptionSteps = (_session: RetrySession): ReadonlyArray<AdoptionStep> => [];
+export const adoptionSteps = ({ adoption }: RetrySession): ReadonlyArray<AdoptionStep> =>
+  adoption === null || adoption.state === "unknown"
+    ? []
+    : adoption.offers.flatMap((offer) => ADOPTION_STEPS.find((step) => step === offer) ?? []);

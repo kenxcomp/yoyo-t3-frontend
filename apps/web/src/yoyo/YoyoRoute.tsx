@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { useNavigateToMainApp } from "../components/sidebar/mainAppLocation";
 import {
@@ -21,6 +21,7 @@ import { placeOfSearch, yoyoSearch } from "./modulePlaceSearch";
 import { openHubDraft, showMissingProject } from "./openHubDraft";
 import { openThread, showNoConversation } from "./openThread";
 import type { YoyoModule } from "./shell/modules";
+import { type ModuleTarget, type ShownPlace, wantedTargets } from "./target/target";
 import { type TargetConnection, useTargets } from "./target/useTargets";
 import { useYoyoSupported } from "./useYoyoSupported";
 import { YoyoPage } from "./YoyoPage";
@@ -69,8 +70,11 @@ function useVersionPending(): boolean {
   );
 }
 
-/** What the hub and the groups need beside the state of the session. */
-function useModules({ state, actions }: YoyoRouteConnection): ModuleContext {
+/** What all modules need beside the state of the session. */
+function useModules(
+  { state, actions }: YoyoRouteConnection,
+  wanted: ReadonlyArray<ModuleTarget>,
+): ModuleContext {
   const search = useSearch({ from: "/_chat/yoyo" });
   const router = useRouter();
   const navigate = useNavigate();
@@ -113,8 +117,11 @@ function useModules({ state, actions }: YoyoRouteConnection): ModuleContext {
     actions: {
       go: (next, place) => void navigate({ to: "/yoyo", search: yoyoSearch(next, place) }),
       openConversation: (target) => void openConversation(target),
-      refresh: () =>
-        void (search.view === "groups" ? actions.refreshGroups() : actions.refreshHub()),
+      refresh: () => {
+        if (search.view === "hub") void actions.refreshHub();
+        else if (search.view === "groups") void actions.refreshGroups();
+        else void actions.refreshTargets(wanted);
+      },
       prepareAnswer: actions.prepareAnswer,
       submit: actions.submit,
       checkAgain: actions.checkAgain,
@@ -125,8 +132,22 @@ function useModules({ state, actions }: YoyoRouteConnection): ModuleContext {
   };
 }
 
-/** Tells the session, which outlives the page, whether it is open and which module is seen. */
-function useWatchedModule(supported: boolean, view: YoyoModule, connection: YoyoRouteConnection) {
+const NO_TARGETS: ReadonlyArray<ModuleTarget> = [];
+
+const targetsOf = (
+  view: YoyoModule,
+  place: ShownPlace | null,
+  part: string | undefined,
+): ReadonlyArray<ModuleTarget> =>
+  place === null ? NO_TARGETS : wantedTargets({ module: view, place, part: part ?? null });
+
+/** Tells the session, which outlives the page, whether it is open and what is seen. */
+function useWatchedModule(
+  supported: boolean,
+  view: YoyoModule,
+  wanted: ReadonlyArray<ModuleTarget>,
+  connection: YoyoRouteConnection,
+) {
   const { actions } = connection;
   const setPageOpen = useEffectEvent((open: boolean) => void actions.setPageOpen(open));
   const watch = useEffectEvent((module: "hub" | "groups" | null) => {
@@ -134,6 +155,11 @@ function useWatchedModule(supported: boolean, view: YoyoModule, connection: Yoyo
     // The groups name the hub's questions, and only the hub says whether it is turned on.
     if (module === "groups") void actions.refreshHub();
   });
+  const watchTargets = useEffectEvent(
+    (targets: ReadonlyArray<ModuleTarget>) => void actions.watchTargets(targets),
+  );
+  /** They say who is the lead of a group, and which tasks it has. */
+  const readGroups = useEffectEvent(() => void actions.refreshGroups());
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the session is not a part of React
   useEffect(() => {
@@ -156,19 +182,49 @@ function useWatchedModule(supported: boolean, view: YoyoModule, connection: Yoyo
       watch(null);
     };
   }, [supported, module]);
+
+  const hasTarget = module === null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the visibility and the focus of the window
+  useEffect(() => {
+    if (!supported || !hasTarget) return;
+    const follow = () => {
+      if (document.visibilityState === "visible") readGroups();
+    };
+    follow();
+    window.addEventListener("focus", follow);
+    return () => window.removeEventListener("focus", follow);
+  }, [supported, hasTarget]);
+
+  // Every render has a new list, and each call reads the targets again.
+  const [seen, setSeen] = useState(wanted);
+  if (JSON.stringify(seen) !== JSON.stringify(wanted)) setSeen(wanted);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the session reads what is seen, and only while the window is
+  useEffect(() => {
+    if (!supported) return;
+    const follow = () => watchTargets(document.visibilityState === "visible" ? seen : NO_TARGETS);
+    follow();
+    document.addEventListener("visibilitychange", follow);
+    window.addEventListener("focus", follow);
+    return () => {
+      document.removeEventListener("visibilitychange", follow);
+      window.removeEventListener("focus", follow);
+      watchTargets(NO_TARGETS);
+    };
+  }, [supported, seen]);
 }
 
 export function YoyoRoute({ connection }: { readonly connection: YoyoRouteConnection }) {
-  const { view } = useSearch({ from: "/_chat/yoyo" });
+  const { view, part } = useSearch({ from: "/_chat/yoyo" });
   const router = useRouter();
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const startThread = useNewThreadHandler();
   const supported = useYoyoSupported();
   const versionPending = useVersionPending();
-  const modules = useModules(connection);
   const targets = useTargets(connection.actions);
-  useWatchedModule(supported, view, connection);
+  const wanted = targetsOf(view, targets.shown, part);
+  const modules = useModules(connection, wanted);
+  useWatchedModule(supported, view, wanted, connection);
   const { state, actions } = connection;
 
   const turnOnHub = async () => {

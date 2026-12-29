@@ -22794,9 +22794,34 @@
   "b72e1bf063506fd4": "An answer was already sent. Its text is in the conversation.",
   "4d302768229f26f1": "A choice was already sent. Its text is in the conversation.",
   "044880309a62b5a3": "A request was already sent. Its text is in the conversation.",
+  "46e6f7e5d43ef8ad": "Sent. Waiting for the conversation to start the models.",
   "a6262bb0ba2d6578": "This message was already sent, not the last one:",
   "01e280fdaafc42e2": "The hub changed. Nothing was sent. Try again.",
   "24e473e19dcd8b3d": "This Mac couldn't note the message, so nothing was sent.",
+  "14a227497c4d24a4": "This retry has changed. Nothing was sent.",
+  "b1c47bc7012d78e6": "This conversation works in another folder now.",
+  "78c12065e19ce3dd": ["Project and conversation: ", ["place"]],
+  "0f6074ae3a9ffdc3": "Choose a project and a conversation",
+  "8615ed3e0131ccca": "Only this project",
+  "bd7cc505ada8295c": "No project yet",
+  "2361f34a63ff8196": "Open a project in T3 Code first.",
+  "32df430db25beee8": "This conversation is no longer here. Another one is shown.",
+  "3d00665d18fdc1c9": "This conversation only schedules in the background. Settings and reviews are changed in its main conversation.",
+  "e64152e2a62971f2": "Go to the main conversation",
+  "8885960e0164b5fe": "Choose a conversation first to change something here.",
+  "ccb0b68e80eb2107": "Something changed just now. Nothing was saved. Look over it and try again.",
+  "8146852dd73ef85f": "The local service is busy. Nothing was changed.",
+  "14bc1f9babf7f82d": "The page was out of date. Nothing was changed.",
+  "372c5eb9e29f0ecd": "T3 Code has no models that can be used now.",
+  "ddfe39e71b787ded": "T3 Code doesn't know the rounds of this conversation yet.",
+  "b1097d93d52976d1": "This isn't possible. Nothing was changed.",
+  "3ed9563afebb6161": "It didn't work. This is what is saved now.",
+  "a6cb26aa3a8372fd": "The service stopped in the middle, so this was not finished.",
+  "5b4c5f1be24eb5d4": "No record of this change was found. This is what is saved now. Try again if you need to.",
+  "d1e3dccefd92c2b3": "It isn't clear whether this took effect.",
+  "867f75bd0a51357c": "Checking the result…",
+  "0fd3284b2c95a0f4": "Still working…",
+  "dd6212aeebda87ce": "What was left",
   "62568fd7b3d5fca0": "Start another request",
   "101f2e4031b0e42a": "This changed, so nothing was sent again.",
   "42fd2d9666c5b700": "In its conversation",
@@ -22901,11 +22926,587 @@
   "efe64e6d32f5f03b": "This request is no longer listed.",
   "739c2e75cde45e46": "The hub didn't record this answer. Its conversation says why.",
   "b276a6e97c7daf21": "The hub didn't record this choice. Its conversation says why.",
+  "4aae67284c9bb154": "This retry is no longer listed.",
+  "fec6fe02014ff06c": "The conversation hasn't started the models yet.",
+  "70e5f45531e56714": "The conversation stopped without starting a model.",
   "bee9dc58c11f917a": "The hub was asked to show it. Check its conversation.",
   "43b858e87dbc2ec1": ["Answer to ", ["label"], " recorded"],
   "3aa5fd67dbf205f5": "Back",
   "2cb50d1ebce6e57a": "Confirm",
-  "dbbb1bce70c5b443": "This part isn't built yet.",
+  "a88f70ebd116c20c": "Design method",
+  "e4eaa8c9d4c98516": "Additional request",
+  "feac216f8887627c": "Anything to add to the prompt? Optional",
+  "42b6d2fa9537c5ce": "Design method",
+  "44789501021cd57d": "Compare two models",
+  "ef21e439fdaa0d3d": "Use an external tool",
+  "57050c009f3d6672": "The design method can't be read right now.",
+  "750c383876ecea1c": "You get a prompt to copy. When the design is final, come back with it.",
+  "e97f17f1e694122a": "Use inherited",
+  "d57505b9329bddc8": "Thinking depth",
+  "8856dea367aad95e": "All projects",
+  "b95a86dabfa6bb33": "Choose a conversation first",
+  "186c85c01614d3c3": "This conversation",
+  "8a17556e6947a9e6": "This conversation has no open task.",
+  "ee267b92262e525f": [["count"], " tasks"],
+  "adbf0b8ea1ed3833": "Where it applies",
+  "e945cd422251c57e": "Which task?",
+  "46cfd91e8c923565": ["Saved to “", ["layer"], "”"],
+  "740f41d5a633344e": "Why",
+  "08862cd6dcc7a6ec": "The model settings can't be read.",
+  "6696329dbe7cfebf": "Nothing was changed.",
+  "55ef1988d698ede5": "Who does which step",
+  "d57ab506a5edceef": "Reading the available models…",
+  "8406c2633332cf0b": "For all projects, unless a layer below has its own setting.",
+  "79ed766764d1703f": ["Only for ", { "i": 1, "k": "project", "v": "v" }, "."],
+  "ac45ca73e1091d91": "Only for this conversation. What you don't change comes from the layer above.",
+  "b1c2164e04eb7ee6": [
+    "Only for “",
+    { "i": 1, "k": "group", "v": "v" },
+    "”. What you don't change comes from the layer above."
+  ],
+  "fc7b684613560695": ["Only for the task “", { "i": 1, "k": "task", "v": "v" }, "”."],
+  "97c78aa10b16caf4": [
+    "“",
+    { "i": 1, "k": "layer", "v": "v" },
+    "” still has",
+    " ",
+    { "i": 2, "k": "count", "v": "v" },
+    " unsaved changes"
+  ],
+  "db6e8f5085cfa6a9": "The models were saved, the design method was not.",
+  "6b96ce0b47f1bb55": "The design method was saved, the models were not.",
+  "a0124c649e80e04f": ["Delete preset ", ["name"]],
+  "318996cab0af4cd5": "Name of the preset",
+  "2dd6abc24a94a9c9": "Save the current settings as a preset",
+  "3b610b717a989a37": ["Apply to “", { "i": 1, "k": "layer", "v": "v" }, "”"],
+  "73224ff25b0cfd5a": "Apply a preset",
+  "9f3f528bae8061e3": ["Delete “", { "i": 1, "k": "name", "v": "v" }, "”?"],
+  "d8c31bb2f88ce3cc": "Delete",
+  "e5adc85a9462fd3d": ["Changes ", { "i": 1, "k": "count", "v": "v" }],
+  "4a54c8a79da18dba": "Replace",
+  "ff3f542bdc23abe3": "Save",
+  "df08ac6d73ae1eb0": ["Replace “", { "i": 1, "v": "v" }, "”?"],
+  "d29cc25d123f60bd": [
+    "First replace what isn't available:",
+    " ",
+    { "i": 1, "k": "roles", "v": "v" }
+  ],
+  "316ba242a93f7f02": ["Left out, no longer available: ", { "i": 1, "v": "v" }],
+  "21510c9e92407450": "Set in this layer",
+  "b2da99529e90979f": ["Inherits from “", ["layer"], "”"],
+  "5ace10bbb74fb417": "not available now",
+  "4b8b792ba9838134": "Used by the other designer",
+  "3d06cfe77fc17452": "Thinking depth",
+  "cd931d511db02c54": "They differ",
+  "e0a8a8644be9d85e": ["Choose ", { "i": 1, "k": "count", "v": "v" }, " more"],
+  "b3195d98a0c94968": ["First replace what isn't available: ", ["roles"]],
+  "951c045b4c0523fd": ["Not enough models chosen: ", ["roles"]],
+  "c2b63ca21bfd8ba3": "After saving, this layer no longer follows the recommendation.",
+  "7eb4fe9028799fb6": "If Global follows the recommendation, it stops after saving.",
+  "e7cf94a42a503885": ["Changed elsewhere just now: ", ["roles"]],
+  "da934a4f15780ee0": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 change, used from the next batch of tasks" },
+        "other": [{ "i": 2, "v": "v" }, " changes, used from the next batch of tasks"]
+      },
+      "t": "p"
+    }
+  },
+  "0bff62f32151dc93": "Undo",
+  "4d443ecc255b710e": "Save",
+  "e6949592599d44b7": [["count"], " different models"],
+  "79b9294fb97ed337": "They differ",
+  "39e93effdbc09670": "not available now",
+  "af932c084213afff": "follows the recommendation",
+  "f90a56d493bad7e1": [{ "i": 1, "k": "count", "v": "v" }, " changed in this layer"],
+  "132e0a1c4350825d": [
+    { "i": 1, "k": "role", "v": "v" },
+    ", choose ",
+    { "i": 2, "k": "count", "v": "v" },
+    " different models"
+  ],
+  "29f8577a36d70dfc": [
+    { "i": 1, "k": "role", "v": "v" },
+    ", choose ",
+    { "i": 2, "k": "min", "v": "v" },
+    " to",
+    " ",
+    { "i": 3, "k": "max", "v": "v" },
+    " different models"
+  ],
+  "23aae1edfd6f6639": "Background scheduling",
+  "f0392546749474c3": "Runs the task",
+  "6116d987f282da04": "Outside handover",
+  "f19588b5000c8a2f": "Designer A",
+  "ec1f51d031792e2f": "Designer B",
+  "393d399eec25ea67": "Independent designs",
+  "5c24c5ebb6199f32": "Blind judge",
+  "94a3d590c664dd23": "Plan review",
+  "bd49e6384468a2bf": "Joint plan review",
+  "d2b1be350569c46e": "Writes the code",
+  "d7d7cdd8d14d22e0": "Writes the tests",
+  "65168b84c4d0108d": "Tests of complex logic",
+  "804460a93f706af4": "Settles disputes",
+  "2864c6bacbbb53cd": "Review",
+  "08ba5c79767f41a8": "Joint review",
+  "3cd6774425afcf73": "Lead and hand over",
+  "d6df09d0df0e4b31": "Interface design",
+  "e9b0677857e49b2e": "Plan and review",
+  "38535024fd90c9a7": "Build and test",
+  "569cef25e1c3683c": "Code review",
+  "1af7a9840e5c5c80": "Global",
+  "352f894b545aa886": "Project",
+  "6c3b7c2661f72470": "Project group",
+  "95d3fd8885ab129f": "This task",
+  "22d468c8f0d3577b": "Low",
+  "115e6d32474fd4d1": "Medium",
+  "df4e54d700fff595": "High",
+  "1410a001909b5f60": "Very high",
+  "05bb479ead84e25f": "Highest",
+  "997c236422f120ab": "Default",
+  "68574b0715ac9ab2": "the project's own settings",
+  "a391a0dd4856b547": "default",
+  "aec0b24ea50b96c1": ["set separately in “", ["layer"], "”"],
+  "bee268333f55192e": "from the layer above",
+  "4c07fa0eec86e023": ["from “", ["layer"], "”"],
+  "d5aff4a065c3444f": "the current code",
+  "7ac014c24c4e0356": "Another round",
+  "0124319f30687aca": "The adoption stopped halfway",
+  "92330e929a583d3b": "Your code was not changed yet.",
+  "e3b7a3f4feeb10fa": "It isn't clear whether the changes are in your code",
+  "14143e97ac1327c5": [
+    "Look at ",
+    { "i": 1, "v": "v" },
+    " first. Neither choice changes your files."
+  ],
+  "e05e2c22ebc018d8": [
+    "Look at ",
+    { "i": 1, "v": "v" },
+    " first. This page can't tell how to go on."
+  ],
+  "2fedcffa77b637e2": "Continue",
+  "df5241633391cba2": "They are in, keep them",
+  "cf810146203b08f3": "They don't count, end this",
+  "13ddf1e18f9bff47": "Clean up again",
+  "8647944ef98979d0": "What will happen",
+  "6d2ea055e5e2ab31": [
+    ["branch"],
+    ", files: ",
+    ["files"],
+    " (+",
+    ["added"],
+    " −",
+    ["removed"],
+    ")"
+  ],
+  "b2882636537ba624": "A minute has passed. Confirm once more.",
+  "72ff0d455c1ef05d": "The code or the result has changed. Look at it again.",
+  "83aacd55565bfbac": "Checking…",
+  "d0bb75c1cd0615dd": "The others are saved first, then their copies are removed.",
+  "ad18267af50884ed": "Keep the others",
+  "94a369945359a656": "Merge into the current code",
+  "9a2f7e13acab833c": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            "Merges 1 file (+",
+            { "i": 3, "k": "added", "v": "v" },
+            " −",
+            { "i": 4, "k": "removed", "v": "v" },
+            ") into ",
+            { "i": 5, "k": "branch", "v": "v" },
+            "."
+          ]
+        },
+        "other": [
+          "Merges ",
+          { "i": 2, "k": "count", "v": "v" },
+          " files (+",
+          { "i": 3, "k": "added", "v": "v" },
+          " −",
+          { "i": 4, "k": "removed", "v": "v" },
+          ") into ",
+          { "i": 5, "k": "branch", "v": "v" },
+          "."
+        ]
+      },
+      "t": "p"
+    }
+  },
+  "9ab1bf218692a1da": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": "1 file there is not committed. It stays. If it doesn't fit, nothing is changed."
+        },
+        "other": [
+          { "i": 2, "v": "v" },
+          " files there are not committed. They stay. If it doesn't fit, nothing is changed."
+        ]
+      },
+      "t": "p"
+    }
+  },
+  "6ed2aaff299c4dd1": "This result was changed later. Those changes are not included.",
+  "af5efa210a35bfed": ["Option ", ["letter"]],
+  "ab7ce2614b7eaece": "Waiting",
+  "8000719b597d349d": "Running",
+  "737652a92fc1ebd0": "Done",
+  "e4aee71e2d6e883f": "Failed",
+  "b15c31a0f67ebe68": "Cancelled",
+  "4e3c924c8efccb38": "Under 1 min",
+  "2a8cc061ca553a68": [{ "i": 1, "v": "v" }, " min"],
+  "a81a43858160d86c": "Main changes",
+  "57bff33017d55079": "No changes",
+  "5bde4a126215263f": "Reading the changes…",
+  "7370de18698401e7": "The changes can't be read",
+  "fa27a1934a33251b": "See all changes in T3",
+  "a8408a59bc1286bb": "More",
+  "ee42d21e55ae6d48": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": "1 new file. Its name appears when the models are revealed."
+        },
+        "other": [
+          { "i": 2, "v": "v" },
+          " new files. Their names appear when the models are revealed."
+        ]
+      },
+      "t": "p"
+    }
+  },
+  "2a2811791d54f7a4": "There are more files than this list shows.",
+  "fc7969e0c9b34a1e": "Binary",
+  "07485ce5de6f65dd": ["Delete combination ", ["name"]],
+  "4e86e0af17f7929d": "Name of the combination",
+  "8cd20df126b04cd0": "Save the picked models as a combination",
+  "cb70581573a3a528": "Combinations",
+  "78e03c778d6ebe57": "20 combinations at most. Delete one first.",
+  "937ab10187caeb91": "Back to the conversation",
+  "809da88b8998d886": "Start over",
+  "4dbd32f1d37d8c4d": "No result was adopted",
+  "c9e365f25d0c90af": "This retry was cancelled",
+  "48e7bb96c583edc3": [{ "i": 1, "v": "v" }, " adopted"],
+  "39d2f3855f919648": [{ "i": 1, "v": "v" }, " chosen"],
+  "a12677819a8ff84f": "This retry has ended",
+  "a79a6b3198e9888f": "Your code was not changed.",
+  "281ad73f94e3b6fc": "The changes are in your current code.",
+  "6f4e9e29fbcf90e0": [
+    "The changes are in your current code. ",
+    { "i": 1, "v": "v" },
+    " made them."
+  ],
+  "c6c047e6044c5b09": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 copy couldn't be removed." },
+        "other": [{ "i": 2, "v": "v" }, " copies couldn't be removed."]
+      },
+      "t": "p"
+    }
+  },
+  "95e38032e99b7356": "The others were removed.",
+  "7853670e573a8c34": "The others are kept.",
+  "b4afea67249410ea": ["Thinking depth of ", ["model"], ": ", ["effort"]],
+  "e5a41b705e4c59ee": ["Thinking depth of ", { "i": 1, "v": "v" }],
+  "8e7d422b58b044be": ["Round ", ["n"]],
+  "048b730b3ca05a30": "Name of this moment",
+  "8595a173ff462f6a": ["Give round ", ["n"], " a name"],
+  "59ffa06a463ecb8e": "The saved code is gone after that.",
+  "7451bbffe5c59b3b": "Remove",
+  "5714958e353bc972": "Retry from here",
+  "7723278c990c733d": "Save this moment first",
+  "4b1bd93f0cc23e63": "Used by a retry that is still open",
+  "d0a1122c2ebb357c": "Rename",
+  "11129a4c008c1553": "Remove this moment",
+  "7a42fb27d0598cfb": "This round can't be saved any more. Only the newest one has its code.",
+  "f693e4fdc9050e99": "Which round do you want to go back to?",
+  "d2b59215004f8004": "The code goes back to the moment you saved. Your present changes are kept.",
+  "b7701e6fc6d3376c": "Repeats the request of this round. The new conversations get a summary, and the code starts as it is now.",
+  "58446203070ec536": "More models",
+  "cca96352cb49ad00": "Not included in your plan",
+  "0534600f942f9f33": "Only for a short time",
+  "4af94c5ca587ec73": "Which models should try again?",
+  "058ae96db1016e5e": "Each one changes the code in its own copy.",
+  "d675c8f18e1d48ca": "This moment is no longer here. Choose another round.",
+  "5202c82be61d6298": "12 models at most",
+  "12a94188c7de018f": "Don't tell me yet which model did what",
+  "5088942df87826e8": "The list of conversations still shows the model names.",
+  "b025878466beae9c": "Checking the result…",
+  "a568e8b94a9e7e7e": "No record of this retry was found. Try again if you need to.",
+  "d14a8d24e9d1b921": "The retry was prepared after all.",
+  "e87e6498dcf96e15": "Go to this retry",
+  "ed60b078f7e1887e": "The conversation is working. Wait until it stops.",
+  "9a8dfad190e0ab4c": "This Mac couldn't note the retry, so nothing was sent.",
+  "dd0ca8e3c5b80307": "Ready, but not started",
+  "202ff49253e30098": "Start",
+  "5892e296767243f7": "Cancel this retry",
+  "886881dd78d736d0": "Anything to add? Optional",
+  "f42e4fc9cd219a1d": "What should be done again",
+  "c709dc568dcd8893": "Images and files are not taken along.",
+  "c6408fe0178a4b1b": "Choose a model first",
+  "a237c0b3f12d60a6": "Write what should be done",
+  "afb0ef1311e51f16": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "Retry with 1 model" },
+        "other": ["Retry with ", { "i": 2, "v": "v" }, " models"]
+      },
+      "t": "p"
+    }
+  },
+  "63bca945aaf88c61": "Results",
+  "bad9e6823860f50f": "The notes appear when the models are revealed.",
+  "95e9309d5c12f158": "End this retry without adopting a result? The copies stay on the disk.",
+  "55d0794dd712175f": "End it",
+  "6d1dc26fc48cf4dc": "See changes",
+  "e6936f2f1685d570": "Hide changes",
+  "c1fbeb9e144c63a4": "None of them",
+  "9877a36162265282": "Choose one first",
+  "84fa1c65b61a7290": "Choose this one",
+  "2ee1ff81174d0e4a": ["Adopt ", { "i": 1, "v": "v" }],
+  "d13f7472af8d6b58": "No model has finished",
+  "2d61323f9fb55f09": "The result is ready. Do you want to use it?",
+  "b2cea638623e572d": [{ "i": 1, "v": "v" }, " results are ready. Which one do you want?"],
+  "558156e2de259d70": "The records of the retries can't be read.",
+  "275114d9f8cbaf35": "Start over from here when a result isn't right",
+  "2dc197c7a141b94f": "Talk for a few rounds first. Then you can go back to any of them and let several models try again.",
+  "08b7a1cd372c200a": [
+    "A conversation is changing code in this folder: ",
+    { "i": 1, "v": "v" },
+    ". Wait until it stops."
+  ],
+  "dc510a5f38a45c63": ["Go to the conversation of ", ["name"]],
+  "cc4977a9ea6d93fd": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 model is trying again" },
+        "other": [{ "i": 2, "v": "v" }, " models are trying again"]
+      },
+      "t": "p"
+    }
+  },
+  "eb6252bca665360d": "You can do something else. The results appear here.",
+  "fb512895bb6d133c": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 was not started." },
+        "other": [{ "i": 2, "v": "v" }, " were not started."]
+      },
+      "t": "p"
+    }
+  },
+  "e867c24ade60034b": "The conversation has stopped. Some models may not have been started, and results may not appear any more.",
+  "190eb7fb5aca8937": "Models that have started go on. You can stop them in their conversations.",
+  "63dbfcbb813b90fa": "Start the rest",
+  "f90a89cd72fedba0": "Saved moments",
+  "11aa5e49e6ce1fa7": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 file not committed" },
+        "other": [{ "i": 2, "v": "v" }, " files not committed"]
+      },
+      "t": "p"
+    }
+  },
+  "199924bfb4cc6cce": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 model" },
+        "other": [{ "i": 2, "v": "v" }, " models"]
+      },
+      "t": "p"
+    }
+  },
+  "dd4c7e4d80bbe670": "Still open",
+  "dbc7babc4b90e67a": "Earlier retries",
+  "0eb9d96df617b57a": ["Round ", ["n"], ", ", ["title"]],
+  "db1906934d29cbe0": "Rounds",
+  "8580774a65e49c35": "Now",
+  "751fd724de8886b0": "Earlier rounds",
+  "9d7f7e5b7ae9388b": "Later rounds",
+  "028aab09d8957ecb": [["seen"], " of ", ["count"], " decisions seen"],
+  "c2b020774ef1d686": "Autonomous mode is still on, so new decisions can appear.",
+  "63bf2b8743139fab": "No decisions to look through",
+  "e3d7409bfab48512": "Every decision that autonomous mode makes for you stays here.",
+  "7052cb0468b61156": "All seen",
+  "d18877c3c3a423a6": "Send a correction prompt to the conversation for anything you want changed.",
+  "c8754e0afbf6ae64": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "Last night 1 decision was made for you" },
+        "other": ["Last night ", { "i": 2, "v": "v" }, " decisions were made for you"]
+      },
+      "t": "p"
+    }
+  },
+  "aae05607008188c3": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 decision was made for you" },
+        "other": [{ "i": 2, "v": "v" }, " decisions were made for you"]
+      },
+      "t": "p"
+    }
+  },
+  "d6519845996c88dc": "Go through them by category and change what you don't agree with.",
+  "6724e1db747de1c6": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 decision" },
+        "other": [{ "i": 2, "v": "v" }, " decisions"]
+      },
+      "t": "p"
+    }
+  },
+  "914e18c2a801a76c": "The rules can't be read right now.",
+  "95a80345a11c81c5": "You are always asked first about this category",
+  "d2f8f20a28c7744a": "Seen",
+  "8c3bf9b09c266d57": "What was seen before can't be read.",
+  "2a9c135c545c6380": "Don't ask again",
+  "6cab79e043cac71a": "low",
+  "61ce3afc81a96aa0": "medium",
+  "18202ff403f5d8ab": "high",
+  "5bddb602471b0d0e": "not stated",
+  "fcb3edf63030642f": ["Risk ", ["risk"]],
+  "1a13e3b641461b06": ["Decided at ", ["time"], ", risk ", ["risk"]],
+  "541eb02a5f4b8af4": "Correction prompt",
+  "10980b1222e41170": ["Chosen then: ", { "i": 1, "v": "v" }],
+  "bffcfad66fc17aea": "Chosen then:",
+  "2c0083824fe55d65": "High risk",
+  "1a6a29531a9b1850": "Copied. Paste it into the conversation.",
+  "20bf2b5470c0cb1a": "I disagree, copy a correction prompt",
+  "be786d7a5692ba88": "It couldn't be copied. Select the text below.",
+  "6e3534c8d7ec7a08": "Why it can't be done for you",
+  "b6383db17f5f9cff": "Only you can handle these",
+  "0d5cd3938ed5d05b": "Checked every hour.",
+  "7a929892952d51ab": "It has stopped.",
+  "57839f6cd20e6f5b": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 conversation checked" },
+        "other": [{ "i": 2, "v": "v" }, " conversations checked"]
+      },
+      "t": "p"
+    }
+  },
+  "2162e7c7b0a045d5": "The rule for all projects still applies.",
+  "8be212cb2be7c458": "The review can't be read right now.",
+  "b16b231ebbd8ed74": "Review",
+  "351cb51ac494c992": "Earlier sessions",
+  "37349ba62e1da334": "Seen",
+  "b5c84d8538d10ba3": "Only you can handle",
+  "a754a2ba4401f39a": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 item" },
+        "other": [{ "i": 2, "v": "v" }, " items"]
+      },
+      "t": "p"
+    }
+  },
+  "0d88b1ce5d8cdff7": "No longer asked",
+  "80ac5783da5d5e04": "Can't be read",
+  "8077ab3805617c34": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 category" },
+        "other": [{ "i": 2, "v": "v" }, " categories"]
+      },
+      "t": "p"
+    }
+  },
+  "f2ad3f8073db667c": "Night patrol",
+  "7ff78b1469803f15": "All is well",
+  "cf63862cc38b8692": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "Checked once" },
+        "other": ["Checked ", { "i": 2, "v": "v" }, " times"]
+      },
+      "t": "p"
+    }
+  },
+  "355f2bd0227a21b9": "This project only",
+  "52c00861c5880c63": "Range",
+  "bef329b9037b4c6a": "More",
+  "cb961e931cdebe39": "You are no longer asked about these",
+  "cdfa3b469cdea004": "You are asked about everything first",
+  "c020e8cb6ad0d10f": "The recommended way is used and recorded. Merging, deleting and releasing always ask you first.",
+  "3d036c2d12386dd8": "Turn on “Don't ask again” in the review, and it appears here.",
+  "4f921dae22d6ea25": "Covered by the rule of this project",
+  "269fa668475c63fc": "Ask again",
+  "547f256967c302bd": "Not used yet.",
+  "10771009d5add9db": "Used lately:",
+  "728f103b3f16d8c1": "Used once:",
+  "de284489bfada9d7": ["Used ", { "i": 1, "v": "v" }, " times. The latest:"],
+  "d34852ef00909551": "Accepted known risks",
+  "319bcb1a13c930a6": "Scope of the review",
+  "ee41885dcbecbfcb": "Changes to rule files",
+  "d91411bd86955ed6": "Disputed P1 findings",
+  "0929af73ec67a1fe": "Start of the build stage",
+  "8c276796f4ad85fd": "Start of review and delivery",
+  "3f31c152df05a1ed": "Approved plans",
+  "5d9eb279e54be1f4": "Interface designs",
+  "d85338f403473f38": "Interaction choices",
+  "de8d9e8ed174fb1d": "Changes to business flows",
+  "8d7bfeacd6df71ac": "New plans",
+  "b8ba8281a865f513": "Agreements between modules",
+  "39d48fd11e2742d0": "Limit of review rounds",
+  "9fbcfe06690252b9": "Product choices",
+  "77f64fa49c1db8ee": "Serious defects",
+  "13f5bf8bac398c13": "Blocked merges",
+  "c7836fe9d24f8aeb": "Low-risk technical choices",
+  "c95ef94551501682": "General decisions",
+  "8de92ce46606c390": "Unclear risk",
+  "309886adbc7e0639": "Destructive Git operations",
+  "cf4df96fb7e4b0f3": "Releases",
+  "ff89ad86aa22975f": "Automatic merges",
+  "a9f91467795eab2a": "Only you can do it",
+  "8e6d3fe401a1ec0e": "Visual waivers",
   "72e044d8a1929a7d": "The Yoyo companion is not running, or it does not know this frontend folder. To start it, run this in the folder of the Yoyo frontend, with the path of the bridge:",
   "1db9bec75bf52134": "The file that leads to the companion can't be read.",
   "1c9e99870ed2939f": "This frontend comes from a development server. Choose its build folder in T3 Code instead.",

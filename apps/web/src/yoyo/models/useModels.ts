@@ -1,0 +1,132 @@
+import type { ModelLayer } from "@t3tools/yoyo-link/models";
+import { useState } from "react";
+
+import type { ModelsSummary } from "../connection/model";
+import type { ShownPlace } from "../target/target";
+import type { TargetModuleProps } from "../target/targetContext";
+import { useWrite } from "../target/useWrite";
+import { useWindowMemory, windowMemory } from "../target/windowMemory";
+import type { ModelsWrite, WriteOutcome } from "../writes/write";
+import {
+  afterSave,
+  draftSize,
+  EMPTY_DRAFT,
+  type LayerDraft,
+  saveChange,
+  type SavedResult,
+  savedResult,
+} from "./draft";
+import { modelsView } from "./modelsView";
+
+const drafts = windowMemory<LayerDraft>(EMPTY_DRAFT);
+
+/** What a draft belongs to. The two outer layers are the same for every conversation. */
+const draftKey = ({ project, conversation, taskId }: ShownPlace, layer: ModelLayer): string => {
+  const isInner = layer === "thread" || layer === "task";
+  return JSON.stringify([
+    project.checkoutId,
+    layer,
+    isInner ? (conversation?.threadId ?? null) : null,
+    layer === "task" ? taskId : null,
+  ]);
+};
+
+const taskPlace = ({ group, taskId }: ShownPlace, layer: ModelLayer): ModelsWrite["task"] =>
+  layer !== "task" || group === null || taskId === null
+    ? null
+    : {
+        repositoryId: group.repositoryId,
+        groupId: group.groupId,
+        leadThreadId: group.leadThreadId,
+        taskId,
+      };
+
+/** The drafts of the layers, and what the page can write. */
+export function useModels(
+  props: TargetModuleProps,
+  given: {
+    readonly shown: ShownPlace;
+    readonly layer: ModelLayer;
+    readonly read: ModelsSummary | null;
+  },
+) {
+  const { shown, layer, read } = given;
+  const writing = useWrite("models", props);
+  const [entries, change] = useWindowMemory(drafts);
+  const [saved, setSaved] = useState<{
+    readonly key: string;
+    readonly result: SavedResult;
+  } | null>(null);
+  const key = draftKey(shown, layer);
+  const draft = entries.get(key) ?? EMPTY_DRAFT;
+  const data = read?.data ?? null;
+  const view = data === null ? null : modelsView(data, layer);
+  const conversation = shown.conversation?.threadId ?? null;
+  const dispatcher = writing.dispatcher ?? (view?.isDispatcher === true ? { link: null } : null);
+  const canWrite = view !== null && conversation !== null && dispatcher === null && !writing.isBusy;
+
+  const send = (
+    given: Pick<ModelsWrite, "change" | "expected">,
+    after: (outcome: WriteOutcome) => void,
+  ) => {
+    if (read === null || data === null || !canWrite) return;
+    const { target } = read;
+    setSaved(null);
+    writing.write(
+      {
+        module: "models",
+        instanceId: props.view.instanceId,
+        target,
+        threadScope: target.threadId === null ? null : data.scope.threadScope,
+        conversation,
+        task: taskPlace(shown, layer),
+        ...given,
+      },
+      after,
+    );
+  };
+
+  const isChangingRoles = Object.keys(draft.roles).length > 0;
+  const revision = read?.revision ?? null;
+  const save = data === null ? null : saveChange(draft, { data, revision, layer });
+  const canSave = canWrite && save !== null && (!isChangingRoles || view?.hasCatalog === true);
+
+  return {
+    view,
+    draft,
+    writing,
+    dispatcher,
+    canWrite,
+    /** The models of the roles can be chosen. */
+    canChoose: canWrite && view?.hasCatalog === true,
+    /** How much of the shown layer the last click has saved. */
+    saved: saved?.key === key ? saved.result : null,
+    sizeOf: (of: ModelLayer) => draftSize(entries.get(draftKey(shown, of)) ?? EMPTY_DRAFT),
+    change: (next: (now: LayerDraft) => LayerDraft) => {
+      setSaved(null);
+      writing.clear();
+      change(key, next);
+    },
+    canSave,
+    save: () => {
+      if (save === null || !canSave) return;
+      send(save, (outcome) => {
+        if (outcome.status !== "done") return;
+        const result = savedResult(outcome.result);
+        change(key, (now) => afterSave(now, draft, result));
+        setSaved({ key, result });
+      });
+    },
+    changePreset: (
+      action: Extract<ModelsWrite["change"], { action: "preset.save" | "preset.delete" }>,
+      done: () => void,
+    ) => {
+      if (revision === null) return;
+      send({ expected: revision, change: action }, ({ status }) => {
+        if (status === "done") done();
+      });
+    },
+  };
+}
+
+export type Models = ReturnType<typeof useModels>;

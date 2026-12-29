@@ -68,6 +68,45 @@ Look at **See what is removed** before you start, and check the tasks that name 
 
 The cleanup continues if you leave the page.
 
+## Choose a conversation
+
+**Review**, **Retry** and **Models** are about one project and one conversation at a time. Its name is above the title. Choose it to switch to another one, or to look at a project without a conversation. You can read review and models that way, but every change needs a conversation.
+
+Some conversations only schedule work in the background. Their settings and reviews belong to the main conversation, and the page leads you there.
+
+## Look through what was decided for you
+
+When autonomous mode works alone, it decides some things in your place. **Review** shows these decisions by category. Open one to see what it chose, what else was possible, and why.
+
+If you agree with a category, mark it as seen and go on to the next. If you don't agree with a decision, copy its correction prompt and paste it into the conversation. Yoyo doesn't change anything by itself.
+
+If you trust the recommended way for a category, turn on **Don't ask again**. It is then used and recorded without a question, for this project or for all of them. **No longer asked** lists these categories and lets you go back to being asked. Merging, deleting and releasing always ask you first.
+
+## Try again with several models
+
+If you don't like a result, go to **Retry**, choose the round where it went wrong, and let up to 12 models do it again. Each one works in its own copy, so your code stays as it is until you adopt a result.
+
+What comes back depends on whether you saved the moment:
+
+- **A round that you didn't save** repeats its request on the code **as it is now**. Changes that came after that round are still in it.
+- **A saved moment** brings its code back. Save the newest round before a risky step, because the code of an older round can't be saved any more.
+
+In both cases the new conversations start with a summary of the old one, not with all of it. Images and files from the request are not taken along.
+
+If you want to judge the results without knowing who made them, hide the models before you start. They are revealed after you decide. The list of conversations in T3 Code still shows their names, so don't look there first.
+
+When the results are ready, compare their changes and adopt one. Yoyo shows how many files it merges and where, and asks once more. Changes that you haven't committed stay. If the result doesn't fit, nothing is changed. You can also choose none, and your code stays as it was.
+
+## Choose who does which step
+
+**Models** sets which model plans, builds, tests and reviews. A setting applies to all projects, one project, one project group or a single task. The narrower one wins, and everything it doesn't set comes from the wider ones. Choose where it should apply first, then open a step and pick its model.
+
+Changes wait until you choose **Save**, and the next batch of tasks uses them. Tasks that are already running keep their models. You can go to another page and come back before you save, but closing or reloading the window drops the changes.
+
+If you switch between the same choices often, save them as a preset. Applying a preset also waits for **Save**.
+
+For interface designs you can let two models compete, or use a tool outside of T3 Code. You then get a prompt to take there, and continue with the finished design.
+
 ## Choose the colors
 
 The **Appearance** button at the top right of the page sets the colors of the whole T3 Code window. Choose light, dark or your system's setting, and one of six Yoyo themes for each.
