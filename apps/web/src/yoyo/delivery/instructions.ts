@@ -223,6 +223,8 @@ const instructionFor = (
       );
     case "settle":
       return instructSettle(modules, submission.task, submission.preview);
+    case "retry":
+      return Effect.fail(refused("refused"));
   }
 };
 

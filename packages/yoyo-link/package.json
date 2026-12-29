@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./audit": {
+      "types": "./src/audit.ts",
+      "import": "./src/audit.ts"
+    },
     "./bridge": {
       "types": "./src/bridge.ts",
       "import": "./src/bridge.ts"
@@ -19,9 +23,21 @@
       "types": "./src/hub.ts",
       "import": "./src/hub.ts"
     },
+    "./models": {
+      "types": "./src/models.ts",
+      "import": "./src/models.ts"
+    },
+    "./operations": {
+      "types": "./src/operations.ts",
+      "import": "./src/operations.ts"
+    },
     "./pairing": {
       "types": "./src/pairing.ts",
       "import": "./src/pairing.ts"
+    },
+    "./retry": {
+      "types": "./src/retry.ts",
+      "import": "./src/retry.ts"
     }
   },
   "scripts": {

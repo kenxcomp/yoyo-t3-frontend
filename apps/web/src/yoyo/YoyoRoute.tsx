@@ -21,6 +21,7 @@ import { placeOfSearch, yoyoSearch } from "./modulePlaceSearch";
 import { openHubDraft, showMissingProject } from "./openHubDraft";
 import { openThread, showNoConversation } from "./openThread";
 import type { YoyoModule } from "./shell/modules";
+import { type TargetConnection, useTargets } from "./target/useTargets";
 import { useYoyoSupported } from "./useYoyoSupported";
 import { YoyoPage } from "./YoyoPage";
 
@@ -43,6 +44,7 @@ export type YoyoRouteConnection = Pick<ReturnType<typeof useYoyoSession>, "state
     | "lookAtCleanup"
     | "startCleanup"
     | "enableInstruction"
+    | keyof TargetConnection
   >;
 };
 
@@ -165,6 +167,7 @@ export function YoyoRoute({ connection }: { readonly connection: YoyoRouteConnec
   const supported = useYoyoSupported();
   const versionPending = useVersionPending();
   const modules = useModules(connection);
+  const targets = useTargets(connection.actions);
   useWatchedModule(supported, view, connection);
   const { state, actions } = connection;
 
@@ -187,6 +190,7 @@ export function YoyoRoute({ connection }: { readonly connection: YoyoRouteConnec
       state={supported ? state : versionPending ? STARTING : null}
       view={view}
       modules={modules}
+      targets={targets}
       actions={{
         selectView: (next) => void navigate({ to: "/yoyo", search: yoyoSearch(next) }),
         askAgain: () => void actions.askAgain(),

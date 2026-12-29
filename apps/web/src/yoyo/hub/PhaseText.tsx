@@ -55,6 +55,9 @@ function textOf({ kind, phase }: Delivery): string | null {
     case "slow":
       return FOLLOWED[kind] ?? NOT_RECORDED_YET;
     case "recorded":
+    // Only a retry has these two, and its own page says them.
+    case "partly":
+    case "closed":
       return null;
     case "not_recorded":
       if (phase.reason === "hub_moved") return MOVED;

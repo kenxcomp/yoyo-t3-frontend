@@ -59,6 +59,9 @@ export const BridgeErrorCode = Schema.Literals([
   "capacity",
   "draining",
   "internal",
+  /** These two are only in the answer to a write that has failed. */
+  "owner_failed",
+  "interrupted",
 ]);
 export type BridgeErrorCode = typeof BridgeErrorCode.Type;
 
@@ -170,25 +173,6 @@ export const BridgeInstruction = Schema.Struct({
   }),
 });
 export type BridgeInstruction = typeof BridgeInstruction.Type;
-
-export const BridgeOperation = Schema.Struct({
-  operation: Schema.Struct({
-    operationId: Schema.String,
-    module: Schema.String,
-    action: Schema.String,
-    state: Schema.Literals([
-      "completed",
-      "pending",
-      "refused",
-      "failed",
-      "interrupted",
-      "uncertain",
-    ]),
-    result: Schema.Json,
-    error: Schema.NullOr(Schema.Struct({ code: Schema.String, message: Schema.String })),
-  }),
-});
-export type BridgeOperation = typeof BridgeOperation.Type;
 
 const BridgeFactsExpiry = Schema.NullOr(Schema.Struct({ expiresInSeconds: Schema.Number }));
 export const BridgeFactsAccepted = Schema.Struct({

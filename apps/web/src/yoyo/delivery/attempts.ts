@@ -15,6 +15,9 @@ export const AttemptEnd = Schema.Literals([
   "outdated",
   /** It left the hub's lists, and nothing says how it ended. */
   "unlisted",
+  /** Only of a retry. */
+  "partly",
+  "closed",
 ]);
 export type AttemptEnd = typeof AttemptEnd.Type;
 
@@ -30,6 +33,8 @@ export const AttemptRow = Schema.Struct({
   ended: Schema.NullOr(AttemptEnd),
   /** What a request asked for at the click. Only for `continue`. */
   continuation: Schema.optional(HubRequest.fields.continuation),
+  /** The digest of the folder that a retry was planned for. Only for `retry`. */
+  folder: Schema.optional(Schema.String),
 });
 export type AttemptRow = typeof AttemptRow.Type;
 

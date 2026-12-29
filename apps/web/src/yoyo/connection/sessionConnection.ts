@@ -23,7 +23,7 @@ import {
   type WindowKeys,
 } from "./companionLink";
 import { approval, AttemptEnded, type Ending, offline, offlineReason } from "./ending";
-import type { YoyoConnectionView, YoyoSessionState } from "./model";
+import { NO_TARGET_READS, type YoyoConnectionView, type YoyoSessionState } from "./model";
 import { readHubModule } from "./moduleRoutes";
 import type { YoyoRequestError } from "./requestError";
 import { YoyoLocalState, YoyoTransport } from "./transport";
@@ -214,6 +214,7 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
           complete: false,
         },
         groups: null,
+        targets: NO_TARGET_READS,
         facts: "pending",
       };
       yield* show({ status: "reconnecting", view });
@@ -228,7 +229,13 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
       Effect.catch((error) => (bridge === held ? requestEnded(error) : Effect.never)),
     );
     if (bridge !== held) return yield* Effect.never;
-    view = { instanceId, ...next, groups: view?.groups ?? null, facts: "pending" };
+    view = {
+      instanceId,
+      ...next,
+      groups: view?.groups ?? null,
+      targets: view?.targets ?? NO_TARGET_READS,
+      facts: "pending",
+    };
     isReady = true;
     offlineSince = null;
     yield* show({ status: "ready", view });

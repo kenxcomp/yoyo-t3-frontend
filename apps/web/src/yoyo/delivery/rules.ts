@@ -82,6 +82,9 @@ export const endOf = (phase: DeliveryPhase): AttemptEnd | null => {
       return "outdated";
     case "no_longer_listed":
       return "unlisted";
+    case "partly":
+    case "closed":
+      return phase.status;
     case "sending":
     case "refused_now":
     case "unknown":
@@ -109,6 +112,9 @@ export const phaseOfEnd = (kind: Subject["kind"], end: AttemptEnd): DeliveryPhas
       return { status: "outdated", reason: "closed" };
     case "unlisted":
       return { status: "no_longer_listed" };
+    case "partly":
+    case "closed":
+      return { status: end };
   }
 };
 

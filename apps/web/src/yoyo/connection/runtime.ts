@@ -21,9 +21,15 @@ import * as BrowserAttempts from "../delivery/browserAttempts";
 import type { CleanupTask, Delivery, Submission } from "../delivery/delivery";
 import * as T3ThreadAccess from "../delivery/t3ThreadAccess";
 import type { ConversationTarget } from "../modulePlace";
+import * as BrowserPlanRows from "../retry/browserPlanRows";
+import type { RetryPlan, StartRequest } from "../retry/planRetry";
+import type { LocalRound } from "../retry/retryView";
+import type { LocalThread, ModuleTarget, ReviewTarget } from "../target/target";
+import type { FilesRequest } from "../target/targetContext";
+import type { AdoptionRequest, OpenWrite, WriteModule, WriteRequest } from "../writes/write";
 import * as BrowserTransport from "./browserTransport";
 import * as LocalState from "./localState";
-import type { YoyoSessionState } from "./model";
+import type { FactsState, PublishedFacts, YoyoSessionState } from "./model";
 import { makeYoyoSession, type YoyoSession } from "./session";
 
 const PUBLISH_FACTS_EVERY_MS = 45_000;
@@ -69,6 +75,7 @@ const keepSession = Effect.gen(function* () {
       LocalState.layer,
       T3ThreadAccess.layer,
       BrowserAttempts.layer,
+      BrowserPlanRows.layer,
     ),
   ),
   Effect.scoped,
@@ -105,6 +112,19 @@ const yoyoActions = {
   enableInstruction: () => inSession((session) => session.enableInstruction),
   publishFacts: (target: YoyoFactsTarget) => inSession((session) => session.publishFacts(target)),
   operation: (operationId: string) => inSession((session) => session.operation(operationId)),
+  watchTargets: (targets: ReadonlyArray<ModuleTarget>) =>
+    inSession((session) => session.watchTargets(targets)),
+  refreshTargets: (targets: ReadonlyArray<ModuleTarget>) =>
+    inSession((session) => session.refreshTargets(targets)),
+  write: (request: WriteRequest) => inSession((session) => session.writes.write(request)),
+  lookAtWrite: (module: WriteModule) => inSession((session) => session.writes.lookAgain(module)),
+  prepareAdoption: (request: AdoptionRequest) =>
+    inSession((session) => session.writes.prepareAdoption(request)),
+  planRetry: (plan: RetryPlan) => inSession((session) => session.retryPlans.plan(plan)),
+  startRetry: (request: StartRequest) => inSession((session) => session.retryPlans.start(request)),
+  loadUses: (target: ReviewTarget, offset: number) =>
+    inSession((session) => session.readUses(target, offset)),
+  loadFiles: (request: FilesRequest) => inSession((session) => session.readFiles(request)),
 };
 
 export function useYoyoSession() {
@@ -113,6 +133,30 @@ export function useYoyoSession() {
 
 export const useYoyoDeliveries = (): ReadonlyMap<string, Delivery> =>
   useAtomValue(yoyoDeliveriesAtom);
+
+const NO_WRITES: ReadonlyMap<WriteModule, OpenWrite> = new Map();
+const yoyoWritesAtom = Atom.make(NO_WRITES).pipe(Atom.keepAlive, Atom.withLabel("yoyo-writes"));
+
+/** The writes of review, retry and models that have not ended. */
+export const useYoyoWrites = (): ReadonlyMap<WriteModule, OpenWrite> =>
+  useAtomValue(yoyoWritesAtom);
+
+const NO_PLANS: ReadonlySet<string> = new Set();
+const yoyoPlansAtom = Atom.make(NO_PLANS).pipe(Atom.keepAlive, Atom.withLabel("yoyo-open-plans"));
+
+/** The conversations with a plan of a retry whose outcome is not known. */
+export const useOpenRetryPlans = (): ReadonlySet<string> => useAtomValue(yoyoPlansAtom);
+
+const NO_THREADS: ReadonlyArray<LocalThread> = [];
+const localThreadsAtom = Atom.make(NO_THREADS).pipe(Atom.withLabel("yoyo-local-threads"));
+/** The conversations of this machine, as T3 lists them. */
+export const useLocalThreads = (): ReadonlyArray<LocalThread> => useAtomValue(localThreadsAtom);
+
+const NO_ROUNDS: ReadonlyMap<string, LocalRound> = new Map();
+const NO_ROUNDS_ATOM = Atom.make(NO_ROUNDS).pipe(Atom.withLabel("yoyo-local-rounds:none"));
+/** The user's messages of one conversation from T3's own copy, by run ID. */
+export const useLocalRounds = (_threadId: string | null): ReadonlyMap<string, LocalRound> =>
+  useAtomValue(NO_ROUNDS_ATOM);
 
 const OPEN_RUNS: ReadonlySet<OrchestrationV2RunStatus> = new Set(
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
@@ -147,9 +191,7 @@ const NO_THREAD_ATOM = Atom.make(null).pipe(Atom.withLabel("yoyo-facts-thread:no
  * Keeps the facts of one thread fresh in the bridge while a module needs them. The runs are read
  * for every post, and the models of the catalog at most every 4 minutes.
  */
-export function useYoyoFacts(
-  target: YoyoFactsTarget | null,
-): "pending" | "published" | "unavailable" {
+export function useYoyoFacts(target: YoyoFactsTarget | null): FactsState {
   const checkoutId = target?.checkoutId ?? null;
   const threadId = target?.threadId ?? null;
   const environmentId = useAtomValue(localEnvironmentIdAtom);
@@ -165,7 +207,7 @@ export function useYoyoFacts(
   const key = JSON.stringify([instanceId, checkoutId, threadId]);
   const [last, setLast] = useState<{
     readonly key: string;
-    readonly result: "published" | "unavailable";
+    readonly result: PublishedFacts;
   } | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer posts the facts to the bridge while this component is mounted

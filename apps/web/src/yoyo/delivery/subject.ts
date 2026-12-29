@@ -14,6 +14,7 @@ export interface Subject {
 const Key = Schema.Union([
   Schema.Tuple([Schema.Literals(["answer", "show-item"]), Schema.String, Schema.Number]),
   Schema.Tuple([Schema.Literals(["show-request", "continue", "new-request"]), Schema.String]),
+  Schema.Tuple([Schema.Literal("retry"), Schema.String, Schema.String]),
   Schema.Tuple([
     Schema.Literal("settle"),
     Schema.String,
@@ -41,6 +42,8 @@ export const subjectOf = (key: string): Subject | null => {
       return { kind: "new-request", about: { newRequest: decoded[1] } };
     case "settle":
       return { kind: "settle", about: { groupId: decoded[1], taskId: decoded[2] } };
+    case "retry":
+      return { kind: "retry", about: { retrySession: decoded[2] } };
   }
 };
 

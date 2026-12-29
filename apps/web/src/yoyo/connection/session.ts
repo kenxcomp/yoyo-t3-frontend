@@ -1,5 +1,6 @@
-import type { BridgeOperation } from "@t3tools/yoyo-link/bridge";
+import type { BridgeAudit } from "@t3tools/yoyo-link/audit";
 import type { YoyoContexts } from "@t3tools/yoyo-link/companion";
+import type { BridgeOperation } from "@t3tools/yoyo-link/operations";
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -12,10 +13,15 @@ import { CurrentModules, type ModuleAccess } from "../delivery/moduleAccess";
 import type { WrapUp } from "../groups/wrapUp";
 import { makeWrapUp } from "../groups/wrapUpService";
 import type { ConversationTarget } from "../modulePlace";
+import { makeRetryPlans, type RetryPlans } from "../retry/planRetry";
+import type { PlanRows } from "../retry/planRows";
+import type { ModuleTarget, ReviewTarget } from "../target/target";
+import type { CandidateFiles, FilesRequest } from "../target/targetContext";
+import { type DirectWrites, makeDirectWrites } from "../writes/directWrites";
 import { bridgeBody } from "./bridgeConnection";
 import { postFacts, readEnableInstruction, readOperation } from "./bridgeRoutes";
 import { encodeYoyoFacts } from "./facts";
-import type { YoyoConnectionView, YoyoSessionState } from "./model";
+import type { PublishedFacts, YoyoConnectionView, YoyoSessionState } from "./model";
 import { makeModuleReader } from "./moduleReader";
 import { readConversation } from "./moduleRoutes";
 import { YoyoRequestError } from "./requestError";
@@ -49,7 +55,22 @@ export interface YoyoSession {
   readonly publishFacts: (target: {
     readonly checkoutId: string;
     readonly threadId: string;
-  }) => Effect.Effect<"published" | "unavailable">;
+  }) => Effect.Effect<PublishedFacts>;
+  /**
+   * What review, retry or models show now. Every one is read at once and then every 15 seconds.
+   * An empty list stops it.
+   */
+  readonly watchTargets: (targets: ReadonlyArray<ModuleTarget>) => Effect.Effect<void>;
+  /** Reads these targets once more, for the page and not only for the caller. */
+  readonly refreshTargets: (targets: ReadonlyArray<ModuleTarget>) => Effect.Effect<void>;
+  /** Null without a readable answer. */
+  readonly readUses: (
+    target: ReviewTarget,
+    offset: number,
+  ) => Effect.Effect<BridgeAudit["usage"] | null>;
+  readonly readFiles: (request: FilesRequest) => Effect.Effect<CandidateFiles | null>;
+  readonly writes: DirectWrites;
+  readonly retryPlans: RetryPlans;
   readonly operation: (
     operationId: string,
   ) => Effect.Effect<BridgeOperation["operation"], YoyoRequestError>;
@@ -72,7 +93,7 @@ const lastKnownThread = (view: YoyoConnectionView, sent: YoyoContexts) => {
 export const makeYoyoSession: Effect.Effect<
   YoyoSession,
   never,
-  YoyoTransport | YoyoLocalState | YoyoThreads | AttemptStore | Scope.Scope
+  YoyoTransport | YoyoLocalState | YoyoThreads | AttemptStore | PlanRows | Scope.Scope
 > = Effect.gen(function* () {
   const local = yield* YoyoLocalState;
 
@@ -131,6 +152,8 @@ export const makeYoyoSession: Effect.Effect<
   };
   const deliveries = yield* makeDeliveries.pipe(Effect.provideService(CurrentModules, modules));
   const wrapUp = yield* makeWrapUp(deliveries, modules);
+  const writes = yield* makeDirectWrites;
+  const retryPlans = yield* makeRetryPlans;
 
   return {
     refreshHub: Effect.asVoid(reader.read("hub")),
@@ -142,6 +165,12 @@ export const makeYoyoSession: Effect.Effect<
         : whileReady(({ bridge }) => readConversation(bridge, target)),
     deliveries,
     wrapUp,
+    watchTargets: () => Effect.void,
+    refreshTargets: () => Effect.void,
+    readUses: () => Effect.succeed(null),
+    readFiles: () => Effect.succeed(null),
+    writes,
+    retryPlans,
     state: connection.state,
     setPageOpen: connection.setPageOpen,
     askAgain: connection.askAgain,

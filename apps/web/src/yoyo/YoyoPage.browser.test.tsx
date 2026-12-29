@@ -7,8 +7,10 @@ import { act, render } from "../../test/render";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { createNewThreadHandler } from "../hooks/useHandleNewThread";
 import { bridgeContexts, capability, service } from "./connection/testkit/fixtures";
+import { NO_TARGET_READS } from "./connection/model";
 import { MODULE_START, type ModuleContext } from "./modulePlace";
 import { openHubDraft } from "./openHubDraft";
+import { targetContext } from "./testkit/targetContext";
 import { YoyoPage, type YoyoPageProps } from "./YoyoPage";
 
 function actions(): YoyoPageProps["actions"] {
@@ -52,6 +54,7 @@ const readyView = {
   contexts: bridgeContexts(service.instanceId),
   hub: { status: "missing", registration: "never", data: null, complete: true },
   groups: null,
+  targets: NO_TARGET_READS,
   facts: "published",
 } as const;
 
@@ -75,6 +78,7 @@ it("YP-01 puts the first-use instruction in a new draft and leaves the user's dr
       supported
       view="hub"
       modules={modules}
+      targets={targetContext()}
       state={{ status: "ready", view: readyView }}
       actions={{ ...actions(), turnOnHub: run }}
     />,
@@ -134,6 +138,7 @@ it.each([
       supported
       view="hub"
       modules={modules}
+      targets={targetContext()}
       state={{ status: "approval", step, code: "Q5M9-8TK3" }}
       actions={handlers}
     />,
@@ -156,6 +161,7 @@ it("YP-01 offers retry and Back after a refused approval", async () => {
       supported
       view="hub"
       modules={modules}
+      targets={targetContext()}
       state={{ status: "approval", step: "declined", code: null }}
       actions={handlers}
     />,
@@ -176,6 +182,7 @@ it("YP-01 shows disconnected copy and actions without module navigation", async 
       supported
       view="hub"
       modules={modules}
+      targets={targetContext()}
       state={{ status: "offline", since: 1_800_000_000_000, reason: "companion_missing" }}
       actions={handlers}
     />,
@@ -207,7 +214,14 @@ it("YP-01 shows disconnected copy and actions without module navigation", async 
 it("YP-01 shows the minimum T3 version and Back without module navigation", async () => {
   const handlers = actions();
   await using screen = await render(
-    <YoyoPage supported={false} view="hub" modules={modules} state={null} actions={handlers} />,
+    <YoyoPage
+      supported={false}
+      view="hub"
+      modules={modules}
+      targets={targetContext()}
+      state={null}
+      actions={handlers}
+    />,
   );
   expect(
     screen
@@ -230,6 +244,7 @@ it.each(["damaged", "busy", "error"] as const)(
         supported
         view="hub"
         modules={modules}
+        targets={targetContext()}
         state={{ status: "ready", view: { ...readyView, hub: { ...readyView.hub, status } } }}
         actions={actions()}
       />,

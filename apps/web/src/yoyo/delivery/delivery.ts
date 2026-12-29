@@ -48,6 +48,15 @@ export type Submission = (
       /** The preview that the user has confirmed. */
       readonly preview: SettlePreview;
     }
+  | {
+      readonly kind: "retry";
+      readonly threadId: string;
+      readonly sessionId: string;
+      /** The text of the bridge, or `retryInstruction` after a reload. */
+      readonly text: string;
+      /** The digest of the folder that the candidates were planned for. */
+      readonly folder: string;
+    }
 ) & {
   /** The attempt that the page showed at the click, 0 for none. Another one sends nothing. */
   readonly shownAttempt: number;
@@ -67,6 +76,8 @@ export const deliveryKey = {
     task: Pick<CleanupTask, "groupId" | "taskId">,
     preview: Pick<SettlePreview, "headSha" | "digest">,
   ) => JSON.stringify(["settle", task.groupId, task.taskId, preview.headSha, preview.digest]),
+  retry: (session: { readonly threadId: string; readonly sessionId: string }) =>
+    JSON.stringify(["retry", session.threadId, session.sessionId]),
 };
 
 export const submissionKey = (submission: Submission): string => {
@@ -83,6 +94,8 @@ export const submissionKey = (submission: Submission): string => {
       return deliveryKey.newRequest(submission.id);
     case "settle":
       return deliveryKey.settle(submission.task, submission.preview);
+    case "retry":
+      return deliveryKey.retry(submission);
   }
 };
 
@@ -90,7 +103,8 @@ export type DeliveryAbout =
   | { readonly item: string }
   | { readonly request: string }
   | { readonly newRequest: string }
-  | { readonly groupId: string; readonly taskId: string };
+  | { readonly groupId: string; readonly taskId: string }
+  | { readonly retrySession: string };
 
 /** The states of plan section 2.4. */
 export type DeliveryPhase =
@@ -114,7 +128,11 @@ export type DeliveryPhase =
   /** The run that shows an item has ended. It is not known whether it was shown. */
   | { readonly status: "show_ended" }
   | { readonly status: "cleaning_up" }
-  /** The item or the request left the hub's lists without a record. */
+  /** A retry: its run has ended, and only some of the models were started. */
+  | { readonly status: "partly" }
+  /** A retry that ended before anyone could say what became of the message. */
+  | { readonly status: "closed" }
+  /** The item, the request or the session left its lists without a record. */
   | { readonly status: "no_longer_listed" };
 
 export interface Delivery {

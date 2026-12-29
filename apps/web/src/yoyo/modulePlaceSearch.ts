@@ -9,10 +9,19 @@ export interface YoyoSearch {
   readonly group?: string;
   readonly task?: string;
   readonly wrap?: 1;
+  readonly thread?: string;
+  readonly part?: string;
 }
 
 /** `N:R`, or `G-N:R` for an item of a later hub. */
 const ITEM_VERSION = /^(?:\d+-)?\d+:\d+$/;
+
+/** The parts of these modules. A value that is not here shows the start of the module. */
+const PARTS: Partial<Record<YoyoModule, RegExp>> = {
+  review: /^(?:rules|patrol|mine|session:.+)$/,
+  retry: /^(?:new|pick|session:.+)$/,
+  models: /^(?:global|project|thread|task)$/,
+};
 
 /** An ID can look like a number, and the router then reads it as one. */
 const textOf = (value: unknown): string | null => {
@@ -22,13 +31,21 @@ const textOf = (value: unknown): string | null => {
 
 export const yoyoSearch = (
   view: YoyoModule,
-  { item, request, group, task, wrap }: Partial<ModulePlace> = {},
+  { item, request, group, task, wrap, thread, part }: Partial<ModulePlace> = {},
 ): YoyoSearch => {
   if (view === "hub") {
     if (request === true) return { view, request: "new" };
     return { view, ...(item == null ? {} : { item }) };
   }
-  if (view !== "groups") return { view };
+  if (view !== "groups") {
+    return {
+      view,
+      ...(thread == null ? {} : { thread }),
+      // A task belongs to the group of a conversation.
+      ...(view !== "models" || thread == null || task == null ? {} : { task }),
+      ...(part == null || PARTS[view]?.test(part) !== true ? {} : { part }),
+    };
+  }
   return {
     view,
     ...(group == null ? {} : { group }),
@@ -47,14 +64,26 @@ export const parseYoyoSearch = (raw: Record<string, unknown>): YoyoSearch => {
     group: textOf(raw.group),
     task: textOf(raw.task),
     wrap: raw.wrap === 1 || raw.wrap === "1",
+    thread: textOf(raw.thread),
+    part: textOf(raw.part),
   });
 };
 
-export const placeOfSearch = ({ item, request, group, task, wrap }: YoyoSearch): ModulePlace => ({
+export const placeOfSearch = ({
+  item,
+  request,
+  group,
+  task,
+  wrap,
+  thread,
+  part,
+}: YoyoSearch): ModulePlace => ({
   ...MODULE_START,
   item: item ?? null,
   request: request === "new",
   group: group ?? null,
   task: task ?? null,
   wrap: wrap === 1,
+  thread: thread ?? null,
+  part: part ?? null,
 });

@@ -28,6 +28,7 @@ import { expect, vi } from "@effect/vitest";
 import { AttemptStore, AttemptStoreFailed } from "../../delivery/attempts";
 import { YoyoThreads } from "../../delivery/threads";
 import type { YoyoSessionState } from "../model";
+import { PlanRows, PlanRowsFailed } from "../../retry/planRows";
 import { makeYoyoSession } from "../session";
 import { CompanionSocketClosed, YoyoLocalState, YoyoTransport } from "../transport";
 import { bridgeContexts, capability, catalog, contexts, registration, service } from "./fixtures";
@@ -201,6 +202,7 @@ export interface Request {
 export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
   readonly threads: YoyoThreads["Service"];
   readonly attempts: AttemptStore["Service"];
+  readonly planRows?: PlanRows["Service"];
 }) {
   const signer = yield* generateSigningKey();
   const sockets = yield* Queue.unbounded<Socket>();
@@ -272,8 +274,15 @@ export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
       remove: () => Effect.void,
     },
   );
+  const planRows = Layer.succeed(
+    PlanRows,
+    ports?.planRows ?? {
+      all: Effect.succeed(new Map()),
+      update: () => Effect.fail(new PlanRowsFailed({})),
+    },
+  );
   const session = yield* makeYoyoSession.pipe(
-    Effect.provide(Layer.mergeAll(transport, local, threads, attemptStore)),
+    Effect.provide(Layer.mergeAll(transport, local, threads, attemptStore, planRows)),
   );
   const snapshots: YoyoSessionState[] = [];
   yield* SubscriptionRef.changes(session.state).pipe(

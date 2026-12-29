@@ -9,6 +9,7 @@ import type {
   SubmitResult,
 } from "./delivery/delivery";
 import type { ConfirmedCleanup } from "./groups/wrapUp";
+import type { YoyoModule } from "./shell/modules";
 
 /** Where the page is inside a module. Handles of the bridge never enter the URL. */
 export interface ModulePlace {
@@ -21,6 +22,10 @@ export interface ModulePlace {
   readonly task: string | null;
   /** The wrap-up, of `task` alone if one is named. */
   readonly wrap: boolean;
+  /** T3's ID of the conversation that review, retry and models are about. */
+  readonly thread: string | null;
+  /** A page or a layer inside these three modules, see `modulePlaceSearch.ts`. */
+  readonly part: string | null;
 }
 
 export const MODULE_START: ModulePlace = {
@@ -29,6 +34,8 @@ export const MODULE_START: ModulePlace = {
   group: null,
   task: null,
   wrap: false,
+  thread: null,
+  part: null,
 };
 
 export type ConversationTarget =
@@ -41,7 +48,7 @@ export type ConversationTarget =
 
 export interface ModuleActions {
   /** Every jump is a new history entry. Fields that are left out are empty. */
-  readonly go: (view: "hub" | "groups", place?: Partial<ModulePlace>) => void;
+  readonly go: (view: YoyoModule, place?: Partial<ModulePlace>) => void;
   /** Opens nothing and says so if this T3 does not know the conversation. */
   readonly openConversation: (target: ConversationTarget) => void;
   /** Reads the shown module again. */
@@ -57,7 +64,7 @@ export interface ModuleActions {
   ) => Promise<void>;
 }
 
-/** What both modules get beside the data of the bridge. */
+/** What all modules get beside the data of the bridge. */
 export interface ModuleContext {
   readonly place: ModulePlace;
   readonly deliveries: ReadonlyMap<string, Delivery>;

@@ -4,8 +4,8 @@ import {
   BridgeContexts,
   BridgeFactsAccepted,
   BridgeInstruction,
-  BridgeOperation,
 } from "@t3tools/yoyo-link/bridge";
+import { BridgeOperation } from "@t3tools/yoyo-link/operations";
 import * as Effect from "effect/Effect";
 
 import { bridgeBody, type BridgeConnection } from "./bridgeConnection";

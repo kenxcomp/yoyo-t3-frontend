@@ -1,7 +1,12 @@
+import type { AuditSession, BridgeAudit } from "@t3tools/yoyo-link/audit";
 import type { BridgeCapability, BridgeContexts, BridgeStatus } from "@t3tools/yoyo-link/bridge";
 import type { UnavailableReason } from "@t3tools/yoyo-link/companion";
 import type { BridgeGroups } from "@t3tools/yoyo-link/groups";
 import type { BridgeHub } from "@t3tools/yoyo-link/hub";
+import type { BridgeModels } from "@t3tools/yoyo-link/models";
+import type { BridgeRetry } from "@t3tools/yoyo-link/retry";
+
+import type { ModelsTarget, ModuleTarget, RetryTarget, ReviewTarget } from "../target/target";
 
 export type ApprovalStep =
   | "queued"
@@ -50,6 +55,49 @@ export interface YoyoGroupsSummary {
   readonly complete: boolean;
 }
 
+/**
+ * One read of a module that belongs to a project and a conversation. A page shows it only if
+ * `target` is the one that it wants, see `isSameTarget`.
+ */
+export interface TargetSummary<Target extends ModuleTarget, Data> {
+  readonly target: Target;
+  readonly status: BridgeStatus;
+  readonly revision: string | null;
+  /** All pages as one. Null if they could not be decoded. */
+  readonly data: Data | null;
+  readonly complete: boolean;
+}
+
+export interface ReviewData {
+  /** The project, with `selected` for the shown session if it is not scoped. */
+  readonly audit: BridgeAudit;
+  /** The sessions that belong to a scope and to no project. */
+  readonly scoped: ReadonlyArray<AuditSession>;
+  /** The shown session with its categories. Null without one. */
+  readonly shown: {
+    readonly session: AuditSession;
+    readonly detail: NonNullable<BridgeAudit["selected"]>;
+    readonly patrols: BridgeAudit["patrols"];
+  } | null;
+}
+
+export type ReviewSummary = TargetSummary<ReviewTarget, ReviewData>;
+export type RetrySummary = TargetSummary<RetryTarget, BridgeRetry>;
+export type ModelsSummary = TargetSummary<ModelsTarget, BridgeModels>;
+
+/** The last read of each of these modules. Null until this bridge instance has answered once. */
+export interface TargetReads {
+  readonly review: ReviewSummary | null;
+  readonly retry: RetrySummary | null;
+  readonly models: ModelsSummary | null;
+}
+
+export const NO_TARGET_READS: TargetReads = { review: null, retry: null, models: null };
+
+/** `runs_only`: T3 has no model to run, but the bridge knows the rounds. */
+export type PublishedFacts = "published" | "runs_only" | "unavailable";
+export type FactsState = "pending" | PublishedFacts;
+
 export interface YoyoConnectionView {
   readonly instanceId: string;
   readonly capability: BridgeCapability;
@@ -57,7 +105,8 @@ export interface YoyoConnectionView {
   readonly hub: YoyoHubSummary;
   /** Null until they were read once from this bridge instance. */
   readonly groups: YoyoGroupsSummary | null;
-  readonly facts: "pending" | "published" | "unavailable";
+  readonly targets: TargetReads;
+  readonly facts: FactsState;
 }
 
 /** What React sees. It never has a secret. */
