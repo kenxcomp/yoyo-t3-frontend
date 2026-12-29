@@ -3,7 +3,7 @@ import type { AttemptRow, AttemptStore } from "../../delivery/attempts";
 import { AttemptStoreFailed } from "../../delivery/attempts";
 import type { MessageLookup, ThreadGate, YoyoThreads } from "../../delivery/threads";
 
-export const environment = "fixture-environment";
+const environment = "fixture-environment";
 type Send = Parameters<YoyoThreads["Service"]["send"]>[0];
 
 export const fakeThreads = () => {

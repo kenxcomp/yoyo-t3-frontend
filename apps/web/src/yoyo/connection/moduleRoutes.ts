@@ -16,7 +16,7 @@ import type { YoyoGroupsSummary, YoyoHubSummary } from "./model";
 import { YoyoRequestError } from "./requestError";
 
 /** One read of a module has at most so many pages. A longer list is incomplete. */
-export const MODULE_PAGES = 10;
+const MODULE_PAGES = 10;
 
 interface Pages<A> {
   /** Null if not even the envelope could be read. */
