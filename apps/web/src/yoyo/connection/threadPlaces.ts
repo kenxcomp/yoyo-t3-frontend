@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import type { ThreadPlace } from "../delivery/moduleAccess";
@@ -9,7 +10,10 @@ import type { YoyoLocalState } from "./transport";
 
 /** Where the conversations are now. A read of the start of the connection can be hours old. */
 export const makeThreadPlaces = (
-  connection: Pick<SessionConnection, "ready" | "updateView" | "shareContexts" | "sentFolderOf">,
+  connection: Pick<
+    SessionConnection,
+    "ready" | "updateView" | "shareContexts" | "sentFolderOf" | "isMoveKnownAt"
+  >,
   local: YoyoLocalState["Service"],
 ) => {
   /** The contexts of the bridge now, for the page too. Null without an answer. */
@@ -47,7 +51,7 @@ export const makeThreadPlaces = (
   /**
    * The place of a conversation for a click on a retry. `clicked` is the digest of the folder that
    * the page showed, or null if the conversation is not there any more. The bridge learns of a move
-   * later than T3. So its checkout proves something only if it was told of this folder before.
+   * later than T3, so its checkout proves something only some time after it was told of this folder.
    */
   const placeOfClick = Effect.fnUntraced(function* (
     { checkoutId, threadId }: Pick<RetryTarget, "checkoutId" | "threadId">,
@@ -55,11 +59,15 @@ export const makeThreadPlaces = (
   ) {
     const sentFolder = connection.sentFolderOf(threadId);
     yield* connection.shareContexts;
+    const askedAt = yield* Clock.currentTimeMillis;
     const place = yield* placeOf(threadId);
     if (place === null) return null;
     const shown = shownFolder === null ? null : yield* sha256Hex(shownFolder);
     const isThere =
-      sentFolder === shownFolder && place.folder === shown && place.checkoutId === checkoutId;
+      sentFolder === shownFolder &&
+      place.folder === shown &&
+      place.checkoutId === checkoutId &&
+      connection.isMoveKnownAt(threadId, askedAt);
     return { ...place, clicked: isThere ? shown : null };
   });
 

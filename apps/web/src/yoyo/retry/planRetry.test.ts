@@ -17,6 +17,7 @@ import {
   worldOf,
 } from "../connection/testkit/businessSession";
 import { catalog, contexts, service } from "../connection/testkit/fixtures";
+import { handshake } from "../connection/testkit/sessionHarness";
 import { retryFixture, retryTarget, threadId } from "../connection/testkit/moduleFixtures";
 import type { RetryWrite } from "../writes/write";
 import type { RetryPlan } from "./planRetry";
@@ -452,7 +453,9 @@ it.effect("YX-04 the open plan lends its folder only to the session that it has 
     expect(w.threads.sends).toHaveLength(0);
     controls.unreadableOperation = false;
     expect(yield* start(w, "planned-2")).toEqual({ status: "moved" });
-    // The bridge was told of the move at the clicks before, and this one is made in that folder.
+    // The bridge was told of the move at the clicks before. This one is made in that folder, and
+    // late enough for the bridge to know it.
+    yield* TestClock.adjust("15 seconds");
     expect(yield* start(w, first, sibling)).toEqual({ status: "sent" });
     expect(w.threads.sends).toHaveLength(1);
   }),
@@ -556,6 +559,85 @@ it.effect.each([
       type: "contexts",
       contexts: { threads: expect.arrayContaining([{ ...recent, checkout: sibling }]) },
     });
+  }),
+);
+
+/** A visit of the page tells the bridge where the conversations are now. */
+const share = (w: Window) => w.session.setPageOpen(true);
+
+it.effect.each([
+  { of: "plan", refusal: { status: "changed" }, done: { status: "planned" } },
+  {
+    of: "start of a session from elsewhere",
+    refusal: { status: "moved" },
+    done: { status: "sent" },
+  },
+] as const)("YX-04 a $of waits until the bridge knows of a move", ({ of, refusal, done }) =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    const click =
+      of === "plan"
+        ? w.session.retryPlans.plan({ ...plan, folder: sibling })
+        : start(w, session.sessionId, sibling);
+    moveTo(w, sibling);
+    yield* share(w);
+    // The page, T3 and the sent contexts agree, but the bridge still lists the old checkout.
+    expect(yield* click).toEqual(refusal);
+    // Another conversation and another field of this one say nothing about its folder.
+    yield* TestClock.adjust("14 seconds");
+    const [old, , unknown] = contexts.threads;
+    const threads = [
+      { ...old!, checkout: sibling },
+      { ...recent, checkout: sibling, projectId: "another-project" },
+      unknown!,
+    ];
+    w.test.setContexts({ ...contexts, threads });
+    yield* share(w);
+    expect(yield* click).toEqual(refusal);
+    expect(w.bridge.journal.posts).toHaveLength(0);
+    expect(w.plans.rows.size).toBe(0);
+    expect(w.threads.sends).toHaveLength(0);
+    yield* TestClock.adjust("1 second");
+    expect(yield* click).toMatchObject(done);
+    expect(w.threads.sends).toHaveLength(1);
+  }),
+);
+
+it.effect("YX-04 after a move and back only a session with a stored folder starts at once", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    const planned = yield* planBlocked(w);
+    moveTo(w, sibling);
+    yield* share(w);
+    moveTo(w, home);
+    yield* share(w);
+    expect(yield* w.session.retryPlans.plan(plan)).toEqual({ status: "changed" });
+    expect(yield* start(w, session.sessionId)).toEqual({ status: "moved" });
+    expect(w.threads.sends).toHaveLength(0);
+    expect(yield* start(w, planned)).toEqual({ status: "sent" });
+    expect(w.bridge.journal.posts).toHaveLength(1);
+  }),
+);
+
+it.effect("YX-04 a new link to the companion does not make a move older", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    moveTo(w, sibling);
+    yield* share(w);
+    moveTo(w, home);
+    yield* share(w);
+    yield* w.paired.socket.close;
+    const socket = yield* w.test.socket;
+    const protocol = yield* handshake(socket, w.test.signer, true);
+    yield* protocol.paired;
+    const { requestNonce } = yield* protocol.connect;
+    yield* socket.send(yield* protocol.credential(requestNonce));
+    yield* w.test.state((state) => state.status === "ready" && state.view.facts === "published");
+    yield* w.session.refreshTargets([retryTarget]);
+    expect(yield* w.session.retryPlans.plan(plan)).toEqual({ status: "changed" });
+    expect(w.bridge.journal.posts).toHaveLength(0);
+    yield* TestClock.adjust("15 seconds");
+    expect(yield* w.session.retryPlans.plan(plan)).toMatchObject({ status: "planned" });
   }),
 );
 
