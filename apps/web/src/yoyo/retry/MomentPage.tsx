@@ -4,6 +4,7 @@ import { useState } from "react";
 import { TargetChooser } from "../target/TargetChooser";
 import { ModuleTitle } from "../ui/ModuleFrame";
 import { MomentActions } from "./MomentActions";
+import { OpenPlanStatus } from "./OpenPlanStatus";
 import type { RetryStart } from "./planRetry";
 import type { RetryPageProps } from "./RetryModule";
 import { useRetryForm } from "./retryMemory";
@@ -82,6 +83,7 @@ export function MomentPage(props: RetryPageProps) {
           setRemoving={setRemoving}
         />
       )}
+      <OpenPlanStatus {...props} />
       <SavedMoments moments={retry.moments} onChoose={choose} />
       <SessionLists {...props} />
     </>
