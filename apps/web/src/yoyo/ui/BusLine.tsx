@@ -5,6 +5,8 @@ const PITCH = 8;
 const TRUNK_Y = 76;
 const NODE_Y = 36;
 const NARROW = 520;
+/** About the widest letter of a label, for a guess that needs no measurement. */
+const LETTER = 7;
 /** Where the ends of the broken line lie, in steps from the gap and pixels from the line. */
 const DEBRIS = [
   [3, -7],
@@ -34,6 +36,9 @@ export function BusLine(props: {
   const askingAt = props.nodes.findIndex((node) => node.id === props.asking);
   const wire = askingAt >= 0;
   const height = wire ? 116 : 84;
+  const space = width / props.nodes.length - LETTER;
+  const allFit =
+    width >= NARROW && props.nodes.every(({ label = "" }) => label.length * LETTER <= space);
   return (
     <div ref={ref} data-yoyo="bus" data-wire={wire ? "" : undefined}>
       {width > 0 ? (
@@ -44,7 +49,7 @@ export function BusLine(props: {
           label={props.label}
         >
           {props.nodes.map((node, index) =>
-            node.label === undefined || (width < NARROW && index !== askingAt) ? null : (
+            node.label === undefined || (!allFit && index !== askingAt) ? null : (
               <text
                 key={node.id}
                 x={nodeX(width, props.nodes.length, index)}

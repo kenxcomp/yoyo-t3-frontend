@@ -1,5 +1,6 @@
 import type { YoyoSessionState } from "./connection/model";
 import { GroupsModule } from "./groups/GroupsModule";
+import { HubMemoryProvider } from "./hub/hubMemory";
 import { HubModule } from "./hub/HubModule";
 import type { ModuleContext } from "./modulePlace";
 import type { YoyoModule } from "./shell/modules";
@@ -39,7 +40,9 @@ export function YoyoPage({ supported, state, view, modules, actions }: YoyoPageP
       {connected === null ? (
         <OlderT3State backToApp={actions.backToApp} />
       ) : (
-        <SessionState state={connected} view={view} modules={modules} actions={actions} />
+        <HubMemoryProvider>
+          <SessionState state={connected} view={view} modules={modules} actions={actions} />
+        </HubMemoryProvider>
       )}
     </YoyoShell>
   );

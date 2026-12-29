@@ -1,0 +1,103 @@
+/* The project groups. Colors come only from the --yoyo-* values of yoyo.css. */
+
+[data-yoyo~="first"] {
+  margin-top: 14px;
+}
+[data-yoyo~="page"] [data-yoyo~="lists"]:empty {
+  display: none;
+}
+
+/* The large track with the names of its stages */
+[data-yoyo~="stages"] {
+  margin-top: 26px;
+}
+[data-yoyo~="lead"] + [data-yoyo~="stages"] {
+  margin-top: 28px;
+}
+[data-yoyo~="state"] > [data-yoyo~="stages"] {
+  margin-top: 0;
+}
+[data-yoyo~="state"] > [data-yoyo~="stages"] + [data-yoyo~="title"] {
+  margin-top: 40px;
+}
+[data-yoyo~="stage-labels"] {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 10px;
+  color: var(--yoyo-sub);
+}
+[data-yoyo~="stage-labels"] > [data-current] {
+  font-weight: 600;
+  color: var(--yoyo-ink);
+}
+[data-yoyo~="stage-labels"] small {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* Finished tasks, and the facts below the steps */
+[data-yoyo~="ended-tasks"] {
+  padding-top: 21px;
+  background: radial-gradient(circle at 1px 1px, var(--yoyo-dot-faint) 1px, transparent 1.4px) 0
+    10px / 6px 2px repeat-x;
+}
+a[data-yoyo~="row"] {
+  cursor: pointer;
+}
+a[data-yoyo~="row"]:hover {
+  background: var(--yoyo-hover);
+}
+[data-yoyo~="facts"] {
+  display: grid;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+[data-yoyo~="facts"] > div {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 14px;
+}
+[data-yoyo~="facts"] dd {
+  color: var(--yoyo-ink);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* Wrap-up */
+[data-yoyo~="cleanups"] {
+  margin-top: 22px;
+}
+[data-yoyo~="cleanup"]:not(:empty) {
+  padding: 0 0 12px 34px;
+  color: var(--yoyo-sub);
+  overflow-wrap: anywhere;
+}
+[data-yoyo~="cleanup"] > [data-yoyo~="actions"]:not(:empty) {
+  margin-top: 8px;
+}
+[data-yoyo~="removal"] {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+[data-yoyo~="removal"] > p + p {
+  color: var(--yoyo-sub);
+}
+[data-yoyo~="limits"] {
+  margin-top: 14px;
+  color: var(--yoyo-sub);
+  text-wrap: pretty;
+}
+[data-yoyo~="removed"] + [data-yoyo~="removed"] {
+  margin-top: 14px;
+}
+[data-yoyo~="removed"] b {
+  font-weight: 500;
+  color: var(--yoyo-ink);
+}
+[data-yoyo~="removed"] li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}

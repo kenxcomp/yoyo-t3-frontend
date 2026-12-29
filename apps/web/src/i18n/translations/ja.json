@@ -8743,6 +8743,8 @@
   "040ba89b13b3e9ca": "The local service did not answer. Try again.",
   "d508ad06c5dace10": "Add a project on this Mac first.",
   "97911e73b1f56959": "The hub was not turned on",
+  "a9c64464f46abd31": "The conversation can't be opened",
+  "622d636446aa1ed1": "T3 Code doesn't know this conversation.",
   "c5e12057d5a50ed4": "Open Yoyo",
   "6299380f954608f7": "この環境に接続できませんでした。もう一度お試しください。",
   "697606d455431465": "このサインインリンクは不完全です",
@@ -21897,6 +21899,229 @@
   "819c3ca502415a0b": "ローカル環境は無効になっています。",
   "79183ccad52902e4": "ターミナルの入力",
   "44d5235a44eca3e1": "ターミナルのスクロールバック",
+  "a8f8cdf5064e1d12": "Not included",
+  "3c4c180f85e3e8c0": "Asked for cleanup",
+  "50b2c3120185b284": "Not recorded",
+  "f4d900a45dbc5733": "Cleaning up",
+  "583e5a7826328208": "Wrapped up",
+  "1c1ae483764974ba": "The target branch doesn't contain this work.",
+  "161b80783fb053bb": "the task's folder",
+  "a6f17de142e80da5": "Look again",
+  "89036e3cb8a3b0bc": "It couldn't be checked.",
+  "d0a8ebf47978fdd4": "This changed. Look again.",
+  "783dcd88f730cdf8": "The cleanup wasn't recorded. Its conversation says why.",
+  "48276a7bf87523d5": "Open conversation",
+  "c4b93e1bf252e765": "Some branches can't be listed",
+  "00df4ff36fa44f61": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": ["1 uncommitted file in ", { "i": 3, "v": "v" }] },
+        "other": [{ "i": 2, "v": "v" }, " uncommitted files in ", { "i": 3, "v": "v" }]
+      },
+      "t": "p"
+    }
+  },
+  "41d9b266aabdbd6c": "Go and confirm",
+  "4d07ccf6c0ed2f48": "Go and answer",
+  "db9753dbc89040e8": "The project groups can't be read right now.",
+  "873e999f7ae322aa": "This task is no longer listed.",
+  "adfac3e40001bb46": "No tasks yet",
+  "bc840949d9b6a9f1": "Say in the hub what you want to do. Its progress appears here.",
+  "90c8f80f05aecfaa": "New request",
+  "6994fd6c247ea455": "This list is incomplete.",
+  "28701cac8be531e8": [["task"], " needs your decision"],
+  "2ee9ebc60d4bce2a": "Some projects couldn't be read.",
+  "fad8420df04c727d": ["The records of ", ["repository"], " can't be read."],
+  "d253c334a4c485bf": "In progress",
+  "a70d21c7eb48fcc5": "See details",
+  "150bff7063328f5d": "Everything is moving",
+  "7bb8277a6873d008": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 task in progress, none is stuck." },
+        "other": [{ "i": 2, "v": "v" }, " tasks in progress, none is stuck."]
+      },
+      "t": "p"
+    }
+  },
+  "dea12a22e94edc02": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 task in progress." },
+        "other": [{ "i": 2, "v": "v" }, " tasks in progress."]
+      },
+      "t": "p"
+    }
+  },
+  "7c5a3071fb7d9f14": "Nothing needs you",
+  "dd53d9e2c064a15c": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 task has an unknown state." },
+        "other": [{ "i": 2, "v": "v" }, " tasks have an unknown state."]
+      },
+      "t": "p"
+    }
+  },
+  "ab74a8321414b13e": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 task is finished" },
+        "other": [{ "i": 2, "v": "v" }, " tasks are finished"]
+      },
+      "t": "p"
+    }
+  },
+  "2ab9dc7979c786cf": "Ready to wrap up",
+  "3c4561ef00c418e4": "Build output",
+  "0201947b05e9f8b3": "no known branch",
+  "cf018fe1d36dfda8": "Removed",
+  "01148a83ccbbdb3b": "Kept",
+  "75ec388767f99354": "Done",
+  "f6e6183b0660bc8c": "Now",
+  "a17bfab17cb7e984": "Not yet",
+  "8a703b8a93e89acc": "Commit",
+  "9a34aae084087b3b": "Run",
+  "6b5444bd68005366": "Wrap up",
+  "4f730f6e0f077117": "Steps",
+  "5faa5776ef150126": "Show details",
+  "7315822641b54c72": "Project groups",
+  "ecb840de2fc249ba": "Pull request",
+  "67332058a79e9433": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "Wrap up 1 finished task" },
+        "other": ["Wrap up ", { "i": 2, "v": "v" }, " finished tasks"]
+      },
+      "t": "p"
+    }
+  },
+  "5b883e3df22ccedd": "The code is merged. This only removes the temporary files they left.",
+  "40d1d5ddfb240eea": [{ "i": 1, "v": "v" }, " of ", { "i": 2, "v": "v" }, " wrapped up"],
+  "a60a80053c9775f3": "Start cleanup",
+  "5380abd37f141db6": "The cleanup checks each one again and keeps what it can't confirm. Files that Git ignores, and recorded branches of folders that no longer have them checked out, aren't listed here.",
+  "0116a6590fb75a34": "See what is removed",
+  "bc46369a7d0a417d": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": "Removes up to 1 temporary folder and the temporary branches of these tasks"
+        },
+        "other": [
+          "Removes up to ",
+          { "i": 2, "v": "v" },
+          " temporary folders and the temporary branches of these tasks"
+        ]
+      },
+      "t": "p"
+    }
+  },
+  "51ec5b5c58d1c956": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 simulator" },
+        "other": [{ "i": 2, "v": "v" }, " simulators"]
+      },
+      "t": "p"
+    }
+  },
+  "d1564b9001cc4d10": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 build output" },
+        "other": [{ "i": 2, "v": "v" }, " build outputs"]
+      },
+      "t": "p"
+    }
+  },
+  "1b4581d287416161": "A decision of the user is open.",
+  "01bd88ca2e169de1": "A command waits for the Dispatcher.",
+  "6e44e1a392517218": "A command is on hold.",
+  "ef06b0cfae28ab23": "The cleanup was requested and is not finished.",
+  "cb08f3b5ac052cb7": "A result is being handed over.",
+  "7f9dfed2769093fb": "The Worker is running.",
+  "29938ff6f37e5340": "The task is settled.",
+  "63e8db5687e6d0d4": "The task is finished.",
+  "66b9751f4133b0f2": "No record shows the current state.",
+  "ade73e5cee32e3cf": "The record of this task is damaged.",
+  "372eb5d188360b16": "It can't be wrapped up yet.",
+  "9dfa5fb0103f102d": "It ran on another machine.",
+  "bea5288caec80d5f": "Its folder is gone.",
+  "116f8cba0ef0de48": "Its records can't be read.",
+  "ac3b27ebbd213add": "Plan",
+  "30920fafcc9e8183": "Build",
+  "6e05da9af9517f7a": "Review",
+  "052f550f7f55847b": "Deliver",
+  "e8b69d9be58521b2": "Running",
+  "ae0cea63d5431ff4": "Finished",
+  "8bab10a76d4538d7": "Possible answers",
+  "2809aeaf6482b9b8": "Your answer",
+  "8ead165da1522a3f": "Or just say it",
+  "00c6d1810883ffc1": "Reply",
+  "58d2f89f470f1f63": "Dismissed",
+  "cd07a28247caeeb3": "Replaced by a newer one",
+  "ec4670e07613d372": "Not carried out",
+  "d1c03ad598cb21cf": "Done",
+  "8add4081e25298b3": "Answered",
+  "42fd2d9666c5b700": "In its conversation",
+  "11cf46b96578707b": "Needs a second confirmation",
+  "6c8dd84772abd0a2": "Waiting for your choice",
+  "ef5edd2b47698b04": "Waiting for your answer",
+  "070188e6cd810b46": ["Next: ", ["count"]],
+  "49c1c35a5eff12ff": ["Handled today: ", ["count"]],
+  "2547d88a1c3ceba4": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 answer is being carried out" },
+        "other": [{ "i": 2, "v": "v" }, " answers are being carried out"]
+      },
+      "t": "p"
+    }
+  },
+  "b1735ef704de6d46": "Some projects couldn't be read.",
+  "af06c01d81be8830": "Earlier entries are no longer kept.",
+  "327ea7123fcd9004": "Waiting in conversations",
+  "25f457f910ba96b7": "Recommended",
+  "a27972ed4af03600": "The project gave no reason.",
+  "34da868c728f597e": "This question is no longer open.",
+  "e40c93ee1d343509": "This question was closed elsewhere.",
+  "08a0d815ce140604": "Back to open items",
+  "429ff2a2e62454db": "What do you want to do?",
+  "e77f7f84a5a3a05f": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": { "t": "C2", "i": 2, "c": "1 project is connected." },
+        "other": [{ "i": 2, "v": "v" }, " projects are connected."]
+      },
+      "t": "p"
+    }
+  },
+  "1923a3dc8a6d2fc6": "One sentence is enough. The hub finds the right project.",
+  "e85356f77f969db4": "The hub is closed",
   "4f055b7adca24bc7": "Hub",
   "188738d0a2337fdf": "Groups",
   "b56a51d38d0b6113": "Review",
@@ -21918,7 +22143,53 @@
   "279bb8a78f1575dc": "All your projects in one place",
   "ea4a471028dbc1f1": "Decisions that need you line up here, one at a time.",
   "2c877887faedbc05": "Turn on the hub",
+  "89713743c47452fe": "The hub is working. You can confirm as soon as it is free.",
+  "9d1f3a05398b4a25": "Nothing was sent.",
+  "1317d3e8ccb72177": "T3 Code refused the message. Nothing was sent.",
+  "689ee4600df3e045": "It isn't clear whether the message arrived.",
+  "0cf3c829b5ccceea": "Not recorded yet.",
+  "702efdb2c7ab4e17": "T3 Code can't send right now. Nothing was sent.",
+  "152db6d6ba49a111": "This conversation can't receive messages. Nothing was sent.",
+  "d9b38533436a0d7e": "This conversation is waiting for you. Answer there first. Nothing was sent.",
+  "7dd0e358aecb068d": "Stopped messages are waiting in this conversation. Nothing was sent.",
+  "e6a697e5e7d9e056": "This conversation is busy. Try again in a moment. Nothing was sent.",
+  "09bb58bcb8fb23c9": "This question changed. Your answer wasn't used.",
+  "7dec20004b00b3b5": "The hub can't take this answer. Nothing was sent.",
+  "4e2ad739649faf6d": "The local service did not answer. Nothing was sent.",
+  "edd78c47c1b14844": "This Mac couldn't note the answer, so nothing was sent.",
+  "59ec4381a68a0deb": "This is longer than 2,000 characters.",
   "cce5d89557a949fa": "The hub can't be read right now.",
+  "c13ffa88377520f0": "This is handled in its conversation.",
+  "3e8b26679813dd70": "Only you can do this step, in its conversation.",
+  "7891839d0f4194a3": "The project is blocked and gives no choices.",
+  "6679e029424428b3": "Why you are asked",
+  "7b7e3831d6f608d7": "Why this recommendation",
+  "8a2ced058212241b": "Open original conversation",
+  "c38b5c9f4e2956ef": "New request",
+  "6f873a666d25ae5a": "For example: let checkout-web combine discount codes",
+  "250023cf0d7042ac": "Send",
+  "ae187d028fdfd300": "This question changed. Check it again before you confirm.",
+  "7d73963c5179d0a0": "Ask the hub to show it",
+  "61252499680df03f": "Answer again",
+  "cb83e14ad717d5f0": "Next question",
+  "6dfa94b55750bee5": "Another branch",
+  "175a2e41320ae796": "Line of work (optional)",
+  "494cc41c8f6d1312": "Open requests",
+  "37083ef8540a5f95": "Choose again",
+  "ebb441c8987ab633": "Continue",
+  "37e48e94d54d93e4": "Use this branch",
+  "233bc7ae8624ab1a": "The hub passed it on. Waiting for the project to accept it.",
+  "22ff76ca89ec0308": "Sent. Waiting for the hub to record it.",
+  "b72e1bf063506fd4": "An answer was already sent. Its text is in the conversation.",
+  "eb10951c03665d2a": "Sent. The hub's conversation has the details.",
+  "3892f96c8adab2bb": "The hub moved to another conversation before it recorded this answer.",
+  "efe64e6d32f5f03b": "This request is no longer listed.",
+  "739c2e75cde45e46": "The hub didn't record this answer. Its conversation says why.",
+  "b276a6e97c7daf21": "The hub didn't record this choice. Its conversation says why.",
+  "bee9dc58c11f917a": "The hub was asked to show it. Check its conversation.",
+  "43b858e87dbc2ec1": ["Answer to ", ["label"], " recorded"],
+  "3aa5fd67dbf205f5": "Back",
+  "2cb50d1ebce6e57a": "Confirm",
   "dbbb1bce70c5b443": "This part isn't built yet.",
   "72e044d8a1929a7d": "The Yoyo companion is not running, or it does not know this frontend folder. To start it, run this in the folder of the Yoyo frontend, with the path of the bridge:",
   "1db9bec75bf52134": "The file that leads to the companion can't be read.",

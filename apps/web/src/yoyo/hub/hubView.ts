@@ -1,16 +1,59 @@
 import type { HubItem } from "@t3tools/yoyo-link/hub";
 
-import type { YoyoHubSummary } from "../connection/model";
-import type { Delivery } from "../delivery/delivery";
+import { isHubFirstUse, type YoyoHubSummary } from "../connection/model";
+import { type Delivery, deliveryKey } from "../delivery/delivery";
 import type { ModulePlace } from "../modulePlace";
 
 /** What all revisions of an item share: `12` of `12:3`, `1-12` of `1-12:3`. */
 export const numberOf = (version: string): string => version.slice(0, version.lastIndexOf(":"));
 
+/** The hub's own label of a version: `#12`, or `#12 r2` from the second revision on. */
+export const labelOf = (version: string): string => {
+  const revision = version.slice(version.lastIndexOf(":") + 1);
+  return `#${numberOf(version)}${revision === "1" ? "" : ` r${revision}`}`;
+};
+
+export const splitSummary = (
+  summary: string,
+): { readonly title: string; readonly rest: string } => {
+  const [title = "", ...rest] = summary.trim().split(/\r\n|\r|\n/);
+  return { title: title.trim(), rest: rest.join("\n").trim() };
+};
+
+const AFTER_OPTION = /^[^\S\r\n\u2028\u2029]*(?:$|[\r\n\u2028\u2029]|\p{P})/u;
+
 /** The option that the recommendation names, counted from 1 as in the bridge. */
 export const recommendedOption = (
-  _item: Pick<HubItem, "options" | "recommendation">,
-): number | null => null;
+  item: Pick<HubItem, "options" | "recommendation">,
+): number | null => {
+  const said = item.recommendation?.trim() ?? "";
+  const named = item.options.flatMap((option, index) => {
+    const text = option.trim();
+    return text !== "" && said.startsWith(text) ? [{ number: index + 1, text }] : [];
+  });
+  const only = named.length === 1 ? named[0] : undefined;
+  return only !== undefined && AFTER_OPTION.test(said.slice(only.text.length)) ? only.number : null;
+};
+
+/** The open items in the order of the hub. */
+export const openItems = (hub: YoyoHubSummary): ReadonlyArray<HubItem> =>
+  hub.data === null ? [] : [...(hub.data.active ? [hub.data.active] : []), ...hub.data.queue];
+
+const ANSWERED: ReadonlySet<Delivery["phase"]["status"]> = new Set([
+  "sending",
+  "unknown",
+  "waiting",
+  "slow",
+  "recorded",
+]);
+
+/** An answer is on its way, so the item asks for nothing now. */
+export const isAnswered = (item: HubItem, deliveries: ReadonlyMap<string, Delivery>): boolean => {
+  const delivery = deliveries.get(deliveryKey.answer(item));
+  return (
+    item.pendingReply !== null || (delivery !== undefined && ANSWERED.has(delivery.phase.status))
+  );
+};
 
 export type HubPage =
   | {
@@ -23,10 +66,47 @@ export type HubPage =
   /** No open item is known, but a part of the lists is missing. */
   | { readonly page: "incomplete" };
 
+const UNREADABLE: ReadonlySet<YoyoHubSummary["status"]> = new Set([
+  "damaged",
+  "busy",
+  "error",
+  "conflict",
+  "uncertain",
+]);
+
+export const isUnreadable = (status: YoyoHubSummary["status"]): boolean => UNREADABLE.has(status);
+
 /** Which page the hub shows. `kept` is the number of the item that was shown last. */
-export const hubPage = (_input: {
+export const hubPage = ({
+  hub,
+  place,
+  kept,
+  deliveries,
+}: {
   readonly hub: YoyoHubSummary;
   readonly place: Pick<ModulePlace, "item" | "request">;
   readonly kept: string | null;
   readonly deliveries: ReadonlyMap<string, Delivery>;
-}): HubPage => ({ page: "unreadable" });
+}): HubPage => {
+  if (hub.status === "pending") return { page: "loading" };
+  if (isUnreadable(hub.status) || hub.data === null) return { page: "unreadable" };
+  if (isHubFirstUse(hub)) return { page: "never" };
+  if (hub.registration === "retired") return { page: "retired" };
+  if (hub.registration !== "active") return { page: "unreadable" };
+  if (place.request) return { page: "request" };
+
+  const items = openItems(hub);
+  const waits = (item: HubItem) => !isAnswered(item, deliveries);
+  const isRecorded = (item: HubItem) =>
+    deliveries.get(deliveryKey.answer(item))?.phase.status === "recorded";
+  const wanted = place.item === null ? null : numberOf(place.item);
+  const { active } = hub.data;
+  const item =
+    items.find((candidate) => numberOf(candidate.version) === wanted) ??
+    items.find((candidate) => numberOf(candidate.version) === kept && !isRecorded(candidate)) ??
+    (active !== null && (waits(active) || !items.some(waits)) ? active : undefined) ??
+    items.find(waits) ??
+    items[0];
+  if (item === undefined) return { page: hub.complete ? "quiet" : "incomplete" };
+  return { page: "item", item, others: items.filter((other) => other !== item) };
+};

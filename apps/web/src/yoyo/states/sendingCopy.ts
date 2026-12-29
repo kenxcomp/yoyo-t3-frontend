@@ -1,0 +1,38 @@
+import { msg } from "gt-react";
+
+import type { SubmitRefusal, SubmitResult } from "../delivery/delivery";
+import type { ClosedGate } from "../delivery/threads";
+
+export const HUB_WORKING = msg("The hub is working. You can confirm as soon as it is free.");
+export const CHECKING = msg("Checking…");
+export const NOTHING_SENT = msg("Nothing was sent.");
+export const NOT_SENT = msg("T3 Code refused the message. Nothing was sent.");
+export const UNCLEAR = msg("It isn't clear whether the message arrived.");
+export const NOT_RECORDED_YET = msg("Not recorded yet.");
+
+const GATES: Record<ClosedGate, string> = {
+  offline: msg("T3 Code can't send right now. Nothing was sent."),
+  thread_unavailable: msg("This conversation can't receive messages. Nothing was sent."),
+  waiting_for_user: msg(
+    "This conversation is waiting for you. Answer there first. Nothing was sent.",
+  ),
+  queue_held: msg("Stopped messages are waiting in this conversation. Nothing was sent."),
+  thread_busy: msg("This conversation is busy. Try again in a moment. Nothing was sent."),
+  hub_working: HUB_WORKING,
+};
+
+export const QUESTION_CHANGED = msg("This question changed. Your answer wasn't used.");
+const REFUSED_BY_HUB = msg("The hub can't take this answer. Nothing was sent.");
+
+const REFUSALS: Partial<Record<SubmitRefusal, string>> = {
+  state_changed: QUESTION_CHANGED,
+  target_moved: QUESTION_CHANGED,
+  no_answer: msg("The local service did not answer. Nothing was sent."),
+  not_recordable: msg("This Mac couldn't note the answer, so nothing was sent."),
+};
+
+/** Why a click has sent nothing. */
+export const whyNotSent = (
+  result: Extract<SubmitResult, { readonly status: "blocked" | "refused" }>,
+): string =>
+  result.status === "blocked" ? GATES[result.gate] : (REFUSALS[result.reason] ?? REFUSED_BY_HUB);

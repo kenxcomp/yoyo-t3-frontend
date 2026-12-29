@@ -10,50 +10,41 @@ import {
   useNewThreadHandler,
 } from "../hooks/useHandleNewThread";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { readProjects, useServerConfigs } from "../state/entities";
+import { readProjects, useQuietThreadShells, useServerConfigs } from "../state/entities";
 import { localEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { buildThreadRouteParams } from "../threadRoutes";
 import { useUiStateStore } from "../uiStateStore";
 import type { YoyoSessionState } from "./connection/model";
-import { MODULE_START, type ModuleContext } from "./modulePlace";
+import { useHubWorking, useYoyoDeliveries, type useYoyoSession } from "./connection/runtime";
+import type { ConversationTarget, ModuleContext } from "./modulePlace";
+import { placeOfSearch, yoyoSearch } from "./modulePlaceSearch";
 import { openHubDraft, showMissingProject } from "./openHubDraft";
+import { openThread, showNoConversation } from "./openThread";
+import type { YoyoModule } from "./shell/modules";
 import { useYoyoSupported } from "./useYoyoSupported";
 import { YoyoPage } from "./YoyoPage";
 
-const NOT_BUILT = {
-  status: "refused",
-  reason: "no_answer",
-  detail: null,
-  conversation: null,
-} as const;
-/** Stands in until the route connects the modules to the session. */
-const NO_MODULES: ModuleContext = {
-  place: MODULE_START,
-  deliveries: new Map(),
-  hubWorking: false,
-  threadTitle: () => null,
-  repositoryName: () => null,
-  actions: {
-    go: () => {},
-    openConversation: () => {},
-    refresh: () => {},
-    prepareAnswer: async () => NOT_BUILT,
-    submit: async () => NOT_BUILT,
-    checkAgain: async () => NOT_BUILT,
-    lookAgain: () => {},
-    lookAtCleanup: async () => NOT_BUILT,
-    startCleanup: async () => {},
-  },
-};
 const STARTING: YoyoSessionState = { status: "starting" };
 
-export interface YoyoRouteConnection {
-  readonly state: YoyoSessionState;
-  readonly setPageOpen: (open: boolean) => void;
-  readonly askAgain: () => void;
-  readonly reconnect: () => void;
-  readonly refreshHub: () => void;
-  readonly enableInstruction: () => Promise<string>;
-}
+export type YoyoRouteConnection = Pick<ReturnType<typeof useYoyoSession>, "state"> & {
+  readonly actions: Pick<
+    ReturnType<typeof useYoyoSession>["actions"],
+    | "setPageOpen"
+    | "askAgain"
+    | "reconnect"
+    | "refreshHub"
+    | "refreshGroups"
+    | "watchModule"
+    | "conversationOf"
+    | "prepareAnswer"
+    | "submit"
+    | "checkAgain"
+    | "lookAgain"
+    | "lookAtCleanup"
+    | "startCleanup"
+    | "enableInstruction"
+  >;
+};
 
 /** The hub runs on this machine, so its conversation starts in a project of this machine. */
 function readLocalProjectRef() {
@@ -76,6 +67,95 @@ function useVersionPending(): boolean {
   );
 }
 
+/** What the hub and the groups need beside the state of the session. */
+function useModules({ state, actions }: YoyoRouteConnection): ModuleContext {
+  const search = useSearch({ from: "/_chat/yoyo" });
+  const router = useRouter();
+  const navigate = useNavigate();
+  const environmentId = useAtomValue(localEnvironmentIdAtom);
+  const shells = useQuietThreadShells();
+  const deliveries = useYoyoDeliveries();
+  const view = "view" in state ? state.view : null;
+  const hubWorking = useHubWorking(view?.hub.data?.registration.threadId ?? null);
+  const titles = new Map(
+    shells
+      .filter((shell) => shell.environmentId === environmentId)
+      .map((shell) => [String(shell.id), shell.title.trim()]),
+  );
+  const names = new Map(
+    view?.contexts.repositories.map(({ repositoryId, name }) => [repositoryId, name]),
+  );
+
+  const openConversation = async (target: ConversationTarget) => {
+    const { href } = router.state.location;
+    const thread =
+      "thread" in target ? target.thread : await actions.conversationOf(target).catch(() => null);
+    if (thread === null) return showNoConversation();
+    await openThread({
+      target: thread,
+      environmentId,
+      navigate: (ref) => {
+        // Whoever left the page while it waited is not pulled away from the new place.
+        if (router.state.location.href !== href) return;
+        void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+      },
+    });
+  };
+
+  return {
+    place: placeOfSearch(search),
+    deliveries,
+    hubWorking,
+    threadTitle: (threadId) => titles.get(threadId) || null,
+    repositoryName: (repositoryId) => names.get(repositoryId) ?? null,
+    actions: {
+      go: (next, place) => void navigate({ to: "/yoyo", search: yoyoSearch(next, place) }),
+      openConversation: (target) => void openConversation(target),
+      refresh: () =>
+        void (search.view === "groups" ? actions.refreshGroups() : actions.refreshHub()),
+      prepareAnswer: actions.prepareAnswer,
+      submit: actions.submit,
+      checkAgain: actions.checkAgain,
+      lookAgain: (key) => void actions.lookAgain(key),
+      lookAtCleanup: actions.lookAtCleanup,
+      startCleanup: actions.startCleanup,
+    },
+  };
+}
+
+/** Tells the session, which outlives the page, whether it is open and which module is seen. */
+function useWatchedModule(supported: boolean, view: YoyoModule, connection: YoyoRouteConnection) {
+  const { actions } = connection;
+  const setPageOpen = useEffectEvent((open: boolean) => void actions.setPageOpen(open));
+  const watch = useEffectEvent((module: "hub" | "groups" | null) => {
+    void actions.watchModule(module);
+    // The groups name the hub's questions, and only the hub says whether it is turned on.
+    if (module === "groups") void actions.refreshHub();
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the session is not a part of React
+  useEffect(() => {
+    if (!supported) return;
+    setPageOpen(true);
+    return () => setPageOpen(false);
+  }, [supported]);
+
+  const module = view === "hub" || view === "groups" ? view : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the visibility and the focus of the window
+  useEffect(() => {
+    if (!supported) return;
+    const follow = () => watch(document.visibilityState === "visible" ? module : null);
+    follow();
+    document.addEventListener("visibilitychange", follow);
+    window.addEventListener("focus", follow);
+    return () => {
+      document.removeEventListener("visibilitychange", follow);
+      window.removeEventListener("focus", follow);
+      watch(null);
+    };
+  }, [supported, module]);
+}
+
 export function YoyoRoute({ connection }: { readonly connection: YoyoRouteConnection }) {
   const { view } = useSearch({ from: "/_chat/yoyo" });
   const router = useRouter();
@@ -84,36 +164,16 @@ export function YoyoRoute({ connection }: { readonly connection: YoyoRouteConnec
   const startThread = useNewThreadHandler();
   const supported = useYoyoSupported();
   const versionPending = useVersionPending();
-
-  const setPageOpen = useEffectEvent((open: boolean) => connection.setPageOpen(open));
-  const refreshHub = useEffectEvent(() => connection.refreshHub());
-  // The user may have turned the hub on in the conversation that this page opened.
-  const refreshKnownHub = useEffectEvent(() => {
-    if (connection.state.status === "ready") connection.refreshHub();
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the session, which outlives the page, whether the page is open and seen
-  useEffect(() => {
-    if (!supported) return;
-    const refreshIfVisible = () => {
-      if (document.visibilityState === "visible") refreshHub();
-    };
-    setPageOpen(true);
-    refreshKnownHub();
-    document.addEventListener("visibilitychange", refreshIfVisible);
-    window.addEventListener("focus", refreshIfVisible);
-    return () => {
-      document.removeEventListener("visibilitychange", refreshIfVisible);
-      window.removeEventListener("focus", refreshIfVisible);
-      setPageOpen(false);
-    };
-  }, [supported]);
+  const modules = useModules(connection);
+  useWatchedModule(supported, view, connection);
+  const { state, actions } = connection;
 
   const turnOnHub = async () => {
     const projectRef = readLocalProjectRef();
     if (projectRef === null) return showMissingProject();
     const { href } = router.state.location;
     await openHubDraft({
-      instruction: connection.enableInstruction,
+      instruction: actions.enableInstruction,
       projectRef,
       // Whoever left the page while it waited is not pulled away from the new place.
       startThread: (ref, options) =>
@@ -124,13 +184,13 @@ export function YoyoRoute({ connection }: { readonly connection: YoyoRouteConnec
   return (
     <YoyoPage
       supported={supported || versionPending}
-      state={supported ? connection.state : versionPending ? STARTING : null}
+      state={supported ? state : versionPending ? STARTING : null}
       view={view}
-      modules={NO_MODULES}
+      modules={modules}
       actions={{
-        selectView: (next) => void navigate({ to: "/yoyo", search: { view: next } }),
-        askAgain: connection.askAgain,
-        reconnect: connection.reconnect,
+        selectView: (next) => void navigate({ to: "/yoyo", search: yoyoSearch(next) }),
+        askAgain: () => void actions.askAgain(),
+        reconnect: () => void actions.reconnect(),
         turnOnHub,
         backToApp: () => void navigateToMainApp(),
       }}

@@ -1,0 +1,75 @@
+import { msg, useMessages } from "gt-react";
+
+import type { Delivery } from "../delivery/delivery";
+import {
+  NOT_RECORDED_YET,
+  NOT_SENT,
+  NOTHING_SENT,
+  QUESTION_CHANGED,
+  UNCLEAR,
+} from "../states/sendingCopy";
+
+export const PASSED_ON = msg("The hub passed it on. Waiting for the project to accept it.");
+const SENDING = msg("Sending…");
+const WAITING = msg("Sent. Waiting for the hub to record it.");
+const ALREADY_SENT = msg("An answer was already sent. Its text is in the conversation.");
+const REQUEST_SENT = msg("Sent. The hub's conversation has the details.");
+const MOVED = msg("The hub moved to another conversation before it recorded this answer.");
+const CLOSED = msg("This question was closed elsewhere.");
+const UNLISTED = msg("This request is no longer listed.");
+const ANSWER_LOST = msg("The hub didn't record this answer. Its conversation says why.");
+const CHOICE_LOST = msg("The hub didn't record this choice. Its conversation says why.");
+const SHOW_ASKED = msg("The hub was asked to show it. Check its conversation.");
+
+/** Nothing records these two, so a message that has arrived is all there is to say. */
+const FOLLOWED: Partial<Record<Delivery["kind"], string>> = {
+  show: SHOW_ASKED,
+  "new-request": REQUEST_SENT,
+};
+
+function textOf({ kind, phase }: Delivery): string | null {
+  switch (phase.status) {
+    case "sending":
+      return SENDING;
+    case "not_sent":
+      return NOT_SENT;
+    case "refused_now":
+      return NOTHING_SENT;
+    case "unknown":
+      return kind === "answer" && phase.canEnterAgain ? ALREADY_SENT : UNCLEAR;
+    case "waiting":
+      return (kind === "answer" || kind === "continue") && phase.passedOn
+        ? PASSED_ON
+        : (FOLLOWED[kind] ?? WAITING);
+    case "cleaning_up":
+      return WAITING;
+    case "slow":
+      return FOLLOWED[kind] ?? NOT_RECORDED_YET;
+    case "recorded":
+      return null;
+    case "not_recorded":
+      if (phase.reason === "hub_moved") return MOVED;
+      return kind === "continue" ? CHOICE_LOST : ANSWER_LOST;
+    case "outdated":
+      return phase.reason === "changed" ? QUESTION_CHANGED : CLOSED;
+    case "sent":
+      return REQUEST_SENT;
+    case "show_ended":
+      return SHOW_ASKED;
+    case "no_longer_listed":
+      return UNLISTED;
+  }
+}
+
+/** What is known about a sent message. */
+export function PhaseText({ delivery }: { readonly delivery: Delivery }) {
+  const m = useMessages();
+  const text = textOf(delivery);
+  if (text === null) return null;
+  return (
+    <>
+      {delivery.phase.status === "refused_now" ? <p>{delivery.phase.message}</p> : null}
+      <p>{m(text)}</p>
+    </>
+  );
+}

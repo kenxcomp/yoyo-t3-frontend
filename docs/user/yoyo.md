@@ -40,6 +40,34 @@ An approval lasts until the window reloads or closes. You also need a new one af
 
 **Turn on the hub** opens a new conversation with the text already in the message box. Nothing happens until you send it.
 
+## Answer what needs you
+
+The hub shows one open question at a time, with the others listed below it. Pick an answer or write your own, then choose **Reply**. If the project recommends an answer, it is already selected, but nothing is sent before you reply.
+
+Your answer goes to the hub's conversation as a normal message. The page then waits until the hub has recorded it. If that doesn't happen, the page says so and lets you open the conversation or answer again. It never sends an answer twice by itself.
+
+Some steps can't be undone from here, such as a merge. Yoyo then shows your answer once more and sends it only after you choose **Confirm**. You can't confirm while the hub is working on something else.
+
+Some questions can only be answered in their own conversation, for example when you have to compare images. **Open conversation** takes you there.
+
+## Start something new
+
+Choose **New request** and say in a sentence what you want. The hub finds the project for it. If it needs to know more, such as which project or branch to use, the request appears under **Open requests** with the choices.
+
+## Follow your projects
+
+**Groups** shows how far each task is, from the plan to the delivery. A task that needs your decision comes first and leads you to the place where you can answer. Open any task to see its steps, its pull request and its conversation.
+
+If some records can't be read, the page names the project. The rest of the list is still correct.
+
+## Wrap up finished tasks
+
+Finished tasks leave temporary folders and branches behind. Choose the row with the finished tasks to remove them together. Yoyo checks each task first and leaves out those whose work isn't in the target branch yet.
+
+Look at **See what is removed** before you start, and check the tasks that name uncommitted files. The numbers are an upper limit, because every task is checked again and anything uncertain is kept. Two things are not listed: files that Git ignores, and branches that a folder used earlier but no longer has checked out.
+
+The cleanup continues if you leave the page.
+
 ## If the connection is lost
 
 Running tasks continue, and you can still answer questions in their conversations. The page tries again every 30 seconds while it is open. **Show details** names the reason. If the companion is not running, install it again as above.
