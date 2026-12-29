@@ -72,6 +72,10 @@ export interface StartRequest {
 export interface RetryPlans {
   /** The conversations with a plan whose outcome is not known, in any window. */
   readonly open: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>;
+  /** Those of `open` whose look has ended without an answer. Nothing asks for them by itself. */
+  readonly unanswered: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>;
+  /** Looks for the outcome of the open plan of a conversation again. It never sends the plan. */
+  readonly lookAgain: (threadId: string) => Effect.Effect<void>;
   /** One session and one message. Interrupting the caller does not stop it. */
   readonly plan: (plan: RetryPlan) => Effect.Effect<PlanOutcome>;
   /** Sends the message of a session that exists. It never makes another session. */
@@ -291,6 +295,8 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
 
   const service: RetryPlans = {
     open: plans.open,
+    unanswered: plans.unanswered,
+    lookAgain: plans.lookAgain,
     plan: (plan) =>
       Effect.suspend(() => {
         const write = locks.take("retry", "session.plan");

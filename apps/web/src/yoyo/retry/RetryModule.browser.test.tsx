@@ -573,3 +573,41 @@ it("YX-04 a message that the look has not found can be sent again", async () => 
     expect.objectContaining({ sessionId, shownAttempt: 1 }),
   );
 });
+
+it("YX-04 a plan without an answer can be looked at again and stays locked", async () => {
+  const context = pageContext();
+  const data = { ...emptyRetry, runs: [run(1)] };
+  const models = modelsRead({ ...recordedModels, catalogStatus: "ok", catalog: [choice("alpha")] });
+  const threads = new Set([retryTarget.threadId]);
+  const view = (unansweredPlans: ReadonlySet<string>, openPlans: ReadonlySet<string> = threads) => (
+    <RetryModule
+      {...context.props({ retry: retryRead(data), models }, "pick", {
+        openPlans,
+        unansweredPlans,
+        localRounds: new Map([["run-1", { text: "Export the report", hasAttachments: false }]]),
+      })}
+    />
+  );
+  const look = Promise.withResolvers<void>();
+  context.targetActions.lookAtPlan.mockReturnValueOnce(look.promise);
+  await using screen = await render(view(new Set(["another-conversation"])));
+  await click(screen.getByRole("checkbox", { name: /alpha/ }));
+  const checking = screen.getByText("Checking the result…", { exact: true });
+  const unclear = screen.getByText("It isn't clear whether this took effect.", { exact: true });
+  await expect.element(checking).toBeVisible();
+  expect(button(screen, "Look again").query()).toBeNull();
+  await screen.rerender(view(threads));
+  await expect.element(unclear).toBeVisible();
+  expect(checking.query()).toBeNull();
+  await click(button(screen, "Look again"));
+  expect(context.targetActions.lookAtPlan.mock.calls).toEqual([[retryTarget.threadId]]);
+  await expect.element(checking).toBeVisible();
+  expect(button(screen, "Look again").query()).toBeNull();
+  await expect.element(button(screen, "Retry with 1 model")).toBeDisabled();
+  look.resolve();
+  await expect.element(unclear).toBeVisible();
+  await screen.rerender(view(new Set(), new Set()));
+  await expect.element(button(screen, "Retry with 1 model")).toBeEnabled();
+  expect(unclear.query()).toBeNull();
+  expect(context.targetActions.planRetry).not.toHaveBeenCalled();
+});

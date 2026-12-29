@@ -50,6 +50,11 @@ const yoyoWritesAtom = Atom.make(NO_WRITES).pipe(Atom.keepAlive, Atom.withLabel(
 const NO_PLANS: ReadonlySet<string> = new Set();
 const yoyoPlansAtom = Atom.make(NO_PLANS).pipe(Atom.keepAlive, Atom.withLabel("yoyo-open-plans"));
 
+const yoyoUnansweredPlansAtom = Atom.make(NO_PLANS).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("yoyo-unanswered-plans"),
+);
+
 /** Shows a state of the session to React. */
 const mirror = <A>(from: SubscriptionRef.SubscriptionRef<A>, to: Atom.Writable<A>) =>
   SubscriptionRef.changes(from).pipe(
@@ -70,6 +75,7 @@ const keepSession = Effect.gen(function* () {
   yield* Effect.forkScoped(mirror(session.deliveries.state, yoyoDeliveriesAtom));
   yield* Effect.forkScoped(mirror(session.writes.state, yoyoWritesAtom));
   yield* Effect.forkScoped(mirror(session.retryPlans.open, yoyoPlansAtom));
+  yield* Effect.forkScoped(mirror(session.retryPlans.unanswered, yoyoUnansweredPlansAtom));
   yield* mirror(session.state, yoyoSessionStateAtom);
 }).pipe(
   Effect.provide(
@@ -124,6 +130,7 @@ const yoyoActions = {
   prepareAdoption: (request: AdoptionRequest) =>
     inSession((session) => session.writes.prepareAdoption(request)),
   planRetry: (plan: RetryPlan) => inSession((session) => session.retryPlans.plan(plan)),
+  lookAtPlan: (threadId: string) => inSession((session) => session.retryPlans.lookAgain(threadId)),
   startRetry: (request: StartRequest) => inSession((session) => session.retryPlans.start(request)),
   loadUses: (target: ReviewTarget, offset: number) =>
     inSession((session) => session.readUses(target, offset)),
@@ -143,6 +150,10 @@ export const useYoyoWrites = (): ReadonlyMap<WriteModule, OpenWrite> =>
 
 /** The conversations with a plan of a retry whose outcome is not known. */
 export const useOpenRetryPlans = (): ReadonlySet<string> => useAtomValue(yoyoPlansAtom);
+
+/** Those of them whose look has ended without an answer. */
+export const useUnansweredRetryPlans = (): ReadonlySet<string> =>
+  useAtomValue(yoyoUnansweredPlansAtom);
 
 /** The conversations of this machine, as T3 lists them. */
 export const useLocalThreads = (): ReadonlyArray<LocalThread> => useAtomValue(localThreadsAtom);

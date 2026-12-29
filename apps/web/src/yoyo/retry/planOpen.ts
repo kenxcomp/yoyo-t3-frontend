@@ -1,6 +1,7 @@
 import { PlannedSession } from "@t3tools/yoyo-link/retry";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FiberSet from "effect/FiberSet";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -37,9 +38,12 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
 ) {
   const runFork = yield* FiberSet.makeRuntime<never>();
   const open = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set());
+  const unanswered = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set());
   /** The connection that was asked last. One that has not said it in time is not asked again. */
   const asked = new Map<string, BridgeConnection>();
   const running = new Set<string>();
+  /** The operations whose last look has ended without an answer. */
+  const ended = new Set<string>();
 
   /** Changes the row only while it is still this open plan. */
   const updateOpen = (key: string, operationId: string, change: (row: PlanRow) => PlanRow | null) =>
@@ -81,16 +85,49 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
     return Option.isSome(left) && left.value?.operationId !== operationId;
   });
 
+  /** False if the bridge has not said it in time. */
   const ask = Effect.fnUntraced(function* (environmentId: string, row: PlanRow) {
     const startedAt = yield* Clock.currentTimeMillis;
     for (let look = 0; ; look += 1) {
-      if (yield* askOnce(environmentId, row)) return;
+      if (yield* askOnce(environmentId, row)) return true;
       const delay = pendingDelay(look);
       const now = yield* Clock.currentTimeMillis;
-      if (now + delay - startedAt > PENDING_LIMIT_MS) return;
+      if (now + delay - startedAt > PENDING_LIMIT_MS) return false;
       yield* Effect.sleep(delay);
     }
   });
+
+  const startLook = (environmentId: string, row: PlanRow) => {
+    const { operationId } = row;
+    const bridge = connection.ready()?.bridge;
+    if (bridge !== undefined) asked.set(operationId, bridge);
+    running.add(operationId);
+    ended.delete(operationId);
+    return runFork(
+      ask(environmentId, row).pipe(
+        Effect.catchDefect(() =>
+          Effect.logError("A look at a Yoyo retry plan failed unexpectedly.").pipe(
+            Effect.as(false),
+          ),
+        ),
+        Effect.map((isSettled) => {
+          running.delete(operationId);
+          if (!isSettled) ended.add(operationId);
+        }),
+        Effect.andThen(sync),
+      ),
+    );
+  };
+
+  const show = (
+    ref: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>,
+    plans: ReadonlyArray<PlanRow>,
+  ) => {
+    const next = new Set(plans.map(({ threadId }) => threadId));
+    return isSameSet(next, SubscriptionRef.getUnsafe(ref))
+      ? Effect.void
+      : SubscriptionRef.set(ref, next);
+  };
 
   const sync: Effect.Effect<void> = Effect.gen(function* () {
     const environmentId = yield* threads.environmentId;
@@ -99,31 +136,36 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
     const unsettled = [...all.value].flatMap(([key, row]) =>
       key === planKey(environmentId, row.threadId) ? [row] : [],
     );
-    const next = new Set(unsettled.map(({ threadId }) => threadId));
-    if (!isSameSet(next, SubscriptionRef.getUnsafe(open))) yield* SubscriptionRef.set(open, next);
     const bridge = connection.ready()?.bridge;
-    if (bridge === undefined) return;
-    for (const row of unsettled) {
+    for (const row of bridge === undefined ? [] : unsettled) {
       const { operationId } = row;
       const isAsked = running.has(operationId) || asked.get(operationId) === bridge;
-      if (isAsked || isOwn(operationId)) continue;
-      running.add(operationId);
-      asked.set(operationId, bridge);
-      runFork(
-        ask(environmentId, row).pipe(
-          Effect.catchDefect(() =>
-            Effect.logError("A look at a Yoyo retry plan failed unexpectedly."),
-          ),
-          Effect.andThen(Effect.sync(() => running.delete(operationId))),
-          Effect.andThen(sync),
-        ),
-      );
+      if (!isAsked && !isOwn(operationId)) startLook(environmentId, row);
     }
+    yield* show(open, unsettled);
+    yield* show(
+      unanswered,
+      unsettled.filter(({ operationId }) => ended.has(operationId)),
+    );
+  });
+
+  /** Asks for the stored operation of this conversation once more. It only reads. */
+  const lookAgain = Effect.fnUntraced(function* (threadId: string) {
+    const environmentId = yield* threads.environmentId;
+    const all = yield* rows.all.pipe(Effect.option);
+    if (environmentId === null || Option.isNone(all)) return;
+    const row = all.value.get(planKey(environmentId, threadId));
+    const isLooking = row !== undefined && (running.has(row.operationId) || isOwn(row.operationId));
+    const look = row === undefined || isLooking ? null : startLook(environmentId, row);
+    yield* sync;
+    if (look !== null) yield* Fiber.await(look);
   });
 
   return {
     open,
+    unanswered,
     sync,
+    lookAgain,
     settle,
     updateOpen,
   };

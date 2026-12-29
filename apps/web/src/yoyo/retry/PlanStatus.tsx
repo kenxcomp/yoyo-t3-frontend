@@ -1,8 +1,10 @@
 import { T, useMessages } from "gt-react";
+import { useState } from "react";
 
 import { whyNotSent } from "../states/sendingCopy";
 import { StateActions } from "../states/StatePage";
-import { StatusText } from "../ui/ModuleFrame";
+import { WriteStatus } from "../target/WriteStatus";
+import { keepFocusInModule, StatusText } from "../ui/ModuleFrame";
 import { YoyoButton } from "../ui/YoyoButton";
 import type { RetryPageProps } from "./RetryModule";
 import type { Planning } from "./usePlan";
@@ -12,9 +14,28 @@ export function PlanStatus(props: RetryPageProps & { readonly planning: Planning
   const m = useMessages();
   const { planning, retryWrites: writes } = props;
   const { refusal, found } = planning;
+  const { threadId } = props.conversation;
+  // The session answers the click later, and until then the page must not offer it again.
+  const [looking, setLooking] = useState<string | null>(null);
   // The write itself says so while it is open here.
   if (writes.isPlanOpen && writes.writing.open === undefined) {
-    return (
+    return props.unansweredPlans.has(threadId) && looking !== threadId ? (
+      <WriteStatus
+        writing={{
+          open: { action: "session.plan", phase: "unknown" },
+          outcome: null,
+          isBusy: false,
+          lookAgain: () => {
+            setLooking(threadId);
+            keepFocusInModule();
+            void props.targetActions
+              .lookAtPlan(threadId)
+              .catch(() => null)
+              .then(() => setLooking(null));
+          },
+        }}
+      />
+    ) : (
       <StatusText>
         <p>
           <T>Checking the result…</T>

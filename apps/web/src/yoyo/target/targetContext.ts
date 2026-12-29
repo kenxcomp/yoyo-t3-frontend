@@ -33,6 +33,8 @@ export interface TargetActions {
   readonly lookAtWrite: (module: WriteModule) => Promise<WriteOutcome>;
   readonly prepareAdoption: (request: AdoptionRequest) => Promise<AdoptionLook>;
   readonly planRetry: (plan: RetryPlan) => Promise<PlanOutcome>;
+  /** Looks for the outcome of the open plan of this conversation again. Ends with the look. */
+  readonly lookAtPlan: (threadId: string) => Promise<void>;
   readonly startRetry: (request: StartRequest) => Promise<StartResult>;
   /** The uses of the standing rules from an offset on. Null without a readable answer. */
   readonly loadUses: (target: ReviewTarget, offset: number) => Promise<BridgeAudit["usage"] | null>;
@@ -50,6 +52,8 @@ export interface TargetContext {
   readonly writes: ReadonlyMap<WriteModule, OpenWrite>;
   /** Conversations with a plan of a retry whose outcome is not known. */
   readonly openPlans: ReadonlySet<string>;
+  /** Those of them whose look has ended without an answer. */
+  readonly unansweredPlans: ReadonlySet<string>;
   /** T3's own copy of the shown conversation, by run ID. */
   readonly localRounds: ReadonlyMap<string, LocalRound>;
   readonly targetActions: TargetActions;

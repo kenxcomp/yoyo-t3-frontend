@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { retryInstruction } from "@t3tools/yoyo-link/retry";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
@@ -426,5 +427,55 @@ it.effect("YX-04 the open plan keeps the folder until the session has a row of i
     expect([...w.plans.rows.keys()]).toEqual([own]);
     expect(yield* start(w, "planned-1")).toEqual({ status: "moved" });
     expect(w.bridge.journal.posts).toHaveLength(1);
+  }),
+);
+
+it.effect("YX-04 a stored plan without an answer stays locked until a look by hand finds it", () =>
+  Effect.gen(function* () {
+    const world = worldOf();
+    const { journal } = world.bridge;
+    const first = yield* openWindow(world);
+    const posted = yield* Deferred.make<void>();
+    journal.controls.pending = true;
+    journal.controls.afterPost = (_, response) => {
+      Deferred.doneUnsafe(posted, Effect.void);
+      return response;
+    };
+    const inFlight = yield* first.session.retryPlans
+      .plan(plan)
+      .pipe(Effect.forkScoped({ startImmediately: true }));
+    yield* awaitWrite(posted, inFlight);
+    yield* first.session.release;
+    const { folder, operationId } = world.plans.rows.get(key)!;
+    journal.finish(operationId);
+    journal.controls.unreadableOperation = true;
+    const otherKey = planKey(environment, "thread-old");
+    const other = { ...world.plans.rows.get(key)!, threadId: "thread-old", operationId: "other" };
+    world.plans.rows.set(otherKey, other);
+
+    const reload = yield* openWindow(world);
+    const { retryPlans } = reload.session;
+    expect(yield* SubscriptionRef.get(retryPlans.unanswered)).toEqual(new Set());
+    yield* TestClock.adjust("5 minutes");
+    const both = new Set([threadId, "thread-old"]);
+    expect(yield* SubscriptionRef.get(retryPlans.unanswered)).toEqual(both);
+    expect(yield* SubscriptionRef.get(retryPlans.open)).toEqual(both);
+    expect(yield* retryPlans.plan(plan)).toEqual({ status: "busy" });
+
+    journal.controls.unreadableOperation = false;
+    yield* retryPlans.lookAgain(threadId);
+    expect(yield* SubscriptionRef.get(retryPlans.unanswered)).toEqual(new Set(["thread-old"]));
+    expect(yield* SubscriptionRef.get(retryPlans.open)).toEqual(new Set(["thread-old"]));
+    expect(world.plans.rows).toEqual(
+      new Map([
+        [otherKey, other],
+        [
+          sessionKey(environment, threadId, "planned-1"),
+          expect.objectContaining({ operationId, folder, sessionId: "planned-1" }),
+        ],
+      ]),
+    );
+    expect(journal.posts).toHaveLength(1);
+    expect(world.threads.sends).toHaveLength(0);
   }),
 );
