@@ -258,6 +258,8 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     const isReserved = yield* reserve(key, row).pipe(
       Effect.mapError((): PlanOutcome => ({ status: "not_recordable" })),
     );
+    // This click has planned nothing, so the end of the other plan is worth saying here too.
+    if (!isReserved) plans.endClick(threadId);
     yield* plans.sync;
     if (!isReserved) return { status: "busy" };
     if ((yield* places.folderNow(threadId)) !== folder) {
@@ -326,9 +328,8 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     const outcome = yield* planNow(plan, write).pipe(
       Effect.catch((ended) => Effect.succeed(ended)),
     );
-    // The answer to such a click can only come later, or belongs to another plan.
-    const isOpen = outcome.status === "unknown" || outcome.status === "busy";
-    if (!isOpen) plans.endClick(plan.target.threadId);
+    // The answer to an unknown one can only come later.
+    if (outcome.status !== "unknown") plans.endClick(plan.target.threadId);
     return outcome;
   });
 

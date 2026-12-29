@@ -548,8 +548,10 @@ it.effect("YX-04 a stored plan without an answer stays locked until a look by ha
     yield* retryPlans.lookAgain(threadId);
     expect(yield* SubscriptionRef.get(retryPlans.unanswered)).toEqual(new Set(["thread-old"]));
     expect(yield* SubscriptionRef.get(retryPlans.open)).toEqual(new Set(["thread-old"]));
-    // The click here has planned nothing, so this is not its end.
-    expect(yield* SubscriptionRef.get(retryPlans.settled)).toEqual(new Map());
+    // The click here has planned nothing, so the page says how the stored plan has ended.
+    expect(yield* SubscriptionRef.get(retryPlans.settled)).toEqual(
+      new Map([[threadId, { is: "session", sessionId: "planned-1" }]]),
+    );
     expect(world.plans.rows).toEqual(
       new Map([
         [otherKey, other],
