@@ -10,7 +10,7 @@ import { environment } from "../connection/testkit/businessPorts";
 import {
   awaitWrite,
   holdResponse,
-  openWindow as openBusinessWindow,
+  openWindowOn,
   wireError,
   worldOf,
 } from "../connection/testkit/businessSession";
@@ -36,7 +36,7 @@ const key = planKey(environment, threadId);
 const openWindow = Effect.fn("PlanRetryTest.openWindow")(function* (
   world: ReturnType<typeof worldOf>,
 ) {
-  const w = yield* openBusinessWindow(world);
+  const w = yield* openWindowOn(world, retryTarget);
   w.test.setFacts(
     Effect.succeed({
       catalog,

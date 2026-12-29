@@ -38,6 +38,8 @@ it.effect.each([
     const prepared = { ...session, outcome: null, candidates: statusOf("pending") };
     journal.data.retry = { ...retryFixture, sessions: [prepared] };
     yield* w.accept(submission);
+    // The look right after the send still sees the prepared session.
+    yield* TestClock.adjust("1 second");
     const endedAt = yield* Clock.currentTimeMillis;
     w.threads.behavior.find = () => ({ status: "found", text, run: { state: "ended", endedAt } });
     journal.data.retry = {
@@ -77,6 +79,8 @@ it.effect("YD-14 a reload reuses the retry message identity when the outcome is 
     yield* w.accept(submission);
     yield* w.session.release;
     const reload = yield* openWindow(w);
+    // Only a look for the message permits entering the same attempt again.
+    yield* TestClock.adjust("10 seconds");
     w.threads.behavior.send = () => Effect.void;
     yield* reload.accept({ ...submission, shownAttempt: 1 });
     expect(w.threads.sends).toEqual([w.threads.sends[0], w.threads.sends[0]]);

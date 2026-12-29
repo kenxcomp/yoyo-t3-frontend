@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
 import { groupOf, taskOf } from "../connection/testkit/businessFixtures";
-import { openWindow, worldOf } from "../connection/testkit/businessSession";
+import { openWindowOn, worldOf } from "../connection/testkit/businessSession";
 import { bridgeContexts, service } from "../connection/testkit/fixtures";
 import { checkoutId, modelsTarget, threadId } from "../connection/testkit/moduleFixtures";
 import type { ModelsWrite } from "../writes/write";
@@ -88,7 +88,7 @@ it.effect.each([
   "YT-01 moved or closed Worker group stops the task write ($leadThreadId, $status)",
   (replacement) =>
     Effect.gen(function* () {
-      const w = yield* openWindow(worldOf());
+      const w = yield* openWindowOn(worldOf(), modelsTarget);
       const { journal } = w.bridge;
       w.bridge.state.groups = groups;
       yield* w.session.refreshGroups;
@@ -122,13 +122,12 @@ it.effect.each([
 
 it.effect("YT-02 rechecks the conversation role before a project model write", () =>
   Effect.gen(function* () {
-    const w = yield* openWindow(worldOf());
+    const w = yield* openWindowOn(worldOf(), modelsTarget);
     const { journal } = w.bridge;
     journal.data.models = {
       ...journal.data.models,
       scope: { threadId, threadScope: group.groupId, role: "lead" },
     };
-    yield* w.session.watchTargets([modelsTarget]);
     yield* w.session.refreshTargets([modelsTarget]);
     journal.data.models = {
       ...journal.data.models,

@@ -9,6 +9,7 @@ import {
   awaitWrite,
   holdResponse,
   openWindow,
+  openWindowOn,
   worldOf,
 } from "../connection/testkit/businessSession";
 import { service } from "../connection/testkit/fixtures";
@@ -43,7 +44,7 @@ const modelSave = {
 
 it.effect("YW-01 simultaneous clicks and a click during the read after the write send once", () =>
   Effect.gen(function* () {
-    const w = yield* openWindow(worldOf());
+    const w = yield* openWindowOn(worldOf(), reviewTarget);
     const { journal } = w.bridge;
     const post = yield* holdResponse();
     const read = yield* holdResponse();
@@ -70,7 +71,7 @@ it.effect.each([false, true])(
   "YW-02 repeats the identical operation after a lost answer, arrived=%s",
   (arrived) =>
     Effect.gen(function* () {
-      const w = yield* openWindow(worldOf());
+      const w = yield* openWindowOn(worldOf(), reviewTarget);
       const { journal } = w.bridge;
 
       const lose = () => {
@@ -111,7 +112,7 @@ it.effect.each(["done", "no_record", "unknown"] as const)(
   "YW-03 a new instance looks up a lost operation and yields %s",
   (status) =>
     Effect.gen(function* () {
-      const w = yield* openWindow(worldOf());
+      const w = yield* openWindowOn(worldOf(), reviewTarget);
       const { journal } = w.bridge;
       const switchBridge = () => {
         w.bridge.state.instanceId = "bridge-second";
@@ -141,7 +142,7 @@ it.effect(
   "YW-03 a pending operation stops waiting at five minutes and keeps its module locked",
   () =>
     Effect.gen(function* () {
-      const w = yield* openWindow(worldOf());
+      const w = yield* openWindowOn(worldOf(), reviewTarget);
       const { journal } = w.bridge;
       journal.controls.pending = true;
       const entered = yield* Deferred.make<void>();
@@ -176,7 +177,7 @@ it.effect(
 
 it.effect("YW-04 a revision refusal rereads and the next click uses a fresh operation", () =>
   Effect.gen(function* () {
-    const w = yield* openWindow(worldOf());
+    const w = yield* openWindowOn(worldOf(), reviewTarget);
     const { journal } = w.bridge;
     journal.controls.beforePost = () => {
       journal.revisions.audit = "audit-changed";
@@ -252,7 +253,7 @@ it.effect.each(["missing", "expired"] as const)(
   "YW-06 %s catalog keeps model changes off",
   (status) =>
     Effect.gen(function* () {
-      const w = yield* openWindow(worldOf());
+      const w = yield* openWindowOn(worldOf(), modelsTarget);
       const { journal } = w.bridge;
       const start = w.test.calls.length;
       if (status === "missing") w.test.setFacts(Effect.succeed({ catalog: null, runs: [] }));
@@ -276,7 +277,7 @@ it.effect.each(["missing", "expired"] as const)(
 
 it.effect("YW-06 runs alone save a moment and a slow pending write keeps the connection", () =>
   Effect.gen(function* () {
-    const w = yield* openWindow(worldOf());
+    const w = yield* openWindowOn(worldOf(), retryTarget);
     const { journal } = w.bridge;
     const run = journal.data.retry.runs.at(-1)!;
     w.test.setFacts(

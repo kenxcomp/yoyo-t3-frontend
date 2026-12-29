@@ -11,6 +11,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { Submission, SubmitResult } from "../../delivery/delivery";
 import { submissionKey } from "../../delivery/delivery";
 import { MessageNotConfirmed } from "../../delivery/threads";
+import type { ModuleTarget } from "../../target/target";
 import { fakeBusinessBridge } from "./businessBridge";
 import { fakeThreads, memoryAttempts, memoryPlans } from "./businessPorts";
 import { harness, ready } from "./sessionHarness";
@@ -42,6 +43,17 @@ export const openWindow = Effect.fn("BusinessSession.openWindow")(function* (
     expect(yield* submit(submission)).toEqual({ status: "sent" });
   });
   return { ...world, test, paired, session, submit, phase, accept };
+});
+
+/** The page shows this target and has read it. Without that a write is refused. */
+export const openWindowOn = Effect.fn("BusinessSession.openWindowOn")(function* (
+  world: ReturnType<typeof worldOf>,
+  target: ModuleTarget,
+) {
+  const window = yield* openWindow(world);
+  yield* window.session.watchTargets([target]);
+  yield* window.session.refreshTargets([target]);
+  return window;
 });
 
 export const answerTo = (
