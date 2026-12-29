@@ -21,7 +21,7 @@ import { messageIdentity } from "./identity";
 import { prepareReply, prepareSettle, readMessage, refused } from "./instructions";
 import type { ModuleAccess } from "./moduleAccess";
 import { endOf } from "./rules";
-import { type Subject, subjectOf, taskOf } from "./subject";
+import { type ClickedRequest, type Subject, subjectOf, taskOf } from "./subject";
 import {
   knownHubTarget,
   needsIdleHub,
@@ -29,6 +29,7 @@ import {
   requireLead,
   requireOpenGate,
   type Target,
+  withCurrentRepository,
 } from "./targets";
 import { YoyoThreads } from "./threads";
 import { ownRows, type Track, type Tracks, withEnd } from "./tracks";
@@ -39,6 +40,8 @@ const ALREADY: SubmitResult = { status: "already" };
 const SENT: SubmitResult = { status: "sent" };
 
 const isSameRow = Schema.toEquivalence(Schema.NullOr(AttemptRow));
+
+const isOpenRow = ({ row }: { readonly row: AttemptRow }) => row.ended === null;
 
 /** Whether the page offers the form again for an attempt that has not ended. */
 const isOffered = ({ row, isEnding, delivery: { phase } }: Track, current: AttemptRow) =>
@@ -208,7 +211,7 @@ export const makeSubmission = Effect.fnUntraced(function* (
         return yield* showRow(environmentId, key, row);
     }
     const others = yield* otherCleanups(environmentId, key);
-    const openCleanup = others.find((other) => other.row.ended === null);
+    const openCleanup = others.find(isOpenRow);
     if (openCleanup !== undefined) {
       return yield* showRow(environmentId, openCleanup.key, openCleanup.row);
     }
@@ -218,9 +221,10 @@ export const makeSubmission = Effect.fnUntraced(function* (
     const isAgain = row !== null && row.ended === null;
     const attempt = row === null ? 1 : isAgain ? row.attempt : row.attempt + 1;
     const identity = yield* messageIdentity(environmentId, key, attempt);
-    const requestState = submission.kind === "continue" ? submission.request.state : "choosing";
+    const clickedRequest: ClickedRequest =
+      submission.kind === "continue" ? submission.request : { state: "choosing" };
     if (cleanup === null) {
-      yield* requireHub(modules, target, subject, requestState);
+      yield* requireHub(modules, target, subject, clickedRequest);
     } else {
       const hasEarlier = row !== null || others.length > 0;
       yield* requireLead(modules, cleanup, target.threadId, hasEarlier);
@@ -235,14 +239,24 @@ export const makeSubmission = Effect.fnUntraced(function* (
     const next: AttemptRow = { attempt, ...target, ...identity, sentAt: now, ended: null };
     const reserved = yield* writeRow(stored, row, next);
     if (!reserved.isWritten) return yield* showRow(environmentId, key, reserved.row);
+    if (cleanup !== null && !isAgain) {
+      // A row has its own lock, but the task takes one message whatever its preview was. Every
+      // window reserves before it looks, so of two at the same time at least one sees the other.
+      const rival = (yield* otherCleanups(environmentId, key)).find(isOpenRow);
+      if (rival !== undefined) {
+        yield* store.update(stored, withEnd(next, "not_sent")).pipe(Effect.ignore);
+        return yield* showRow(environmentId, rival.key, rival.row);
+      }
+    }
     // After an unknown outcome T3 may have the earlier text of this attempt, so none is claimed.
     const isTextKnown = !isAgain || before?.delivery.phase.status !== "unknown";
     const track = tracks.begin({
       environmentId,
       key,
-      requestState,
+      clickedRequest,
       needsIdleHub: needsIdle,
       cleanup,
+      enteredAgain: isTextKnown ? null : message.text,
       row: next,
       text: isTextKnown ? message.text : null,
       phase: { status: "sending" },
@@ -264,14 +278,15 @@ export const makeSubmission = Effect.fnUntraced(function* (
         return yield* Effect.fail(refused("target_moved"));
       }
       yield* requireOpenGate(threads, row.threadId, track.needsIdleHub);
-      yield* requireHub(modules, row, subject, track.requestState);
+      yield* requireHub(modules, row, subject, track.clickedRequest);
     } else {
       yield* requireOpenGate(threads, row.threadId, false);
-      const { preview } = yield* prepareSettle(modules, cleanup);
-      if (deliveryKey.settle(cleanup, preview) !== track.delivery.key) {
+      const current = yield* withCurrentRepository(modules, cleanup);
+      const { preview } = yield* prepareSettle(modules, current);
+      if (deliveryKey.settle(current, preview) !== track.delivery.key) {
         return yield* Effect.fail({ status: "cleanup_changed", preview } as const);
       }
-      yield* requireLead(modules, cleanup, row.threadId, false);
+      yield* requireLead(modules, current, row.threadId, false);
     }
     yield* requireOpenGate(threads, row.threadId, track.needsIdleHub);
   });
@@ -287,7 +302,10 @@ export const makeSubmission = Effect.fnUntraced(function* (
     const track = tracks.get(key);
     if (track === null || !isUnknown(track)) return ALREADY;
     const lookup = yield* follower.lookFor(track);
-    if (lookup.status === "found") return SENT;
+    if (lookup.status === "found") {
+      yield* follower.lookAgain(key);
+      return SENT;
+    }
     const { text } = track.delivery;
     if (text === null) {
       if (isUnknown(track)) {

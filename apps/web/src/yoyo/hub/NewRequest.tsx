@@ -38,6 +38,14 @@ export function NewRequest(props: {
   const delivery = currentRequest(deliveries, request.id);
   const own = request.id === null ? undefined : deliveries.get(deliveryKey.newRequest(request.id));
   const status = delivery?.phase.status;
+  // The same request after a reload, so T3 must be able to tell that it is not a second one.
+  const enteredAgain =
+    delivery !== undefined &&
+    "newRequest" in delivery.about &&
+    delivery.phase.status === "unknown" &&
+    delivery.phase.canEnterAgain
+      ? delivery.about.newRequest
+      : null;
   const isOwnSent = own?.phase.status === "sent";
   const text = isOwnSent ? "" : request.text;
   const canType =
@@ -45,7 +53,7 @@ export function NewRequest(props: {
     status === "sent" ||
     status === "not_sent" ||
     status === "refused_now" ||
-    (delivery.phase.status === "unknown" && delivery.phase.canEnterAgain);
+    enteredAgain !== null;
   // The next request has begun, so the state of the last one steps back.
   const isShown = delivery !== undefined && !(status === "sent" && text !== "");
 
@@ -57,7 +65,7 @@ export function NewRequest(props: {
   const send = async () => {
     if (sending.isBusy || !canSendText(text)) return;
     // A refused message keeps its ID, so that T3 can tell the attempts of one request apart.
-    const id = request.id === null || isOwnSent ? randomUUID() : request.id;
+    const id = enteredAgain ?? (isOwnSent ? null : request.id) ?? randomUUID();
     changeMemory((memory) => ({ ...memory, request: { id, text } }));
     await sending.submit({
       kind: "new-request",

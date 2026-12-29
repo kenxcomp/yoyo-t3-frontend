@@ -1,5 +1,5 @@
 import type { ProjectGroup, GroupTask } from "@t3tools/yoyo-link/groups";
-import type { BridgeHub } from "@t3tools/yoyo-link/hub";
+import type { BridgeHub, HubRequest } from "@t3tools/yoyo-link/hub";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -54,6 +54,24 @@ export const taskOf = (key: string): string | null => {
 
 /** `12` of `12:1`, `1-12` of `1-12:2`: the number stays when an item or a request changes. */
 export const numberOf = (version: string): string => version.slice(0, version.lastIndexOf(":"));
+
+/** How a request was listed at the click. */
+export interface ClickedRequest {
+  readonly state: HubRequest["state"];
+  /** Undefined after a reload. */
+  readonly continuation?: HubRequest["continuation"];
+}
+
+const asksForChoice = ({ continuation }: Pick<ClickedRequest, "continuation">): boolean =>
+  continuation === "choose" || continuation === "branch";
+
+/** "Continue" has led to the first question, which leaves the version and the state as they were. */
+export const hasNewQuestion = (clicked: ClickedRequest, now: HubRequest): boolean =>
+  clicked.continuation === "resume" && asksForChoice(now);
+
+/** The hub refuses a queued choice for a request that has changed. */
+export const isChoiceForIdleHub = (request: HubRequest): boolean =>
+  asksForChoice(request) && !request.version.endsWith(":1");
 
 /** The number of a label: `12` of `#12 r2`. */
 export const labelNumber = (label: string): string => label.replace(/^#/, "").split(" ")[0] ?? "";

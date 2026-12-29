@@ -20,6 +20,14 @@ const ANSWER_LOST = msg("The hub didn't record this answer. Its conversation say
 const CHOICE_LOST = msg("The hub didn't record this choice. Its conversation says why.");
 const SHOW_ASKED = msg("The hub was asked to show it. Check its conversation.");
 
+/** T3 took the last click for an attempt that it may already have with another text. */
+const EARLIER: Partial<Record<Delivery["kind"], string>> = {
+  answer: msg("An answer was already sent. Its text is in the conversation."),
+  continue: msg("A choice was already sent. Its text is in the conversation."),
+  "new-request": msg("A request was already sent. Its text is in the conversation."),
+};
+const HAS_ARRIVED: ReadonlySet<Delivery["phase"]["status"]> = new Set(["waiting", "slow", "sent"]);
+
 /** Nothing records these two, so a message that has arrived is all there is to say. */
 const FOLLOWED: Partial<Record<Delivery["kind"], string>> = {
   show: SHOW_ASKED,
@@ -65,10 +73,13 @@ export function PhaseText({ delivery }: { readonly delivery: Delivery }) {
   const m = useMessages();
   const text = textOf(delivery);
   if (text === null) return null;
+  const isEarlier = delivery.isEarlierText === true && HAS_ARRIVED.has(delivery.phase.status);
+  const earlier = isEarlier ? EARLIER[delivery.kind] : undefined;
   return (
     <>
       {delivery.phase.status === "refused_now" ? <p>{delivery.phase.message}</p> : null}
       <p>{m(text)}</p>
+      {earlier === undefined ? null : <p>{m(earlier)}</p>}
     </>
   );
 }

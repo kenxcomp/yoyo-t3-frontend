@@ -125,6 +125,8 @@ export interface Delivery {
   readonly threadId: string;
   /** Null if only the conversation has it. */
   readonly text: string | null;
+  /** T3 has, or may have, the text of an earlier entry of this attempt instead of the last one. */
+  readonly isEarlierText?: boolean;
   readonly phase: DeliveryPhase;
 }
 

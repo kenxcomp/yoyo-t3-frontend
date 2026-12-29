@@ -1,4 +1,5 @@
 import type { SettlePreview } from "@t3tools/yoyo-link/groups";
+import { msg } from "gt-react";
 
 import {
   type CleanupLook,
@@ -8,12 +9,22 @@ import {
   type Refused,
   type SubmitResult,
 } from "../delivery/delivery";
+import { endOf } from "../delivery/rules";
 import { NOT_SENT, NOTHING_SENT, UNCLEAR, whyNotSent } from "../states/sendingCopy";
+import { notSettledText } from "./groupsCopy";
 import type { TaskRow } from "./groupsView";
+
+const NOT_SENT_AGAIN = msg("This changed, so nothing was sent again.");
+const NO_PROOF = msg("The target branch doesn't contain this work.");
+
+export const refusalText = ({ reason, detail }: Refused): string =>
+  reason === "integration_unproven"
+    ? NO_PROOF
+    : notSettledText(reason === "owner_refused" ? detail : null);
 
 /** What the page knows of one task before a message about it exists. */
 export type LookState =
-  | { readonly is: "looking"; readonly seen: string | null }
+  | { readonly is: "looking"; readonly seen: ReadonlySet<string> }
   /** `problem` says why the last click has sent nothing for this task. */
   | {
       readonly is: "ready";
@@ -21,8 +32,8 @@ export type LookState =
       readonly problem: string | null;
       /** T3 has taken the message, and its delivery is about to appear. */
       readonly isAsked: boolean;
-      /** The ended attempt that the user has already seen. */
-      readonly seen: string | null;
+      /** The ended attempts that the user has already seen. */
+      readonly seen: ReadonlySet<string>;
     }
   | { readonly is: "refused"; readonly refusal: Refused }
   | { readonly is: "unchecked" }
@@ -60,10 +71,29 @@ export const cleanupTask = ({ group, task }: TaskRow): CleanupTask => ({
   leadThreadId: group.leadThreadId,
 });
 
+/** Why "Check again" has sent nothing. Null if the message itself, or a general text, says it. */
+export const whyNotCheckedAgain = (result: SubmitResult | null): string | null => {
+  if (result?.status === "cleanup_changed") return NOT_SENT_AGAIN;
+  if (result?.status !== "refused") return null;
+  switch (result.reason) {
+    case "state_changed":
+    case "target_moved":
+      return NOT_SENT_AGAIN;
+    case "integration_unproven":
+    case "owner_refused":
+    case "refused":
+      return refusalText(result);
+    default:
+      return null;
+  }
+};
+
 export const taskKey = ({ repositoryId, groupId, taskId }: CleanupTask): string =>
   JSON.stringify([repositoryId, groupId, taskId]);
 
-export const readyWith = (preview: SettlePreview, seen: string | null = null): LookState => ({
+export const NONE_SEEN: ReadonlySet<string> = new Set();
+
+export const readyWith = (preview: SettlePreview, seen = NONE_SEEN): LookState => ({
   is: "ready",
   preview,
   problem: null,
@@ -71,7 +101,7 @@ export const readyWith = (preview: SettlePreview, seen: string | null = null): L
   seen,
 });
 
-export const afterLook = (look: CleanupLook, seen: string | null): LookState =>
+export const afterLook = (look: CleanupLook, seen: ReadonlySet<string>): LookState =>
   look.status === "ready"
     ? readyWith(look.preview, seen)
     : look.reason === "no_answer"
@@ -101,7 +131,29 @@ export const afterStart = (state: LookState, result: SubmitResult): LookState =>
   }
 };
 
-export const deliveryOf = (
+/** Names one attempt. The next one has another name. */
+const attemptOf = ({ key, attempt }: Delivery): string => `${key} ${attempt}`;
+
+/** The messages about this task, whatever its preview was. */
+const deliveriesOf = (
+  { row }: CleanupEntry,
+  deliveries: ReadonlyMap<string, Delivery>,
+): ReadonlyArray<Delivery> =>
+  [...deliveries.values()].filter(
+    ({ kind, about }) =>
+      kind === "settle" &&
+      "taskId" in about &&
+      about.taskId === row.task.taskId &&
+      about.groupId === row.group.groupId,
+  );
+
+export const attemptsOf = (
+  entry: CleanupEntry,
+  deliveries: ReadonlyMap<string, Delivery>,
+): ReadonlySet<string> => new Set(deliveriesOf(entry, deliveries).map(attemptOf));
+
+/** The message for exactly the preview that is on the page. */
+export const ownDelivery = (
   { row, state }: CleanupEntry,
   deliveries: ReadonlyMap<string, Delivery>,
 ): Delivery | null =>
@@ -109,8 +161,28 @@ export const deliveryOf = (
     ? (deliveries.get(deliveryKey.settle(cleanupTask(row), state.preview)) ?? null)
     : null;
 
-/** Names one attempt. The next one has another name. */
-export const attemptOf = ({ key, attempt }: Delivery): string => `${key} ${attempt}`;
+const isOpen = ({ phase }: Delivery) => phase.status !== "refused_now" && endOf(phase) === null;
+
+/**
+ * The message that speaks for the task. The task takes one at a time, so an open one for an
+ * earlier preview comes first: until it ends, no other cleanup starts.
+ */
+const currentDelivery = (
+  entry: CleanupEntry,
+  seen: ReadonlySet<string>,
+  deliveries: ReadonlyMap<string, Delivery>,
+): Delivery | null => {
+  const all = deliveriesOf(entry, deliveries);
+  return (
+    all.find(isOpen) ??
+    all.find(({ phase }) => phase.status === "recorded") ??
+    ownDelivery(entry, deliveries) ??
+    all.find(
+      (delivery) => delivery.phase.status === "not_recorded" && !seen.has(attemptOf(delivery)),
+    ) ??
+    null
+  );
+};
 
 export const stageOf = (
   entry: CleanupEntry,
@@ -118,8 +190,8 @@ export const stageOf = (
 ): CleanupStage => {
   const { state } = entry;
   if (state.is !== "ready") return state;
-  const { preview, problem } = state;
-  const delivery = deliveryOf(entry, deliveries);
+  const { preview, problem, seen } = state;
+  const delivery = currentDelivery(entry, seen, deliveries);
   const readyAfter = (...problems: ReadonlyArray<string>): CleanupStage => ({
     is: "ready",
     preview,
@@ -138,14 +210,21 @@ export const stageOf = (
       return { is: "cleaning", preview, delivery };
     case "recorded":
       return { is: "settled", preview, delivery };
-    case "unknown":
-      return phase.canEnterAgain ? readyAfter(UNCLEAR) : { is: "unclear", preview, delivery };
+    case "unknown": {
+      // Only the same cleanup can be entered again, and only for the lead that may have it.
+      const isSame =
+        delivery === ownDelivery(entry, deliveries) &&
+        delivery.threadId === entry.row.group.leadThreadId;
+      return phase.canEnterAgain && isSame
+        ? readyAfter(UNCLEAR)
+        : { is: "unclear", preview, delivery };
+    }
     case "slow":
       return { is: "slow", preview, delivery };
     case "not_recorded":
-      return attemptOf(delivery) === state.seen ? readyAfter() : { is: "lost", preview, delivery };
+      return seen.has(attemptOf(delivery)) ? readyAfter() : { is: "lost", preview, delivery };
     case "outdated":
-      return attemptOf(delivery) === state.seen ? readyAfter() : { is: "changed", preview: null };
+      return seen.has(attemptOf(delivery)) ? readyAfter() : { is: "changed", preview: null };
     default:
       return { is: "asked", preview, delivery };
   }

@@ -1,9 +1,18 @@
-import type { BridgeHub, HubRequest } from "@t3tools/yoyo-link/hub";
+import type { BridgeHub } from "@t3tools/yoyo-link/hub";
 
 import type { AttemptEnd, AttemptRow } from "./attempts";
 import type { DeliveryPhase } from "./delivery";
 import type { ModuleRead } from "./moduleAccess";
-import { findTask, labelNumber, labelOf, numberOf, openItems, type Subject } from "./subject";
+import {
+  type ClickedRequest,
+  findTask,
+  hasNewQuestion,
+  labelNumber,
+  labelOf,
+  numberOf,
+  openItems,
+  type Subject,
+} from "./subject";
 import type { MessageLookup } from "./threads";
 
 const PROOF_READS = 2;
@@ -51,8 +60,7 @@ export interface Evidence {
   readonly row: AttemptRow;
   readonly phase: DeliveryPhase;
   readonly proof: Proof;
-  /** The state of the request at the click. */
-  readonly requestState: HubRequest["state"];
+  readonly clickedRequest: ClickedRequest;
   /** False if the text is gone, so that the same attempt can only be entered again. */
   readonly hasText: boolean;
 }
@@ -132,10 +140,14 @@ const findAnswer = (hub: BridgeHub, version: string): Finding => {
   return { is: hub.info.some((item) => numberOf(item.version) === number) ? "unclear" : "absent" };
 };
 
-const findRequest = (hub: BridgeHub, version: string, state: HubRequest["state"]): Finding => {
+const findRequest = (hub: BridgeHub, version: string, clicked: ClickedRequest): Finding => {
   const number = numberOf(version);
   const same = hub.requests.find((request) => request.version === version);
-  if (same !== undefined) return same.state === state ? { is: "open", passedOn: false } : RECORDED;
+  if (same !== undefined) {
+    return same.state === clicked.state && !hasNewQuestion(clicked, same)
+      ? { is: "open", passedOn: false }
+      : RECORDED;
+  }
   const isRecorded =
     hub.requests.some((request) => numberOf(request.version) === number) ||
     hub.today.some(
@@ -154,11 +166,11 @@ const findShown = (hub: BridgeHub, about: Subject["about"]): Finding => {
   return isOpen ? { is: "open", passedOn: false } : { is: "unclear" };
 };
 
-const findInHub = (hub: BridgeHub, { subject, requestState }: Evidence): Finding => {
+const findInHub = (hub: BridgeHub, { subject, clickedRequest }: Evidence): Finding => {
   const { about, kind } = subject;
   if (kind === "show") return findShown(hub, about);
   if ("item" in about) return findAnswer(hub, about.item);
-  if ("request" in about) return findRequest(hub, about.request, requestState);
+  if ("request" in about) return findRequest(hub, about.request, clickedRequest);
   return { is: "unclear" };
 };
 

@@ -5,11 +5,27 @@ import type { ModuleActions } from "../modulePlace";
 import { YoyoButton } from "../ui/YoyoButton";
 import type { Submitting } from "./useSubmit";
 
+type Checking = Pick<Submitting, "isBusy" | "checkAgain">;
+
+/** The way on while it is not known whether a message arrived. */
+export function CheckAgain(props: { readonly delivery: Delivery; readonly sending: Checking }) {
+  const { delivery, sending } = props;
+  return (
+    <YoyoButton
+      look="ink"
+      disabled={sending.isBusy}
+      onClick={() => void sending.checkAgain(delivery.key)}
+    >
+      <T>Check again</T>
+    </YoyoButton>
+  );
+}
+
 /** What the user can do about a message whose record has not appeared. */
 export function DeliveryWays(props: {
   readonly delivery: Delivery;
   readonly actions: Pick<ModuleActions, "openConversation" | "lookAgain">;
-  readonly sending: Pick<Submitting, "isBusy" | "checkAgain">;
+  readonly sending: Checking;
 }) {
   const { delivery, actions, sending } = props;
   const { status } = delivery.phase;
@@ -17,15 +33,7 @@ export function DeliveryWays(props: {
   if (status === "refused_now") return null;
   return (
     <>
-      {status === "unknown" ? (
-        <YoyoButton
-          look="ink"
-          disabled={sending.isBusy}
-          onClick={() => void sending.checkAgain(delivery.key)}
-        >
-          <T>Check again</T>
-        </YoyoButton>
-      ) : null}
+      {status === "unknown" ? <CheckAgain delivery={delivery} sending={sending} /> : null}
       {status === "slow" && delivery.kind !== "new-request" ? (
         <YoyoButton look="ink" onClick={() => actions.lookAgain(delivery.key)}>
           <T>Look again</T>

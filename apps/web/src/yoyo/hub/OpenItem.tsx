@@ -9,11 +9,11 @@ import { DotGlyph } from "../ui/DotGlyph";
 import { ModuleTitle, StatusText } from "../ui/ModuleFrame";
 import { YoyoButton } from "../ui/YoyoButton";
 import { AnswerForm } from "./AnswerForm";
+import { AskToShow } from "./AskToShow";
 import { DeliveryWays } from "./DeliveryWays";
 import type { useHubMemory } from "./hubMemory";
 import { splitSummary } from "./hubView";
 import { ItemDetails } from "./ItemDetails";
-import { isUnderWay } from "./OpenRequests";
 import { PASSED_ON, PhaseText } from "./PhaseText";
 import { StrictConfirm } from "./StrictConfirm";
 import { useAnswer } from "./useAnswer";
@@ -67,19 +67,7 @@ export function OpenItem(
   const isFormAgain = canAnswer && delivery?.phase.status === "not_recorded";
 
   const askToShow = (
-    <YoyoButton
-      look={isLost ? "ghost" : "text"}
-      disabled={showing.isBusy || isUnderWay(shown)}
-      onClick={() =>
-        void showing.submit({
-          kind: "show",
-          target: { item },
-          shownAttempt: shown?.attempt ?? 0,
-        })
-      }
-    >
-      <T>Ask the hub to show it</T>
-    </YoyoButton>
+    <AskToShow target={{ item }} shown={shown} showing={showing} look={isLost ? "ghost" : "text"} />
   );
 
   return (

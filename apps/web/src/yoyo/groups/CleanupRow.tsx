@@ -1,8 +1,7 @@
 import type { SettlePreview } from "@t3tools/yoyo-link/groups";
 import { msg, Plural, T, useGT, useMessages, Var } from "gt-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
-import type { Refused } from "../delivery/delivery";
 import type { ModuleActions } from "../modulePlace";
 import { DeliveryWays } from "../hub/DeliveryWays";
 import { useSubmit } from "../hub/useSubmit";
@@ -11,8 +10,14 @@ import type { DotGlyphKind } from "../ui/dots";
 import { DotGlyph } from "../ui/DotGlyph";
 import { ListRow } from "../ui/ListRow";
 import { YoyoButton } from "../ui/YoyoButton";
-import { type CleanupEntry, type CleanupStage, folderName, hasUnlistedBranches } from "./cleanup";
-import { notSettledText } from "./groupsCopy";
+import {
+  type CleanupEntry,
+  type CleanupStage,
+  folderName,
+  hasUnlistedBranches,
+  refusalText,
+  whyNotCheckedAgain,
+} from "./cleanup";
 
 const NOT_INCLUDED = msg("Not included");
 const ASKED = msg("Asked for cleanup");
@@ -46,12 +51,6 @@ const GLYPHS: Record<CleanupStage["is"], DotGlyphKind> = {
   settled: "done",
 };
 
-const NO_PROOF = msg("The target branch doesn't contain this work.");
-const refusalText = ({ reason, detail }: Refused): string =>
-  reason === "integration_unproven"
-    ? NO_PROOF
-    : notSettledText(reason === "owner_refused" ? detail : null);
-
 /** One task of the wrap-up. A task that is left out stays in the list with its reason. */
 export function CleanupRow(props: {
   readonly entry: CleanupEntry;
@@ -63,6 +62,14 @@ export function CleanupRow(props: {
   const { entry, stage, lookAgain, actions } = props;
   const { group } = entry.row;
   const sending = useSubmit(actions);
+  const [notice, setNotice] = useState<string | null>(null);
+  const checkAgain = async (key: string) => {
+    setNotice(null);
+    const result = await sending.checkAgain(key);
+    setNotice(whyNotCheckedAgain(result));
+    return result;
+  };
+  const problem = notice ?? sending.problem?.text ?? null;
   const lead = group.link ?? group.leadThreadId;
   const state =
     stage.is === "ready" && stage.problem.length > 0 && !stage.problem.includes(UNCLEAR)
@@ -77,7 +84,7 @@ export function CleanupRow(props: {
         state={state === null ? null : m(state)}
       />
       <div aria-live="polite" data-yoyo="cleanup">
-        {sending.problem === null ? null : <p>{m(sending.problem.text)}</p>}
+        {problem === null ? null : <p>{m(problem)}</p>}
         <StageBody
           stage={stage}
           lead={lead}
@@ -94,7 +101,11 @@ export function CleanupRow(props: {
                 <T>Look again</T>
               </YoyoButton>
             ) : null}
-            <DeliveryWays delivery={stage.delivery} actions={actions} sending={sending} />
+            <DeliveryWays
+              delivery={stage.delivery}
+              actions={actions}
+              sending={{ isBusy: sending.isBusy, checkAgain }}
+            />
           </div>
         ) : null}
       </div>
@@ -118,6 +129,9 @@ function StageBody(props: {
             <p key={text}>{m(text)}</p>
           ))}
           <PreviewNotes preview={stage.preview} lead={lead} open={open} />
+          {stage.problem.includes(UNCLEAR) && !hasUnlistedBranches(stage.preview) ? (
+            <LeadButton thread={lead} open={open} />
+          ) : null}
         </>
       );
     case "refused":

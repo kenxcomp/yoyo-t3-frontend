@@ -9,7 +9,7 @@ import { DotGlyph } from "../ui/DotGlyph";
 import { DetailsRow, ListRow } from "../ui/ListRow";
 import { Section } from "../ui/Section";
 import { YoyoButton } from "../ui/YoyoButton";
-import { isAnswered, splitSummary } from "./hubView";
+import { answerProgress, splitSummary } from "./hubView";
 
 /** The other open questions, and the way to a new request. */
 export function NextItems(props: {
@@ -26,7 +26,16 @@ export function NextItems(props: {
   );
   if (items.length === 0) return <Section>{newRequest}</Section>;
   const stateOf = (item: HubItem) => {
-    if (isAnswered(item, props.deliveries)) return gt`Answered`;
+    switch (answerProgress(item, props.deliveries)) {
+      case "sending":
+        return gt`Sending…`;
+      case "unclear":
+        return gt`Not clear if it arrived`;
+      case "sent":
+        return gt`Answer sent`;
+      case "recorded":
+        return gt`Answered`;
+    }
     if (item.interaction.mode === "chat") return gt`In its conversation`;
     if (item.strict) return gt`Needs a second confirmation`;
     return item.options.length > 0 ? gt`Waiting for your choice` : gt`Waiting for your answer`;

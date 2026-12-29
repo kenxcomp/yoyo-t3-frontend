@@ -12,7 +12,7 @@ import { ModuleFrame, ModuleTitle, StatusText } from "../ui/ModuleFrame";
 import { HubNotes, NextItems, TodayList } from "./HubLists";
 import { useHubMemory } from "./hubMemory";
 import { HubOff } from "./HubOff";
-import { type HubPage, hubPage, isAnswered, numberOf, openItems } from "./hubView";
+import { answerProgress, type HubPage, hubPage, numberOf, openItems } from "./hubView";
 import { NewRequest } from "./NewRequest";
 import { busNodes, OpenItem } from "./OpenItem";
 import { OpenRequests } from "./OpenRequests";
@@ -98,7 +98,7 @@ function HubContent(props: HubModuleProps) {
       );
     case "item": {
       if (hub.data === null || now === null) return null;
-      const next = page.others.find((other) => !isAnswered(other, deliveries)) ?? null;
+      const next = page.others.find((other) => answerProgress(other, deliveries) === null) ?? null;
       return (
         <>
           <OpenItem
@@ -190,7 +190,12 @@ function RequestPage(
       )}
       <NewRequest deliveries={deliveries} memory={props.memory} actions={actions} />
       <div data-yoyo="lists">
-        <OpenRequests requests={requests} deliveries={deliveries} actions={actions} />
+        <OpenRequests
+          requests={requests}
+          deliveries={deliveries}
+          hubWorking={props.hubWorking}
+          actions={actions}
+        />
         {isQuiet ? <TodayList hub={hub.data} /> : null}
         <HubNotes hub={hub.data} isPartial={hub.status === "partial"} isComplete={hub.complete} />
       </div>

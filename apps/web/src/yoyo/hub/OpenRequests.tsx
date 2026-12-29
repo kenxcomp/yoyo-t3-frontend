@@ -3,13 +3,15 @@ import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { type Delivery, deliveryKey } from "../delivery/delivery";
+import { isChoiceForIdleHub } from "../delivery/subject";
 import type { ModuleActions } from "../modulePlace";
-import { CHECKING } from "../states/sendingCopy";
+import { CHECKING, HUB_WORKING } from "../states/sendingCopy";
 import { DotGlyph } from "../ui/DotGlyph";
 import { withoutLinks } from "../ui/links";
 import { ListRow } from "../ui/ListRow";
 import { Section } from "../ui/Section";
 import { YoyoButton } from "../ui/YoyoButton";
+import { AskToShow } from "./AskToShow";
 import { DeliveryWays } from "./DeliveryWays";
 import { labelOf } from "./hubView";
 import { PhaseText } from "./PhaseText";
@@ -19,9 +21,10 @@ import { useSubmit } from "./useSubmit";
 export function OpenRequests(props: {
   readonly requests: ReadonlyArray<HubRequest>;
   readonly deliveries: ReadonlyMap<string, Delivery>;
+  readonly hubWorking: boolean;
   readonly actions: ModuleActions;
 }) {
-  const { requests, deliveries, actions } = props;
+  const { requests, deliveries, hubWorking, actions } = props;
   const listed = new Set(requests.map(({ version }) => version));
   const gone = [...deliveries.values()].filter(
     ({ kind, about, phase }) =>
@@ -38,6 +41,7 @@ export function OpenRequests(props: {
           key={request.version}
           request={request}
           deliveries={deliveries}
+          hubWorking={hubWorking}
           actions={actions}
         />
       ))}
@@ -80,6 +84,7 @@ function RequestFrame(props: {
 function OpenRequest(props: {
   readonly request: HubRequest;
   readonly deliveries: ReadonlyMap<string, Delivery>;
+  readonly hubWorking: boolean;
   readonly actions: ModuleActions;
 }) {
   const m = useMessages();
@@ -96,8 +101,11 @@ function OpenRequest(props: {
     delivery === undefined ||
     status === "not_sent" ||
     status === "refused_now" ||
+    // The hub has taken the last choice, so what it lists now is new.
+    status === "recorded" ||
     (delivery.phase.status === "unknown" && delivery.phase.canEnterAgain) ||
     (status === "not_recorded" && !isLost);
+  const isHubBusy = props.hubWorking && canChoose && isChoiceForIdleHub(request);
   const problem = sending.problem ?? showing.problem;
   const choose = (params: HubContinuation) =>
     void sending.submit({
@@ -120,6 +128,7 @@ function OpenRequest(props: {
         ) : sending.isBusy || showing.isBusy ? (
           <p>{m(CHECKING)}</p>
         ) : null}
+        {isHubBusy && problem?.text !== HUB_WORKING ? <p>{m(HUB_WORKING)}</p> : null}
         {isLost && shown !== undefined ? <PhaseText delivery={shown} /> : null}
       </div>
       {delivery !== undefined && (isLost || status !== "not_recorded") ? (
@@ -127,19 +136,7 @@ function OpenRequest(props: {
           <DeliveryWays delivery={delivery} actions={actions} sending={sending} />
           {isLost ? (
             <>
-              <YoyoButton
-                look="ghost"
-                disabled={showing.isBusy || isUnderWay(shown)}
-                onClick={() =>
-                  void showing.submit({
-                    kind: "show",
-                    target: { request },
-                    shownAttempt: shown?.attempt ?? 0,
-                  })
-                }
-              >
-                <T>Ask the hub to show it</T>
-              </YoyoButton>
+              <AskToShow target={{ request }} shown={shown} showing={showing} look="ghost" />
               <YoyoButton look="ghost" onClick={() => setAgain(delivery.attempt)}>
                 <T>Choose again</T>
               </YoyoButton>
@@ -150,7 +147,7 @@ function OpenRequest(props: {
       {canChoose ? (
         <Continuation
           request={request}
-          isBusy={sending.isBusy}
+          isBusy={sending.isBusy || isHubBusy}
           choose={choose}
           open={() => actions.openConversation({ request: request.version })}
         />
@@ -158,14 +155,6 @@ function OpenRequest(props: {
     </RequestFrame>
   );
 }
-
-/** The message that shows something has not ended, so another one would only wait behind it. */
-export const isUnderWay = (delivery: Delivery | undefined): boolean =>
-  delivery !== undefined &&
-  (delivery.phase.status === "sending" ||
-    delivery.phase.status === "waiting" ||
-    delivery.phase.status === "slow" ||
-    (delivery.phase.status === "unknown" && !delivery.phase.canEnterAgain));
 
 /** Exactly the ways on that the hub takes for a request. */
 function Continuation(props: {

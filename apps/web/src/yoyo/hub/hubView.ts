@@ -39,22 +39,24 @@ export const recommendedOption = (
 export const openItems = (hub: YoyoHubSummary): ReadonlyArray<HubItem> =>
   hub.data === null ? [] : [...(hub.data.active ? [hub.data.active] : []), ...hub.data.queue];
 
-const ANSWERED: ReadonlySet<Delivery["phase"]["status"]> = new Set([
-  "sending",
-  "unknown",
-  "waiting",
-  "slow",
-  "recorded",
-]);
-
-/** An answer is on its way, so the item asks for nothing now. */
-export const isAnswered = (item: HubItem, deliveries: ReadonlyMap<string, Delivery>): boolean => {
+/** How far an answer is. Null if the item still waits for one. Only the hub's record is an end. */
+export const answerProgress = (
+  item: HubItem,
+  deliveries: ReadonlyMap<string, Delivery>,
+): "sending" | "unclear" | "sent" | "recorded" | null => {
   const phase = deliveries.get(deliveryKey.answer(item))?.phase;
-  // T3 doesn't have the message, or can't say, so the answer can be entered again.
-  const isOffered = phase?.status === "unknown" && phase.canEnterAgain;
-  return (
-    item.pendingReply !== null || (phase !== undefined && !isOffered && ANSWERED.has(phase.status))
-  );
+  switch (phase?.status) {
+    case "sending":
+    case "recorded":
+      return phase.status;
+    case "waiting":
+    case "slow":
+      return "sent";
+    case "unknown":
+      // T3 doesn't have the message, or can't say, so the answer can be entered again.
+      if (!phase.canEnterAgain && item.pendingReply === null) return "unclear";
+  }
+  return item.pendingReply === null ? null : "sent";
 };
 
 export type HubPage =
@@ -98,7 +100,7 @@ export const hubPage = ({
   if (place.request) return { page: "request" };
 
   const items = openItems(hub);
-  const waits = (item: HubItem) => !isAnswered(item, deliveries);
+  const waits = (item: HubItem) => answerProgress(item, deliveries) === null;
   const isRecorded = (item: HubItem) =>
     deliveries.get(deliveryKey.answer(item))?.phase.status === "recorded";
   const wanted = place.item === null ? null : numberOf(place.item);

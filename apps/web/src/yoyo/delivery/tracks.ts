@@ -1,4 +1,3 @@
-import type { HubRequest } from "@t3tools/yoyo-link/hub";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -18,7 +17,7 @@ import {
   type Proof,
 } from "./rules";
 import type { ModuleRead } from "./moduleAccess";
-import { type Subject, subjectOf } from "./subject";
+import { type ClickedRequest, type Subject, subjectOf } from "./subject";
 import type { MessageLookup } from "./threads";
 
 const isSamePhase = (left: DeliveryPhase, right: DeliveryPhase) =>
@@ -28,11 +27,13 @@ const isSamePhase = (left: DeliveryPhase, right: DeliveryPhase) =>
 export interface Track {
   readonly environmentId: string;
   readonly subject: Subject;
-  readonly requestState: HubRequest["state"];
+  readonly clickedRequest: ClickedRequest;
   /** The hub refuses this message while it works. */
   readonly needsIdleHub: boolean;
   /** Only a cleanup that this window has sent. */
   readonly cleanup: CleanupTask | null;
+  /** The text of the last click, if T3 may have an earlier one for this attempt. */
+  readonly enteredAgain: string | null;
   row: AttemptRow;
   delivery: Delivery;
   proof: Proof;
@@ -98,7 +99,15 @@ export const makeTracks = Effect.gen(function* () {
     const track: Track = {
       ...start,
       subject,
-      delivery: { key, ...subject, attempt, threadId, text, phase },
+      delivery: {
+        key,
+        ...subject,
+        attempt,
+        threadId,
+        text,
+        phase,
+        ...(start.enteredAgain === null ? {} : { isEarlierText: true }),
+      },
       proof: NO_PROOF,
       nextAt: null,
       isEnding: false,
@@ -158,7 +167,11 @@ export const makeTracks = Effect.gen(function* () {
         track.delivery.text !== lookup.text &&
         track.delivery.phase.status !== "sending"
       ) {
-        track.delivery = { ...track.delivery, text: lookup.text };
+        track.delivery = {
+          ...track.delivery,
+          text: lookup.text,
+          isEarlierText: track.enteredAgain !== null && track.enteredAgain !== lookup.text,
+        };
       }
       yield* apply(track, (evidence) => judgeLookup(evidence, lookup, now));
     }),
@@ -185,9 +198,10 @@ export const makeTracks = Effect.gen(function* () {
         key,
         environmentId,
         // A request offers a choice only in this state.
-        requestState: own?.requestState ?? "choosing",
+        clickedRequest: own?.clickedRequest ?? { state: "choosing" },
         needsIdleHub: own?.needsIdleHub ?? false,
         cleanup: own?.cleanup ?? null,
+        enteredAgain: own?.enteredAgain ?? null,
         row,
         text: own?.delivery.text ?? null,
         phase:

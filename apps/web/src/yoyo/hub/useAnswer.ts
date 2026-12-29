@@ -72,7 +72,7 @@ export function useAnswer({
 
   const isStrictHere =
     strict !== null &&
-    (deliveryKey.answer(strict.preview.item) === key || strict.hasChanged) &&
+    deliveryKey.answer(strict.preview.item) === key &&
     (delivery === null || isOpenAgain(delivery) || again === `${key} ${attempt}`);
   const isChatOnly = item.interaction.mode === "chat" || chatOnly === key;
   const canAnswer =

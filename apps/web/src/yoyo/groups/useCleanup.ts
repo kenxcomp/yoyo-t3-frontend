@@ -3,14 +3,15 @@ import { useEffect, useEffectEvent, useState } from "react";
 import type { CleanupLook, Delivery } from "../delivery/delivery";
 import type { ModuleActions } from "../modulePlace";
 import {
-  attemptOf,
   afterLook,
   afterStart,
+  attemptsOf,
   type CleanupEntry,
   cleanupTask,
-  deliveryOf,
   entryKey,
   type LookState,
+  NONE_SEEN,
+  ownDelivery,
   readyWith,
   stageOf,
   taskKey,
@@ -18,7 +19,7 @@ import {
 import type { TaskRow } from "./groupsView";
 
 const entriesOf = (rows: ReadonlyArray<TaskRow>): ReadonlyArray<CleanupEntry> =>
-  rows.map((row) => ({ key: entryKey(row), row, state: { is: "looking", seen: null } }));
+  rows.map((row) => ({ key: entryKey(row), row, state: { is: "looking", seen: NONE_SEEN } }));
 
 const NOT_CHECKED: CleanupLook = {
   status: "refused",
@@ -84,7 +85,7 @@ export function useCleanup(input: {
             {
               task: cleanupTask(entry.row),
               preview: stage.preview,
-              shownAttempt: deliveryOf(entry, deliveries)?.attempt ?? 0,
+              shownAttempt: ownDelivery(entry, deliveries)?.attempt ?? 0,
             },
           ]
         : [];
@@ -104,8 +105,7 @@ export function useCleanup(input: {
     const entry = entries.find((candidate) => candidate.key === key);
     if (entry === undefined) return;
     const { state } = entry;
-    const delivery = deliveryOf(entry, deliveries);
-    const seen = delivery === null ? null : attemptOf(delivery);
+    const seen = attemptsOf(entry, deliveries);
     setEntries((before) =>
       before.map((candidate) =>
         candidate.key !== key

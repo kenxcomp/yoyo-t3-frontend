@@ -7,7 +7,13 @@ import type { CleanupTask, Refused, Submission, SubmitResult } from "./delivery"
 import { refused } from "./instructions";
 import { isReadable, type ModuleAccess } from "./moduleAccess";
 import { isCleanupFree } from "./rules";
-import { findTask, openItems, type Subject } from "./subject";
+import {
+  type ClickedRequest,
+  findTask,
+  isChoiceForIdleHub,
+  openItems,
+  type Subject,
+} from "./subject";
 import type { YoyoThreads } from "./threads";
 
 /** The conversation that takes a message, and the epoch that its text was made for. */
@@ -34,15 +40,16 @@ export const knownHubTarget = (modules: ModuleAccess): Effect.Effect<Target, Ref
 };
 
 /** Whether the subject is listed as it was at the click. */
-const isOpenIn = (
-  hub: BridgeHub,
-  { about, kind }: Subject,
-  requestState: string | null,
-): boolean => {
+const isOpenIn = (hub: BridgeHub, { about, kind }: Subject, clicked: ClickedRequest): boolean => {
   if ("item" in about) return openItems(hub).some(({ version }) => version === about.item);
   if ("request" in about) {
     const request = hub.requests.find(({ version }) => version === about.request);
-    return request !== undefined && (kind !== "continue" || request.state === requestState);
+    return (
+      request !== undefined &&
+      (kind !== "continue" ||
+        (request.state === clicked.state &&
+          (clicked.continuation === undefined || request.continuation === clicked.continuation)))
+    );
   }
   return true;
 };
@@ -55,7 +62,7 @@ export const requireHub = Effect.fnUntraced(function* (
   modules: ModuleAccess,
   target: Target,
   subject: Subject,
-  requestState: string | null,
+  clicked: ClickedRequest,
 ): Effect.fn.Return<void, Refused> {
   const read = yield* modules.read("hub");
   const now = read?.module === "hub" ? targetOfHub(read.summary) : null;
@@ -63,7 +70,7 @@ export const requireHub = Effect.fnUntraced(function* (
   if (now.target?.threadId !== target.threadId || now.target.epoch !== target.epoch) {
     return yield* Effect.fail(refused("target_moved"));
   }
-  if (isOpenIn(now.hub, subject, requestState)) return;
+  if (isOpenIn(now.hub, subject, clicked)) return;
   return yield* Effect.fail(refused(read.summary.complete ? "state_changed" : "no_answer"));
 });
 
@@ -90,9 +97,22 @@ export const requireLead = Effect.fnUntraced(function* (
   }
 });
 
-/** The hub refuses a queued confirmation and a queued answer to a changed item. */
+/** The handle of a repository is new after each start of the bridge, so it is read again. */
+export const withCurrentRepository = Effect.fnUntraced(function* (
+  modules: ModuleAccess,
+  task: CleanupTask,
+) {
+  const read = yield* modules.read("groups");
+  const groups = read?.module === "groups" ? (read.summary.data?.groups ?? []) : [];
+  const found = findTask(groups, { groupId: task.groupId, taskId: task.taskId });
+  return found === null ? task : { ...task, repositoryId: found.group.repositoryId };
+});
+
+/** The hub refuses a queued confirmation, and a queued answer to something that has changed. */
 export const needsIdleHub = (submission: Submission): boolean =>
-  submission.kind === "answer" && (submission.item.strict || submission.item.rev > 1);
+  submission.kind === "answer"
+    ? submission.item.strict || submission.item.rev > 1
+    : submission.kind === "continue" && isChoiceForIdleHub(submission.request);
 
 export const requireOpenGate = Effect.fnUntraced(function* (
   threads: YoyoThreads["Service"],
