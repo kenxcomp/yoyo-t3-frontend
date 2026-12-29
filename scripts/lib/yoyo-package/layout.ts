@@ -8,6 +8,7 @@ import {
 } from "../../../apps/yoyo-companion/src/setup/payload.ts";
 
 export const LICENSE_FILE = "LICENSE";
+export const NOTICE_FILE = "NOTICE.md";
 export const YOYO_PATH = `${PAYLOAD_FOLDER}/${YOYO_FOLDER}`;
 /** Inside a Yoyo repository. */
 export const BRIDGE_CONTRACT_FILE = "plugins/t3-workflow/nativebridge/__init__.py";

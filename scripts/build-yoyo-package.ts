@@ -14,6 +14,7 @@ import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 
 import { loadRepoEnv } from "./lib/public-config.ts";
 import { buildPackage } from "./lib/yoyo-package/buildPackage.ts";
+import { NOTICE_FILE } from "./lib/yoyo-package/layout.ts";
 import { PackageError } from "./lib/yoyo-package/PackageError.ts";
 import { runProgram } from "./lib/yoyo-package/runProgram.ts";
 import { makeLock } from "./lib/yoyo-package/snapshot.ts";
@@ -123,12 +124,17 @@ const release = Effect.fn("release")(function* (input: {
   const realFolders = yield* Effect.forEach(privateFolders, (folder) => fs.realPath(folder)).pipe(
     Effect.mapError((cause) => new PackageError({ reason: "file_error", cause })),
   );
-  yield* Console.log("Packing…");
+  const notice = path.join(root, NOTICE_FILE);
+  const hasNotice = yield* fs
+    .exists(notice)
+    .pipe(Effect.mapError((cause) => new PackageError({ reason: "file_error", cause })));
+  yield* Console.log(hasNotice ? "Packing…" : `Packing without ${NOTICE_FILE}, which is missing…`);
   const built = yield* buildPackage({
     webDist: path.join(web, "dist"),
     companionBundle: path.join(companion, "dist/companion.mjs"),
     setupScript: path.join(companion, "setup.sh"),
     license: path.join(root, "LICENSE"),
+    notice: hasNotice ? notice : undefined,
     lock,
     yoyoRepository: input.repository,
     outDir: input.outDir,

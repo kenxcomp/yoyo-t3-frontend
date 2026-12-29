@@ -86,6 +86,7 @@ const webFiles = {
   "assets/index.js": file("export {};\n"),
 };
 const license = file("Frontend fixture license\n");
+const noticeFile = file("Frontend fixture notice\n");
 const companion = file("export {};\n");
 const setup = file('#!/bin/sh\nexec node "$(dirname "$0")/companion.mjs" "$@"\n', "0755");
 const archivePayload = {
@@ -212,14 +213,20 @@ const archiveEntries = (archive: string) =>
   );
 
 it.layer(NodeServices.layer)("Yoyo package", (it) => {
-  it.effect(
-    "YK-01 archives only release files with their expected modes, licenses and manifest",
-    () =>
+  it.effect.each([true, false])(
+    "YK-01 archives only release files with their expected modes, licenses and manifest (notice: %s)",
+    (hasNotice) =>
       Effect.gen(function* () {
         const { root, input } = yield* fixture();
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const result = yield* buildPackage(input);
+        const notice = path.join(root, "NOTICE.md");
+        if (hasNotice) yield* fs.writeFileString(notice, noticeFile.contents);
+        const released = {
+          ...archiveFiles,
+          ...(hasNotice ? { "NOTICE.md": noticeFile } : {}),
+        };
+        const result = yield* buildPackage({ ...input, notice: hasNotice ? notice : undefined });
         const expected = manifest(input);
         expect(result).toMatchObject({
           archive: path.join(input.outDir, `yoyo-t3-frontend-${input.appVersion}.tar.gz`),
@@ -230,7 +237,7 @@ it.layer(NodeServices.layer)("Yoyo package", (it) => {
         expect(result.sha256).toBe(hash(bytes));
 
         const entries = yield* archiveEntries(result.archive);
-        const paths = [...Object.keys(archiveFiles), manifestPath].sort();
+        const paths = [...Object.keys(released), manifestPath].sort();
         expect(entries.filter((entry) => !entry.endsWith("/"))).toEqual(paths);
         expect(entries).toEqual([...new Set(entries)].sort());
         const directories = new Set(
@@ -248,7 +255,7 @@ it.layer(NodeServices.layer)("Yoyo package", (it) => {
         const unpacked = path.join(root, "unpacked");
         yield* fs.makeDirectory(unpacked);
         yield* tar("-xzf", result.archive, "-C", unpacked);
-        for (const [name, value] of Object.entries(archiveFiles)) {
+        for (const [name, value] of Object.entries(released)) {
           const destination = path.join(unpacked, name);
           expect(yield* fs.readFileString(destination)).toBe(value.contents);
           expect((yield* fs.stat(destination)).mode & 0o777).toBe(Number.parseInt(value.mode, 8));

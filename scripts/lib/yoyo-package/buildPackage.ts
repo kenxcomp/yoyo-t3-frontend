@@ -19,7 +19,7 @@ import { HELPER_REVISION } from "../../../packages/yoyo-link/src/companion.ts";
 import { checkPackage } from "./checkPackage.ts";
 import { sha256Bytes } from "./digest.ts";
 import { findFiles, requireFile } from "./findFiles.ts";
-import { installerFile, LICENSE_FILE, omissionReason, YOYO_PATH } from "./layout.ts";
+import { installerFile, LICENSE_FILE, NOTICE_FILE, omissionReason, YOYO_PATH } from "./layout.ts";
 import { PackageError } from "./PackageError.ts";
 import { runProgram } from "./runProgram.ts";
 import { fetchLockedSnapshot } from "./snapshot.ts";
@@ -39,6 +39,8 @@ export interface BuildPackageInput {
   /** `apps/yoyo-companion/setup.sh`. */
   readonly setupScript: string;
   readonly license: string;
+  /** `NOTICE.md` of this repository, if it has one. */
+  readonly notice?: string | undefined;
   readonly lock: YoyoLock;
   /** A local clone in place of the repository of the lock file. Its content is checked as well. */
   readonly yoyoRepository?: string | undefined;
@@ -80,12 +82,16 @@ const collectFiles = Effect.fn("YoyoPackage.collectFiles")(function* (
   const path = yield* Path.Path;
   const single = [
     { path: LICENSE_FILE, mode: "0644", source: input.license },
+    ...(input.notice === undefined
+      ? []
+      : [{ path: NOTICE_FILE, mode: "0644" as const, source: input.notice }]),
     { path: `${PAYLOAD_FOLDER}/${SETUP_FILE_NAME}`, mode: "0755", source: input.setupScript },
     { path: `${PAYLOAD_FOLDER}/${BUNDLE_FILE_NAME}`, mode: "0644", source: input.companionBundle },
   ] satisfies ReadonlyArray<StagedFile>;
   yield* Effect.forEach(single, (file) => requireFile(file.source, file.path));
   const web = (yield* findFiles(input.webDist)).filter(
-    (file) => file !== LICENSE_FILE && !file.startsWith(`${PAYLOAD_FOLDER}/`),
+    (file) =>
+      file !== LICENSE_FILE && file !== NOTICE_FILE && !file.startsWith(`${PAYLOAD_FOLDER}/`),
   );
   const snapshot = yield* fetchLockedSnapshot({
     lock: input.lock,
