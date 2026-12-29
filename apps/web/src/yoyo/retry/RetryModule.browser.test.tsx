@@ -1,0 +1,435 @@
+import {
+  BridgeAdoptionPreparation,
+  type AdoptionStep,
+  type RetrySession,
+} from "@t3tools/yoyo-link/retry";
+import * as Schema from "effect/Schema";
+import { expect, it } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import replies from "../../../../../packages/yoyo-link/src/modules.replies.json";
+import { render, type Screen } from "../../../test/render";
+import {
+  candidate,
+  choice,
+  emptyRetry,
+  instanceId,
+  modelsRead,
+  pageContext,
+  recordedModels,
+  recordedRetry,
+  retryRead,
+  retrySession,
+  retryTarget,
+  route,
+  run,
+  snapshot,
+} from "../testkit/businessPages";
+import type { AdoptionParams } from "../writes/write";
+import { RetryModule } from "./RetryModule";
+
+const click = (locator: { element: () => Element }) => userEvent.click(locator.element());
+
+const target = { instanceId, target: retryTarget };
+const hiddenModel = choice("private-model-identifier", "Hidden Model Display");
+const identity = {
+  model: hiddenModel.model,
+  provider: "private-provider-identifier",
+  threadId: "private-thread-identifier",
+  effort: "private-effort",
+};
+const folder = "private-candidate-folder";
+const summary = `Patch by ${hiddenModel.label}`;
+const reason = `Could not merge work by ${hiddenModel.label}`;
+const modelData = {
+  ...recordedModels,
+  catalogStatus: "ok" as const,
+  catalog: [{ ...hiddenModel, provider: identity.provider }],
+};
+const button = (screen: Screen, name: string) => screen.getByRole("button", { name, exact: true });
+const preparation = Schema.decodeSync(BridgeAdoptionPreparation)(replies["adopt-prepare"].data);
+
+function prepared(params: AdoptionParams, number: number) {
+  return {
+    ...preparation,
+    expected: `preview-revision-${number}`,
+    confirmation: { ...preparation.confirmation, id: `confirmation-${number}` },
+    preview: {
+      ...preparation.preview,
+      kind: params.kind,
+      sessionId: params.sessionId,
+      winnerId: params.winnerId ?? null,
+      keepOthers: params.keepOthers ?? null,
+      files: number,
+    },
+  };
+}
+
+function expectBlindDocument() {
+  const terms = [...Object.values(identity), hiddenModel.label, folder, summary, reason];
+  for (const term of terms) {
+    expect(document.documentElement.outerHTML).not.toContain(term);
+    expect(document.body.textContent).not.toContain(term);
+    for (const role of ["button", "link", "radio", "img", "heading", "dialog", "switch"] as const) {
+      expect(page.getByRole(role, { name: new RegExp(term, "i") }).query()).toBeNull();
+    }
+  }
+}
+
+it("YX-01 saves only the newest finished round by its run ID", async () => {
+  const context = pageContext();
+  const data = { ...emptyRetry, runs: [run(1), run(2), { ...run(3), status: "running" }] };
+  await using screen = await render(
+    <RetryModule {...context.props({ retry: retryRead(data) }, "new")} />,
+  );
+  expect(
+    screen
+      .getByText(
+        "Repeats the request of this round. The new conversations get a summary, and the code starts as it is now.",
+        { exact: true },
+      )
+      .element(),
+  ).toBeVisible();
+  await click(screen.getByRole("radio", { name: "Round 1", exact: true }));
+  expect(button(screen, "Save this moment first").query()).toBeNull();
+  await click(screen.getByRole("radio", { name: "Round 2", exact: true }));
+  await click(button(screen, "Save this moment first"));
+  expect(context.targetActions.write).not.toHaveBeenCalled();
+  await userEvent.fill(
+    screen.getByRole("textbox", { name: "Name of this moment" }).element(),
+    "Before export",
+  );
+  await click(button(screen, "Save"));
+  expect(context.targetActions.write.mock.calls).toEqual([
+    [
+      {
+        ...target,
+        module: "retry",
+        change: {
+          action: "snapshot.create",
+          params: { anchor: { type: "run", runId: "run-2" }, label: "Before export" },
+          seen: data,
+        },
+      },
+    ],
+  ]);
+});
+
+it("YX-03 sends the edited visible text and extra request when retrying from a saved moment", async () => {
+  const context = pageContext();
+  const saved = snapshot("run-1");
+  const data = { ...emptyRetry, runs: [run(1), run(2)], snapshots: [saved] };
+  const catalog = {
+    ...recordedModels,
+    catalogStatus: "ok" as const,
+    catalog: [choice("retry-model", "Retry Model")],
+  };
+  const localRounds = new Map([
+    ["run-1", { text: "Old saved moment request", hasAttachments: false }],
+    ["run-2", { text: "Rework export", hasAttachments: true }],
+  ]);
+  const view = (part: string) => (
+    <RetryModule
+      {...context.props({ retry: retryRead(data), models: modelsRead(catalog) }, part, {
+        localRounds,
+      })}
+    />
+  );
+  await using screen = await render(view("new"));
+  await click(screen.getByRole("button", { name: /Before export/ }));
+  expect(
+    screen
+      .getByText("The code goes back to the moment you saved. Your present changes are kept.", {
+        exact: true,
+      })
+      .element(),
+  ).toBeVisible();
+  await click(button(screen, "Retry from here"));
+  await screen.rerender(view("pick"));
+  const request = screen.getByRole("textbox", { name: "What should be done again" });
+  expect(request.element()).toHaveValue("Rework export");
+  expect(screen.getByText("Images and files are not taken along.").element()).toBeVisible();
+  await userEvent.fill(request.element(), "  Export as JSON  ");
+  await userEvent.fill(
+    screen.getByRole("textbox", { name: "Anything to add? Optional" }).element(),
+    "  Keep headers  ",
+  );
+  await click(screen.getByRole("checkbox", { name: /Retry Model/ }));
+  expect(context.targetActions.planRetry).not.toHaveBeenCalled();
+  await click(button(screen, "Retry with 1 model"));
+  expect(context.targetActions.planRetry.mock.calls).toEqual([
+    [
+      {
+        ...target,
+        seen: data,
+        start: { snapshotId: saved.snapshotId },
+        candidates: [route("retry-model")],
+        prompt: "Export as JSON\n\nKeep headers",
+        blind: false,
+      },
+    ],
+  ]);
+});
+
+it("YX-05 withholds identity and free text across reload and failed adoption until the result is revealed", async () => {
+  const context = pageContext();
+  const hidden = {
+    ...retrySession,
+    candidates: [{ ...candidate, summary }, retrySession.candidates[1]!],
+  };
+  const revealed = {
+    ...hidden,
+    revealed: true,
+    outcome: "merged" as const,
+    winnerId: candidate.candidateId,
+    adoption: { state: "adopted" as const, cleanup: null, offers: [] },
+    candidates: [{ ...candidate, ...identity, summary }, hidden.candidates[1]!],
+  };
+  const view = (session: RetrySession, key: string) => (
+    <RetryModule
+      key={key}
+      {...context.props(
+        {
+          retry: retryRead({ ...recordedRetry, sessions: [session] }),
+          models: modelsRead(modelData),
+        },
+        `session:${session.sessionId}`,
+      )}
+    />
+  );
+  const params = {
+    kind: "adopt",
+    sessionId: hidden.sessionId,
+    winnerId: candidate.candidateId,
+    keepOthers: true,
+  } as const;
+  context.targetActions.prepareAdoption.mockResolvedValue({
+    status: "prepared",
+    prepared: prepared(params, 3),
+  });
+  context.targetActions.write.mockResolvedValue({
+    status: "failed",
+    reason: "owner_failed",
+    result: { state: "unchanged", sessionId: hidden.sessionId, outcome: null },
+    leftovers: [reason],
+  });
+  context.targetActions.loadFiles.mockResolvedValue({
+    isComplete: true,
+    files: [
+      { path: "src/export.ts", change: "modified", added: 2, removed: 1 },
+      { path: `${folder}/${hiddenModel.label}.txt`, change: "added", added: 3, removed: 0 },
+    ],
+  });
+  await using screen = await render(view(hidden, "first"));
+  expect(
+    screen
+      .getByRole("heading", { level: 1, name: "2 results are ready. Which one do you want?" })
+      .element(),
+  ).toBeVisible();
+  expectBlindDocument();
+  await click(screen.getByRole("radio", { name: "Option A", exact: true }));
+  await click(button(screen, "See changes").first());
+  expect(context.targetActions.loadFiles.mock.calls).toEqual([
+    [{ target: retryTarget, sessionId: hidden.sessionId, candidateId: candidate.candidateId }],
+  ]);
+  expect(
+    screen.getByText("1 new file. Its name appears when the models are revealed.").element(),
+  ).toBeVisible();
+  expect(screen.getByText("src/export.ts", { exact: true }).element()).toBeVisible();
+  expectBlindDocument();
+  await screen.rerender(view(hidden, "reloaded"));
+  expectBlindDocument();
+  await click(screen.getByRole("radio", { name: "Option A", exact: true }));
+  await click(button(screen, "Adopt Option A"));
+  await click(button(screen, "Merge into the current code"));
+  expect(context.targetActions.write).toHaveBeenCalledOnce();
+  expectBlindDocument();
+  context.targetActions.prepareAdoption.mockResolvedValueOnce({ status: "refused", reason });
+  await click(button(screen, "Adopt Option A"));
+  expect(context.targetActions.prepareAdoption).toHaveBeenCalledTimes(2);
+  expectBlindDocument();
+  await screen.rerender(view(revealed, "reloaded"));
+  expect(
+    screen.getByRole("heading", { level: 1, name: `${hiddenModel.label} adopted` }).element(),
+  ).toBeVisible();
+});
+
+it("YX-06 adopts only the shown preparation and requires fresh confirmation after expiry and change", async () => {
+  const context = pageContext();
+  const first = {
+    kind: "adopt",
+    sessionId: retrySession.sessionId,
+    winnerId: candidate.candidateId,
+    keepOthers: true,
+  } as const;
+  const revised = { ...first, keepOthers: false };
+  const previews = [
+    prepared(first, 2),
+    prepared(revised, 3),
+    prepared(revised, 4),
+    prepared(revised, 5),
+  ];
+  for (const preview of previews)
+    context.targetActions.prepareAdoption.mockResolvedValueOnce({
+      status: "prepared",
+      prepared: preview,
+    });
+  context.targetActions.write
+    .mockResolvedValueOnce({ status: "unconfirmed" })
+    .mockResolvedValueOnce({ status: "changed" })
+    .mockResolvedValueOnce({ status: "done", result: null });
+  await using screen = await render(
+    <RetryModule {...context.props({ retry: retryRead(recordedRetry) })} />,
+  );
+  await click(screen.getByRole("radio", { name: "Option A", exact: true }));
+  await click(button(screen, "Adopt Option A"));
+  await click(screen.getByRole("switch", { name: "Keep the others" }));
+  expect(context.targetActions.prepareAdoption.mock.calls).toEqual([
+    [{ ...target, params: first }],
+    [{ ...target, params: revised }],
+  ]);
+  expect(context.targetActions.write).not.toHaveBeenCalled();
+  for (const step of [
+    { count: 1, files: 4, message: "A minute has passed. Confirm once more." },
+    { count: 2, files: 5, message: "The code or the result has changed. Look at it again." },
+  ]) {
+    await click(button(screen, "Merge into the current code"));
+    expect(context.targetActions.write).toHaveBeenCalledTimes(step.count);
+    expect(screen.getByRole("status").element()).toHaveTextContent(step.message);
+    expect(screen.getByText(new RegExp(`Merges ${step.files} files`)).element()).toBeVisible();
+  }
+  await click(button(screen, "Merge into the current code"));
+  expect(context.targetActions.prepareAdoption.mock.calls).toEqual(
+    [first, revised, revised, revised].map((params) => [{ ...target, params }]),
+  );
+  expect(context.targetActions.write.mock.calls).toEqual(
+    previews.slice(1).map((preview) => [
+      {
+        ...target,
+        module: "retry",
+        change: { action: "adopt.confirm", params: revised, prepared: preview },
+      },
+    ]),
+  );
+});
+
+const steps = [
+  ["resume", "Continue"],
+  ["cancel", "Cancel"],
+  ["finalize", "They are in, keep them"],
+  ["abandon", "They don't count, end this"],
+  ["cleanup", "Clean up again"],
+] as const satisfies ReadonlyArray<readonly [AdoptionStep, string]>;
+
+it.each([
+  ["resumable", null, ["cancel", "resume"]],
+  ["uncertain", null, ["finalize", "abandon"]],
+  ["adopted", "merged", ["cleanup"]],
+  ["ended_otherwise", "all_rejected", []],
+] as const)(
+  "YX-07 %s shows exactly the offered steps and confirms each one separately",
+  async (state, outcome, offers) => {
+    const context = pageContext();
+    const session = {
+      ...retrySession,
+      blind: false,
+      revealed: true,
+      outcome,
+      winnerId: candidate.candidateId,
+      adoption: {
+        state,
+        offers: [...offers, "future-step"],
+        cleanup: { state: "incomplete" as const, cleaned: [], retained: ["c2"] },
+      },
+    };
+    const view = (key: string) => (
+      <RetryModule
+        key={key}
+        {...context.props(
+          { retry: retryRead({ ...recordedRetry, sessions: [session] }) },
+          `session:${session.sessionId}`,
+        )}
+      />
+    );
+    await using screen = await render(view("steps"));
+    const heading = {
+      resumable: "The adoption stopped halfway",
+      uncertain: "It isn't clear whether the changes are in your code",
+      adopted: / adopted$/,
+      ended_otherwise: "No result was adopted",
+    }[state];
+    expect(screen.getByRole("heading", { level: 1, name: heading }).element()).toBeVisible();
+    const available = steps.filter(([kind]) => offers.some((offer) => offer === kind));
+    for (const [kind, name] of steps) {
+      if (offers.some((offer) => offer === kind))
+        expect(button(screen, name).element()).toBeVisible();
+      else expect(button(screen, name).query()).toBeNull();
+    }
+    const ordered = offers.map((kind) =>
+      button(screen, available.find(([id]) => id === kind)![1]).element(),
+    );
+    if (ordered.length === 2)
+      expect(
+        ordered[0]!.compareDocumentPosition(ordered[1]!) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    expect(screen.getByText("future-step", { exact: true }).query()).toBeNull();
+    for (const [index, [kind, name]] of available.entries()) {
+      await screen.rerender(view(kind));
+      const params = { kind, sessionId: session.sessionId };
+      const preview = prepared(params, index + 1);
+      context.targetActions.prepareAdoption.mockResolvedValueOnce({
+        status: "prepared",
+        prepared: preview,
+      });
+      await click(button(screen, name));
+      expect(context.targetActions.prepareAdoption).toHaveBeenLastCalledWith({ ...target, params });
+      expect(context.targetActions.write).toHaveBeenCalledTimes(index);
+      await click(button(screen, "Confirm"));
+      expect(context.targetActions.write).toHaveBeenLastCalledWith({
+        ...target,
+        module: "retry",
+        change: { action: "adopt.confirm", params, prepared: preview },
+      });
+      expect(context.targetActions.write).toHaveBeenCalledTimes(index + 1);
+    }
+  },
+);
+
+it("YX-03 keeps the thirteenth model out of the selected combination", async () => {
+  const context = pageContext();
+  const data = { ...emptyRetry, runs: [run(1)] };
+  const catalog = Array.from({ length: 13 }, (_, index) =>
+    choice(`entry-${index + 1}`, `Model ${index + 1}`),
+  );
+  const models = { ...recordedModels, catalogStatus: "ok" as const, catalog };
+  const localRounds = new Map([["run-1", { text: "Export the report", hasAttachments: false }]]);
+  await using screen = await render(
+    <RetryModule
+      {...context.props({ retry: retryRead(data), models: modelsRead(models) }, "pick", {
+        localRounds,
+      })}
+    />,
+  );
+  await click(button(screen, "More models"));
+  for (const model of catalog.slice(0, 12)) {
+    await click(page.getByRole("checkbox", { name: model.label, exact: true }));
+  }
+  const last = page.getByRole("checkbox", { name: "Model 13", exact: true }).element();
+  expect(last.matches(":disabled,[aria-disabled=true]")).toBe(true);
+  expect(page.getByText("12 models at most", { exact: true }).element()).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  expect(context.targetActions.planRetry).not.toHaveBeenCalled();
+  await click(button(screen, "Retry with 12 models"));
+  expect(context.targetActions.planRetry.mock.calls).toEqual([
+    [
+      {
+        ...target,
+        seen: data,
+        start: { runId: "run-1" },
+        candidates: catalog.slice(0, 12).map((model) => route(model.model)),
+        blind: false,
+        prompt: "Export the report",
+      },
+    ],
+  ]);
+});
