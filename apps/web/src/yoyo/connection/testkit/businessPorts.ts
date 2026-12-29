@@ -68,14 +68,19 @@ export const memoryAttempts = () => {
 
 export const memoryPlans = () => {
   const rows = new Map<string, PlanRow>();
-  const faults = { read: false, write: false };
+  /** `broken` has the keys whose rows can't be read or written. */
+  const faults = { read: false, write: false, broken: new Set<string>() };
   const planRows: PlanRows["Service"] = {
     all: Effect.suspend(() =>
-      faults.read ? Effect.fail(new PlanRowsFailed({})) : Effect.succeed(new Map(rows)),
+      faults.read
+        ? Effect.fail(new PlanRowsFailed({}))
+        : Effect.succeed(new Map([...rows].filter(([key]) => !faults.broken.has(key)))),
     ),
     update: (key, change) =>
       Effect.suspend(() => {
-        if (faults.read || faults.write) return Effect.fail(new PlanRowsFailed({}));
+        if (faults.read || faults.write || faults.broken.has(key)) {
+          return Effect.fail(new PlanRowsFailed({}));
+        }
         const next = change(rows.get(key) ?? null);
         if (next === null) rows.delete(key);
         else rows.set(key, structuredClone(next));

@@ -21,7 +21,7 @@ import { actionPath } from "../writes/writeBody";
 import type { WriteChecks, WritePorts } from "../writes/writeChecks";
 import type { HeldWrite, WriteLocks } from "../writes/writeLocks";
 import { makeOpenPlans, plannedSession } from "./planOpen";
-import { planKey, type PlanRow, PlanRows } from "./planRows";
+import { planKey, type PlanRow, PlanRows, sessionKey } from "./planRows";
 
 /** Where a retry starts from. */
 export type RetryStart = { readonly runId: string } | { readonly snapshotId: string };
@@ -129,27 +129,41 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
   );
   const runFork = yield* FiberSet.makeRuntime<never>();
 
-  /** The delivery row has the folder now. Without a delivery the plan row keeps it for a start. */
+  /** The delivery row has the folder now. Without a delivery the session's row keeps it for a start. */
   const send = Effect.fnUntraced(function* (
     environmentId: string,
     submission: Extract<Submission, { readonly kind: "retry" }>,
   ) {
     const result = startResultOf(yield* deliveries.submit(submission));
     if (result.status === "sent" || result.status === "already") {
+      const { threadId, sessionId } = submission;
       yield* rows
-        .update(planKey(environmentId, submission.threadId), (row) =>
-          row?.sessionId === submission.sessionId ? null : row,
-        )
+        .update(sessionKey(environmentId, threadId, sessionId), () => null)
         .pipe(Effect.ignore);
     }
     return result;
   });
 
+  /** The digest of the folder that a session was planned in. Null if this page has not made it. */
+  const plannedFolder = Effect.fnUntraced(function* (
+    environmentId: string,
+    { target: { threadId }, sessionId }: StartRequest,
+  ) {
+    const sent = yield* attempts.all;
+    const key = attemptKey(environmentId, deliveryKey.retry({ threadId, sessionId }));
+    const folder = sent.get(key)?.folder;
+    if (folder !== undefined) return folder;
+    // An unreadable row must stop the start here, so they are not read with `all`.
+    const read = (rowKey: string) => rows.update(rowKey, (row) => row);
+    // The open plan can have made this session. It is read first, because it goes last.
+    const open = yield* read(planKey(environmentId, threadId));
+    const own = yield* read(sessionKey(environmentId, threadId, sessionId));
+    return (own ?? open)?.folder ?? null;
+  });
+
   /** False if another plan of this conversation is open, in this window or in another one. */
   const reserve = Effect.fnUntraced(function* (key: string, row: PlanRow) {
-    const written = yield* rows.update(key, (current) =>
-      current === null || current.sessionId !== null ? row : current,
-    );
+    const written = yield* rows.update(key, (current) => current ?? row);
     return written?.operationId === row.operationId;
   });
 
@@ -158,7 +172,7 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     function* (key: string, operationId: string) {
       const at = yield* Clock.currentTimeMillis;
       const row = yield* plans.updateOpen(key, operationId, (current) => ({ ...current, at }));
-      return row?.operationId === operationId && row.sessionId === null;
+      return row?.operationId === operationId;
     },
     Effect.orElseSucceed(() => false),
   );
@@ -203,7 +217,7 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
 
     const readAfter = reader.refreshTargets([reader.watchedTarget("retry") ?? target]);
     const settle = (outcome: WriteOutcome) =>
-      plans.settle(key, operationId, outcome).pipe(Effect.andThen(plans.sync));
+      plans.settle(environmentId, row, outcome).pipe(Effect.andThen(plans.sync));
     // A later look only finds the session. Its message then waits for a click on "Start".
     write.onKnown = (outcome) => settle(outcome).pipe(Effect.andThen(readAfter));
     const outcome = yield* operations.run(operation, {
@@ -260,13 +274,9 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     const place = yield* places.placeOf(threadId);
     if (place === null) return refused("no_answer");
     if (place.checkoutId !== checkoutId) return { status: "moved" };
-    const key = attemptKey(environmentId, deliveryKey.retry({ threadId, sessionId }));
-    const stored = yield* Effect.all({ sent: attempts.all, planned: rows.all }).pipe(Effect.option);
-    if (Option.isNone(stored)) return refused("not_recordable");
-    const planned = stored.value.planned.get(planKey(environmentId, threadId));
-    const folder =
-      stored.value.sent.get(key)?.folder ??
-      (planned?.sessionId === sessionId ? planned.folder : place.folder);
+    const planned = yield* plannedFolder(environmentId, request).pipe(Effect.option);
+    if (Option.isNone(planned)) return refused("not_recordable");
+    const folder = planned.value ?? place.folder;
     if (folder === null) return { status: "moved" };
     const text = retryInstruction(sessionId);
     return yield* send(environmentId, {

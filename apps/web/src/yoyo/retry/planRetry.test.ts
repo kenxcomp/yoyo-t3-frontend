@@ -3,6 +3,7 @@ import { retryInstruction } from "@t3tools/yoyo-link/retry";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -18,7 +19,7 @@ import { catalog, contexts, service } from "../connection/testkit/fixtures";
 import { retryFixture, retryTarget, threadId } from "../connection/testkit/moduleFixtures";
 import type { RetryWrite } from "../writes/write";
 import type { RetryPlan } from "./planRetry";
-import { planKey } from "./planRows";
+import { planKey, sessionKey } from "./planRows";
 
 const route = { provider: "codex", model: "gpt-5.4", effort: "" };
 const plan = {
@@ -342,5 +343,88 @@ it.effect("YX-04 a failed plan reservation does not reach the bridge", () =>
     yield* TestClock.adjust(0);
     expect(w.bridge.journal.posts).toHaveLength(1);
     expect(w.bridge.journal.effects).toHaveLength(1);
+  }),
+);
+
+type Window = Effect.Success<ReturnType<typeof openWindow>>;
+
+/** The session is made, but its message finds a closed conversation and leaves no attempt. */
+const planBlocked = Effect.fn("PlanRetryTest.planBlocked")(function* (w: Window) {
+  const { controls } = w.bridge.journal;
+  const { afterPost } = controls;
+  controls.afterPost = (_, response) => {
+    w.threads.behavior.gate = () => ({ open: false, reason: "waiting_for_user" });
+    return response;
+  };
+  const result = yield* w.session.retryPlans.plan(plan);
+  controls.afterPost = afterPost;
+  w.threads.behavior.gate = () => ({ open: true, working: false });
+  expect(result).toMatchObject({ status: "planned", started: { status: "blocked" } });
+  if (result.status !== "planned") throw new Error("Expected a planned session");
+  expect(w.store.rows.size).toBe(0);
+  return result.sessionId;
+});
+
+const start = (w: Window, sessionId: string) =>
+  w.session.retryPlans.start({
+    instanceId: service.instanceId,
+    target: retryTarget,
+    sessionId,
+    shownAttempt: 0,
+  });
+
+const moveTo = (w: Window, checkout: string) =>
+  w.test.setContexts({
+    ...contexts,
+    threads: contexts.threads.map((thread) =>
+      thread.threadId === threadId ? { ...thread, checkout } : thread,
+    ),
+  });
+const home = contexts.threads.find((thread) => thread.threadId === threadId)!.checkout;
+
+it.effect(
+  "YX-04 a later plan leaves an earlier session in the folder that it was planned for",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* openWindow(worldOf());
+      const first = yield* planBlocked(w);
+      expect(yield* w.session.retryPlans.plan(plan)).toMatchObject({
+        status: "planned",
+        started: { status: "sent" },
+      });
+      expect(w.threads.sends).toHaveLength(1);
+      moveTo(w, "/sample/sibling-worktree");
+      expect(yield* start(w, first)).toEqual({ status: "moved" });
+      w.plans.faults.broken.add(sessionKey(environment, threadId, first));
+      expect(yield* start(w, first)).toMatchObject({ status: "refused", reason: "not_recordable" });
+      expect(w.threads.sends).toHaveLength(1);
+      w.plans.faults.broken.clear();
+      moveTo(w, home);
+      expect(yield* start(w, first)).toEqual({ status: "sent" });
+      expect(w.threads.sends.slice(1).map(({ text }) => text)).toEqual([retryInstruction(first)]);
+      expect(w.plans.rows.size).toBe(0);
+      expect(w.bridge.journal.posts).toHaveLength(2);
+    }),
+);
+
+it.effect("YX-04 the open plan keeps the folder until the session has a row of its own", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    const own = sessionKey(environment, threadId, "planned-1");
+    w.plans.faults.broken.add(own);
+    expect(yield* planBlocked(w)).toBe("planned-1");
+    expect([...w.plans.rows.keys()]).toEqual([key]);
+    w.plans.faults.broken.clear();
+    moveTo(w, "/sample/sibling-worktree");
+    expect(yield* start(w, "planned-1")).toEqual({ status: "moved" });
+    expect(w.threads.sends).toHaveLength(0);
+    yield* w.session.refreshTargets([retryTarget]);
+    yield* SubscriptionRef.changes(w.session.retryPlans.open).pipe(
+      Stream.filter((open) => open.size === 0),
+      Stream.runHead,
+    );
+    expect([...w.plans.rows.keys()]).toEqual([own]);
+    expect(yield* start(w, "planned-1")).toEqual({ status: "moved" });
+    expect(w.bridge.journal.posts).toHaveLength(1);
   }),
 );

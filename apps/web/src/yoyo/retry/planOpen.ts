@@ -16,7 +16,7 @@ import {
   pendingDelay,
 } from "../writes/operations";
 import type { WriteOutcome } from "../writes/write";
-import { planKey, type PlanRow, type PlanRows } from "./planRows";
+import { planKey, type PlanRow, type PlanRows, sessionKey } from "./planRows";
 
 const decodePlanned = Schema.decodeUnknownOption(PlannedSession);
 /** The session that a plan has made. Null for every end without one. */
@@ -44,37 +44,47 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
   /** Changes the row only while it is still this open plan. */
   const updateOpen = (key: string, operationId: string, change: (row: PlanRow) => PlanRow | null) =>
     rows.update(key, (row) =>
-      row !== null && row.operationId === operationId && row.sessionId === null ? change(row) : row,
+      row !== null && row.operationId === operationId ? change(row) : row,
     );
 
-  const settle = (key: string, operationId: string, outcome: WriteOutcome) => {
-    const sessionId = plannedSession(outcome)?.sessionId ?? null;
-    return updateOpen(key, operationId, (row) =>
-      sessionId === null ? null : { ...row, sessionId },
-    ).pipe(Effect.ignore);
-  };
+  /**
+   * The session gets its own row before the open one goes, so one of them always knows the folder.
+   * False if that failed. Then the open row is still there, and a later look settles it again.
+   */
+  const settle = Effect.fnUntraced(
+    function* (environmentId: string, row: PlanRow, outcome: WriteOutcome) {
+      const { threadId, operationId } = row;
+      const sessionId = plannedSession(outcome)?.sessionId ?? null;
+      if (sessionId !== null) {
+        const own = sessionKey(environmentId, threadId, sessionId);
+        yield* rows.update(own, () => ({ ...row, sessionId }));
+      }
+      yield* updateOpen(planKey(environmentId, threadId), operationId, () => null);
+      return true;
+    },
+    Effect.orElseSucceed(() => false),
+  );
 
   /** Whether nothing is left to find out about this row. */
-  const askOnce = Effect.fnUntraced(function* (key: string, { operationId, instanceId }: PlanRow) {
+  const askOnce = Effect.fnUntraced(function* (environmentId: string, row: PlanRow) {
+    const { operationId, instanceId, threadId } = row;
     const look = yield* operations.lookUp(operationId);
     if (look.answer.is === "outcome") {
-      yield* settle(key, operationId, look.answer.outcome);
-      return true;
+      return yield* settle(environmentId, row, look.answer.outcome);
     }
     if (look.answer.is !== "unknown_operation" || look.instanceId === null) return false;
     const now = yield* Clock.currentTimeMillis;
     // The other window writes `at` before each of its requests, so the row is read again here.
-    const row = yield* updateOpen(key, operationId, (current) =>
+    const left = yield* updateOpen(planKey(environmentId, threadId), operationId, (current) =>
       look.instanceId !== instanceId || now - current.at >= ARRIVES_WITHIN_MS ? null : current,
     ).pipe(Effect.option);
-    if (Option.isNone(row)) return false;
-    return row.value?.operationId !== operationId || row.value.sessionId !== null;
+    return Option.isSome(left) && left.value?.operationId !== operationId;
   });
 
-  const ask = Effect.fnUntraced(function* (key: string, row: PlanRow) {
+  const ask = Effect.fnUntraced(function* (environmentId: string, row: PlanRow) {
     const startedAt = yield* Clock.currentTimeMillis;
     for (let look = 0; ; look += 1) {
-      if (yield* askOnce(key, row)) return;
+      if (yield* askOnce(environmentId, row)) return;
       const delay = pendingDelay(look);
       const now = yield* Clock.currentTimeMillis;
       if (now + delay - startedAt > PENDING_LIMIT_MS) return;
@@ -86,21 +96,21 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
     const environmentId = yield* threads.environmentId;
     const all = yield* rows.all.pipe(Effect.option);
     if (environmentId === null || Option.isNone(all)) return;
-    const unsettled = [...all.value].filter(
-      ([key, row]) => row.sessionId === null && key === planKey(environmentId, row.threadId),
+    const unsettled = [...all.value].flatMap(([key, row]) =>
+      key === planKey(environmentId, row.threadId) ? [row] : [],
     );
-    const next = new Set(unsettled.map(([, { threadId }]) => threadId));
+    const next = new Set(unsettled.map(({ threadId }) => threadId));
     if (!isSameSet(next, SubscriptionRef.getUnsafe(open))) yield* SubscriptionRef.set(open, next);
     const bridge = connection.ready()?.bridge;
     if (bridge === undefined) return;
-    for (const [key, row] of unsettled) {
+    for (const row of unsettled) {
       const { operationId } = row;
       const isAsked = running.has(operationId) || asked.get(operationId) === bridge;
       if (isAsked || isOwn(operationId)) continue;
       running.add(operationId);
       asked.set(operationId, bridge);
       runFork(
-        ask(key, row).pipe(
+        ask(environmentId, row).pipe(
           Effect.catchDefect(() =>
             Effect.logError("A look at a Yoyo retry plan failed unexpectedly."),
           ),
