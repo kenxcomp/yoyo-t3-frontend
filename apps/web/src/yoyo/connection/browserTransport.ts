@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 
+import { originFrame } from "./originFrame";
 import { CompanionSocketClosed, EndpointUnavailable, YoyoTransport } from "./transport";
 
 /** The session reads each message at once. A companion that floods it loses the socket. */
@@ -39,10 +40,18 @@ const readEndpoint = Effect.gen(function* () {
 const openSocket = Effect.fnUntraced(function* (port: number, onClose: () => void) {
   const inbox = yield* Queue.dropping<string, CompanionSocketClosed>(UNREAD_MESSAGES);
   let isReleased = false;
+  const failed = (cause: unknown) => new CompanionSocketClosed({ cause });
+  const frame = yield* Effect.tryPromise({ try: originFrame, catch: failed }).pipe(
+    Effect.timeoutOrElse({
+      duration: "10 seconds",
+      orElse: () => Effect.fail(new CompanionSocketClosed({})),
+    }),
+  );
   const socket = yield* Effect.acquireRelease(
     Effect.try({
-      try: () => new WebSocket(`ws://127.0.0.1:${port}${COMPANION_PATH}`, COMPANION_SUBPROTOCOL),
-      catch: (cause) => new CompanionSocketClosed({ cause }),
+      try: () =>
+        new frame.WebSocket(`ws://127.0.0.1:${port}${COMPANION_PATH}`, COMPANION_SUBPROTOCOL),
+      catch: failed,
     }),
     (opened) =>
       Effect.sync(() => {
@@ -85,5 +94,5 @@ const openSocket = Effect.fnUntraced(function* (port: number, onClose: () => voi
 export const layer = Layer.succeed(YoyoTransport, {
   readEndpoint,
   openSocket,
-  fetch: (url, init) => fetch(url, init),
+  fetch: async (url, init) => (await originFrame()).fetch(url, init),
 });

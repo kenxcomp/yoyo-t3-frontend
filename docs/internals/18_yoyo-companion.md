@@ -16,6 +16,9 @@ starts the bridge and hands one window its own credentials.
 - **All windows and other content share the origin `t3code://app`.** An origin check therefore
   keeps web pages out, but it does not tell windows apart. Each renderer has its own key and its own
   approval by the user, and credentials are encrypted for that key.
+- **The installed app hides that origin.** It removes `Origin` from requests of its main frame, so the
+  page sends everything to the companion and the bridge through a hidden frame of its own. The
+  development app keeps the header, so a change here needs a check in an installed one.
 - **The page trusts the companion through the frontend folder.** The companion writes its port and
   public key beside `index.html`, and the page pins that key. Whoever can write there can already
   replace the page's code, so the file adds no trust. The marker `yoyo-frontend.json` in the build
