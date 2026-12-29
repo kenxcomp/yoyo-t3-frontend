@@ -7,9 +7,10 @@ import { act, render } from "../../test/render";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { createNewThreadHandler } from "../hooks/useHandleNewThread";
 import { bridgeContexts, capability, service } from "./connection/testkit/fixtures";
-import { NO_TARGET_READS } from "./connection/model";
+import { NO_TARGET_READS, type OfflineReason } from "./connection/model";
 import { MODULE_START, type ModuleContext } from "./modulePlace";
 import { openHubDraft } from "./openHubDraft";
+import type { SetupCommand } from "./setup/setupCommand";
 import { targetContext } from "./testkit/targetContext";
 import { YoyoPage, type YoyoPageProps } from "./YoyoPage";
 
@@ -179,47 +180,65 @@ it("YP-01 offers retry and Back after a refused approval", async () => {
   expect(handlers.backToApp).toHaveBeenCalledOnce();
 });
 
-it("YP-01 shows disconnected copy and actions without module navigation", async () => {
-  const handlers = actions();
-  await using screen = await render(
-    <YoyoPage
-      supported
-      view="hub"
-      modules={modules}
-      targets={targetContext()}
-      setupCommand={null}
-      state={{
-        status: "offline",
-        since: 1_800_000_000_000,
-        reason: "companion_missing",
-        wasConnected: true,
-      }}
-      actions={handlers}
-    />,
-  );
-  expect(
-    screen
-      .getByRole("heading", { level: 1, name: "The local connection is lost", exact: true })
-      .element(),
-  ).toBeVisible();
-  expect(
-    screen
-      .getByText(
-        "Running tasks are not affected. You can still answer questions in their conversations.",
-        { exact: true },
-      )
-      .element(),
-  ).toBeVisible();
-  expect(screen.getByRole("navigation").elements()).toHaveLength(0);
-  const details = screen.getByText("Show details", { exact: true });
-  expect(details.element().closest("details")).not.toHaveAttribute("open");
-  await userEvent.click(details);
-  expect(details.element().closest("details")).toHaveAttribute("open");
-  await userEvent.click(screen.getByRole("button", { name: "Reconnect", exact: true }));
-  await userEvent.click(screen.getByRole("button", { name: "Back to conversations", exact: true }));
-  expect(handlers.reconnect).toHaveBeenCalledOnce();
-  expect(handlers.backToApp).toHaveBeenCalledOnce();
-});
+const setupCommand = {
+  kind: "known",
+  command: "sh '/Volumes/Team Builds/Yoyo/yoyo-package/setup' install",
+} as const;
+
+it.each([setupCommand, null, { kind: "without_setup" }] as const)(
+  "YU-05 keeps the lost connection state after a previously ready session (%j)",
+  async (command) => {
+    const handlers = actions();
+    await using screen = await render(
+      <YoyoPage
+        supported
+        view="hub"
+        modules={modules}
+        targets={targetContext()}
+        setupCommand={command}
+        state={{
+          status: "offline",
+          since: 1_800_000_000_000,
+          reason: "companion_missing",
+          wasConnected: true,
+        }}
+        actions={handlers}
+      />,
+    );
+    expect(
+      screen
+        .getByRole("heading", { level: 1, name: "The local connection is lost", exact: true })
+        .element(),
+    ).toBeVisible();
+    expect(
+      screen
+        .getByText(
+          "Running tasks are not affected. You can still answer questions in their conversations.",
+          { exact: true },
+        )
+        .element(),
+    ).toBeVisible();
+    expect(screen.getByRole("navigation").elements()).toHaveLength(0);
+    const details = screen.getByText("Show details", { exact: true });
+    expect(details.element().closest("details")).not.toHaveAttribute("open");
+    await userEvent.click(details);
+    expect(details.element().closest("details")).toHaveAttribute("open");
+    const reason =
+      command?.kind === "known"
+        ? "The Yoyo helper is not running. To start it, run this in the Terminal app:"
+        : "The Yoyo helper is not running.";
+    expect(screen.getByText(reason, { exact: true }).element()).toBeVisible();
+    expect(screen.getByText(setupCommand.command, { exact: true }).elements()).toHaveLength(
+      command?.kind === "known" ? 1 : 0,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Reconnect", exact: true }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Back to conversations", exact: true }),
+    );
+    expect(handlers.reconnect).toHaveBeenCalledOnce();
+    expect(handlers.backToApp).toHaveBeenCalledOnce();
+  },
+);
 
 it("YP-01 shows the minimum T3 version and Back without module navigation", async () => {
   const handlers = actions();
@@ -270,5 +289,103 @@ it.each(["damaged", "busy", "error"] as const)(
         .element(),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Try again", exact: true }).element()).toBeVisible();
+  },
+);
+
+function offlinePage(
+  reason: OfflineReason,
+  command: SetupCommand | null,
+  wasConnected = false,
+  handlers = actions(),
+) {
+  return (
+    <YoyoPage
+      supported
+      view="hub"
+      modules={modules}
+      targets={targetContext()}
+      setupCommand={command}
+      state={{ status: "offline", reason, since: 1_800_000_000_000, wasConnected }}
+      actions={handlers}
+    />
+  );
+}
+
+it("YU-01 offers this Mac's setup command and keyboard-accessible actions on first use", async () => {
+  const handlers = actions();
+  await using screen = await render(
+    offlinePage("companion_missing", setupCommand, false, handlers),
+  );
+  expect(
+    screen.getByRole("heading", { level: 1, name: "Set up Yoyo on this Mac" }).element(),
+  ).toBeVisible();
+  expect(
+    screen
+      .getByText(
+        "Open the Terminal app, paste this command and press Return. This page connects by itself.",
+      )
+      .element(),
+  ).toBeVisible();
+  expect(
+    screen.getByText("If Yoyo worked before, the same command repairs it.").element(),
+  ).toBeVisible();
+  expect(screen.getByText(setupCommand.command, { exact: true }).element()).toBeVisible();
+  const copy = screen.getByRole("button", { name: "Copy command", exact: true });
+  const back = screen.getByRole("button", { name: "Back to conversations", exact: true });
+  expect(screen.container.querySelectorAll('[data-look="primary"]')).toHaveLength(1);
+  expect(copy.element()).toHaveAttribute("data-look", "primary");
+  await userEvent.tab();
+  expect(copy.element()).toHaveFocus();
+  await userEvent.tab();
+  expect(back.element()).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  expect(handlers.backToApp).toHaveBeenCalledOnce();
+});
+
+it.each([
+  { reason: "helper_outdated", title: "Yoyo needs an update", reconnect: false },
+  { reason: "contract_unsupported", title: "Yoyo needs an update", reconnect: true },
+  { reason: "bridge_missing", title: "Yoyo was not found", reconnect: false },
+] as const)(
+  "YU-04 offers setup for $reason and clears it on a compatible connection",
+  async ({ reason, title, reconnect }) => {
+    const handlers = actions();
+    await using screen = await render(offlinePage(reason, setupCommand, false, handlers));
+    expect(screen.getByRole("heading", { level: 1, name: title }).element()).toBeVisible();
+    expect(screen.getByText(setupCommand.command, { exact: true }).element()).toBeVisible();
+    expect(
+      screen
+        .getByText(
+          reconnect
+            ? "Open the Terminal app, paste this command and press Return. Then choose Reconnect."
+            : "Open the Terminal app, paste this command and press Return. This page connects by itself.",
+        )
+        .element(),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copy command" }).element()).toBeEnabled();
+    const retry = screen.getByRole("button", { name: "Reconnect", exact: true });
+    if (reconnect) {
+      expect(retry.element()).toHaveAttribute("data-look", "ghost");
+      await userEvent.click(retry);
+      expect(handlers.reconnect).toHaveBeenCalledOnce();
+    } else {
+      expect(retry.elements()).toHaveLength(0);
+    }
+    await screen.rerender(
+      <YoyoPage
+        supported
+        view="hub"
+        modules={modules}
+        targets={targetContext()}
+        setupCommand={setupCommand}
+        state={{ status: "ready", view: readyView }}
+        actions={handlers}
+      />,
+    );
+    expect(
+      screen.getByRole("heading", { name: "All your projects in one place" }).element(),
+    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: title }).elements()).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Copy command" }).elements()).toHaveLength(0);
   },
 );
