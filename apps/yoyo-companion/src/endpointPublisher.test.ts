@@ -118,21 +118,30 @@ it.effect("YC-14 folder moves and retraction preserve the foreign endpoint", () 
       Effect.flatMap((publisher) => publisher.sync(value)),
       Effect.provide(publisherLayer),
     );
-    yield* Effect.promise(() => NodeFSP.writeFile(bFile, "my notes"));
-    expect(yield* Effect.exit(publish)).toMatchObject({ _tag: "Failure" });
-    expect(yield* read(bFile)).toBe("my notes");
+    const withNote = (note: string) => JSON.stringify({ ...value, note });
+    for (const text of ["my notes", withNote("mine"), withNote("x".repeat(65 * 1024))]) {
+      yield* Effect.promise(() => NodeFSP.writeFile(bFile, text));
+      expect(yield* Effect.exit(publish)).toMatchObject({ _tag: "Failure" });
+      expect((yield* read(bFile)) === text).toBe(true);
+    }
 
     // A record that is not ours stops both, so nothing replaces or removes it.
     const { published } = installedPaths(
       env.host,
       yield* Path.Path.pipe(Effect.provide(env.layer)),
     );
-    const notes = JSON.stringify({ path: `my/${ENDPOINT_FILE_NAME}`, thumbprint: "a".repeat(43) });
-    yield* Effect.promise(() => NodeFSP.writeFile(published, notes));
+    const thumbprint = "a".repeat(43);
     const retract = EndpointPublisher.retractEndpoint.pipe(Effect.provide(env.layer));
-    for (const action of [retract, publish]) {
-      expect(yield* Effect.exit(action)).toMatchObject({ _tag: "Failure" });
-      expect(yield* read(published)).toBe(notes);
+    for (const record of [
+      { path: `my/${ENDPOINT_FILE_NAME}`, thumbprint },
+      { path: bFile, thumbprint, note: "mine" },
+    ]) {
+      const notes = JSON.stringify(record);
+      yield* Effect.promise(() => NodeFSP.writeFile(published, notes));
+      for (const action of [retract, publish]) {
+        expect(yield* Effect.exit(action)).toMatchObject({ _tag: "Failure" });
+        expect(yield* read(published)).toBe(notes);
+      }
     }
   }),
 );

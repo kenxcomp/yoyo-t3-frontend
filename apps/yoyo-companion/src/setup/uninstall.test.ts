@@ -166,6 +166,28 @@ it.effect.each([
   }),
 );
 
+it.effect.each([10, 65 * 1024])("YB-06 keeps settings with a note of %i characters", (length) =>
+  Effect.gen(function* () {
+    const env = yield* setupFixture();
+    yield* env.install();
+    const note = "x".repeat(length);
+    const settings = { python: "/usr/bin/python3", t3Home: "/old", note };
+    const files = [
+      [NodePath.join(env.paths.versions, env.payload.id, "config.json"), settings],
+      [
+        NodePath.join(env.paths.support, "config.json"),
+        { ...settings, bridge: "/old/scripts/t3-native-bridge.py" },
+      ],
+    ] as const;
+    for (const [file, content] of files) yield* put(file, JSON.stringify(content));
+    const report = yield* env.uninstall;
+    expect(report.foreignFiles).toEqual(expect.arrayContaining(files.map(([file]) => file)));
+    for (const [file, content] of files) {
+      expect((yield* read(file)) === JSON.stringify(content)).toBe(true);
+    }
+  }),
+);
+
 it.effect(
   "YB-12 finds a hook in a home with an apostrophe, as the installer of Yoyo quotes it",
   () =>

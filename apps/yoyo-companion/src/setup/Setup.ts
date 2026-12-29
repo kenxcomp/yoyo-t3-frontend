@@ -7,16 +7,16 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { CompanionHost } from "../CompanionHost.ts";
 import { retractEndpoint } from "../EndpointPublisher.ts";
-import { entryAt, readOwnFile, removeOurs, TEMPORARY_SUFFIX } from "../files.ts";
+import { entryAt, readOwnFile, removeOurs, SMALL_FILE, TEMPORARY_SUFFIX } from "../files.ts";
 import { installedPaths } from "../installedPaths.ts";
 import { LaunchControl } from "../LaunchControl.ts";
-import { isOwnLog } from "../log.ts";
+import { OWN_LOG } from "../log.ts";
 import { endBridges, knownT3Homes, versionsInUse } from "./bridgeEnd.ts";
 import { findYoyo, type FoundYoyo } from "./findYoyo.ts";
 import { switchVersion, withoutInterruption } from "./installSwitch.ts";
 import { onPath } from "./onPath.ts";
 import {
-  isSetupFile,
+  OWN_SETUP_FILE,
   readInstalledAgent,
   removeManualFiles,
   requireNoHooks,
@@ -208,23 +208,23 @@ const uninstall = Effect.fnUntraced(function* (
     for (const folder of folders) yield* onPath(folder.path, removeOwnLinks(folder));
     yield* onPath(
       paths.plist,
-      removeOurs(paths.plist, (text) => text === agent?.plist),
+      removeOurs(paths.plist, { isOurs: (text) => text === agent?.plist, ...SMALL_FILE }),
     );
     yield* removeManualFiles();
-    yield* onPath(paths.log, removeOurs(paths.log, isOwnLog));
+    yield* onPath(paths.log, removeOurs(paths.log, OWN_LOG));
     const foreignFiles = [
       ...(yield* onPath(paths.support, removeOwnFolder(paths.support))),
       ...(yield* onPath(paths.logs, removeOwnFolder(paths.logs))),
       ...(yield* onPath(paths.root, foreignInRoot())),
     ];
     if (hasVersions) {
-      const setup = yield* onPath(paths.setup, readOwnFile(paths.setup, { maxBytes: 64 * 1024 }));
+      const setup = yield* onPath(paths.setup, readOwnFile(paths.setup, SMALL_FILE));
       const namedBySetup = setup === null ? null : versionOfSetupFile(setup);
       foreignFiles.push(...(yield* removeVersions({ used, namedBySetup })));
     }
     if (used.length === 0) {
       if (hasVersions) yield* onPath(paths.versions, removeOwnFolder(paths.versions));
-      yield* onPath(paths.setup, removeOurs(paths.setup, isSetupFile));
+      yield* onPath(paths.setup, removeOurs(paths.setup, OWN_SETUP_FILE));
     }
     return {
       foreignFiles,

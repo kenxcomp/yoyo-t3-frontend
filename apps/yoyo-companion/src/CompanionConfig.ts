@@ -6,7 +6,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { CompanionHost } from "./CompanionHost.ts";
-import { readOwnFile } from "./files.ts";
+import { readOwnFile, SMALL_FILE } from "./files.ts";
 
 export const CONFIG_FILE_NAME = "config.json";
 
@@ -29,13 +29,16 @@ export const encodeSettings = Schema.encodeSync(Schema.fromJsonString(CompanionS
 
 const AbsolutePath = Schema.String.check(Schema.isStartingWith("/"));
 const OwnSettings = Schema.Struct({ python: AbsolutePath, t3Home: AbsolutePath });
-const isOfKind = <S extends Schema.Decoder<unknown>>(kind: S) => {
-  const decode = Schema.decodeUnknownOption(Schema.fromJsonString(kind));
-  return (text: string) => Option.isSome(decode(text));
+const proofOf = <S extends Schema.Decoder<unknown>>(kind: S) => {
+  // Without the option a file with a note that somebody added would count as ours.
+  const decode = Schema.decodeUnknownOption(Schema.fromJsonString(kind), {
+    onExcessProperty: "error",
+  });
+  return { isOurs: (text: string) => Option.isSome(decode(text)), ...SMALL_FILE };
 };
-export const isOwnSettings = isOfKind(OwnSettings);
+export const OWN_SETTINGS = proofOf(OwnSettings);
 /** The setup by hand also wrote where its bridge copy is. */
-export const isManualSettings = isOfKind(
+export const MANUAL_SETTINGS = proofOf(
   Schema.Struct({
     ...OwnSettings.fields,
     bridge: AbsolutePath.check(Schema.isEndingWith("/scripts/t3-native-bridge.py")),
@@ -56,7 +59,7 @@ export class CompanionConfigError extends Schema.TaggedError<CompanionConfigErro
 const damaged = (cause: unknown) => new CompanionConfigError({ reason: "damaged", cause });
 
 export const readSettingsAt = Effect.fn("CompanionConfig.readAt")(function* (file: string) {
-  const text = yield* readOwnFile(file, { maxBytes: 64 * 1024 }).pipe(Effect.mapError(damaged));
+  const text = yield* readOwnFile(file, SMALL_FILE).pipe(Effect.mapError(damaged));
   if (text === null) return yield* new CompanionConfigError({ reason: "missing" });
   return yield* decodeSettings(text).pipe(Effect.mapError(damaged));
 });

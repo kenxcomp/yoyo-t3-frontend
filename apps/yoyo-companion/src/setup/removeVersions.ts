@@ -3,7 +3,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
-import { CONFIG_FILE_NAME, isOwnSettings } from "../CompanionConfig.ts";
+import { CONFIG_FILE_NAME, OWN_SETTINGS } from "../CompanionConfig.ts";
 import { CompanionHost } from "../CompanionHost.ts";
 import { entryAt, ownershipAt, TEMPORARY_SUFFIX } from "../files.ts";
 import { installedPaths } from "../installedPaths.ts";
@@ -119,7 +119,7 @@ const removeVersion = Effect.fn("RemoveVersions.one")(function* (folder: string,
   }
   const { files } = found.manifest;
   // The one file that the manifest can't list, because it is written later.
-  const settings = yield* ownershipAt(path.join(folder, CONFIG_FILE_NAME), isOwnSettings);
+  const settings = yield* ownershipAt(path.join(folder, CONFIG_FILE_NAME), OWN_SETTINGS);
   const written = [MANIFEST_FILE_NAME, ...(settings === "foreign" ? [] : [CONFIG_FILE_NAME])];
   const content = yield* contentOf(
     folder,

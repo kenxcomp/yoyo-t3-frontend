@@ -82,14 +82,16 @@ export const writeNewFile = Effect.fnUntraced(function* (
   if (!isExact) yield* fileSystem.chmod(path, mode);
 });
 
-/** The largest file of ours is the program itself. */
-const PROOF_LIMIT = { maxBytes: 16 * 1024 * 1024 };
+/** More than any of our files has, except the program and the log. */
+export const SMALL_FILE = { maxBytes: 64 * 1024 };
 
 /**
- * What shows that a file is ours: its text, or `listed` for a file that a manifest of ours lists,
- * which can be damaged.
+ * What shows that a file is ours: its whole text, or `listed` for a file that a manifest of ours
+ * lists, which can be damaged. A text with something of somebody else in it is not ours.
  */
-export type OwnershipProof = "listed" | ((text: string) => boolean);
+export type OwnershipProof =
+  | "listed"
+  | { readonly isOurs: (text: string) => boolean; readonly maxBytes: number };
 
 /** What is at a path. A file that can't be read is foreign and never absent. */
 export const ownershipAt = Effect.fnUntraced(function* (path: string, proof: OwnershipProof) {
@@ -97,8 +99,8 @@ export const ownershipAt = Effect.fnUntraced(function* (path: string, proof: Own
   if (entry === null) return "absent";
   if (entry.type !== "File") return "foreign";
   if (proof === "listed") return "ours";
-  const text = yield* readOwnFile(path, PROOF_LIMIT).pipe(Effect.orElseSucceed(() => null));
-  return text !== null && proof(text) ? "ours" : "foreign";
+  const text = yield* readOwnFile(path, proof).pipe(Effect.orElseSucceed(() => null));
+  return text !== null && proof.isOurs(text) ? "ours" : "foreign";
 });
 
 /**

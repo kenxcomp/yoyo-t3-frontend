@@ -6,7 +6,7 @@ import {
   CONFIG_FILE_NAME,
   type CompanionSettings,
   encodeSettings,
-  isOwnSettings,
+  OWN_SETTINGS,
 } from "../CompanionConfig.ts";
 import { CompanionHost } from "../CompanionHost.ts";
 import {
@@ -16,12 +16,13 @@ import {
   readOwnFile,
   removeOurs,
   replaceOurs,
+  SMALL_FILE,
 } from "../files.ts";
 import { installedPaths } from "../installedPaths.ts";
 import { renderLaunchAgent } from "../launchAgent.ts";
 import { LaunchControl } from "../LaunchControl.ts";
 import { onPath } from "./onPath.ts";
-import { isSetupFile, renderSetupFile } from "./ownership.ts";
+import { OWN_SETUP_FILE, renderSetupFile } from "./ownership.ts";
 import { BUNDLE_FILE_NAME } from "./payload.ts";
 import { SetupError } from "./SetupError.ts";
 import { type SkillFolder, skillFolders } from "./skillFolders.ts";
@@ -76,7 +77,7 @@ const replaceFile = Effect.fnUntraced(function* (
   undo: Undo,
 ) {
   const { at, text, mode, proof } = input;
-  const before = yield* readOwnFile(at, { maxBytes: 64 * 1024 });
+  const before = yield* readOwnFile(at, SMALL_FILE);
   const entry = yield* entryAt(at);
   const beforeMode = entry === null ? mode : entry.mode & 0o777;
   if (before === text && beforeMode === mode) return;
@@ -139,10 +140,10 @@ export const switchVersion = Effect.fn("InstallSwitch.run")(function* (input: Sw
       path.join(versionFolder, CONFIG_FILE_NAME),
       encodeSettings(input.settings),
       PRIVATE_FILE,
-      isOwnSettings,
+      OWN_SETTINGS,
     );
     const setup = renderSetupFile(paths.root, input.version);
-    yield* write(paths.setup, setup, SETUP_FILE_MODE, isSetupFile);
+    yield* write(paths.setup, setup, SETUP_FILE_MODE, OWN_SETUP_FILE);
 
     const { t3Home } = input.settings;
     const plist = renderLaunchAgent({
@@ -151,8 +152,10 @@ export const switchVersion = Effect.fn("InstallSwitch.run")(function* (input: Sw
       t3Home: t3Home === path.join(host.home, ".t3") ? null : t3Home,
     });
     yield* onPath(paths.plist, makeFolder(path.dirname(paths.plist), undo));
-    const isOurAgent = (text: string) => text === plist || text === input.previousPlist;
-    yield* write(paths.plist, plist, PRIVATE_FILE, isOurAgent);
+    yield* write(paths.plist, plist, PRIVATE_FILE, {
+      isOurs: (text) => text === plist || text === input.previousPlist,
+      ...SMALL_FILE,
+    });
     if (input.load) {
       // It runs when the files are back, so it loads the previous agent again.
       const previous = input.previousPlist === null ? launch.unload : launch.load(paths.plist);

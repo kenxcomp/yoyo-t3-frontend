@@ -45,10 +45,13 @@ const LOG_LINE = new RegExp(
   "u",
 );
 
-/** Whether the file has only complete lines of ours. */
-export const isOwnLog = (text: string) => {
-  const lines = text.split("\n");
-  return lines.pop() === "" && lines.every((line) => LOG_LINE.test(line));
+/** Only complete lines of ours. */
+export const OWN_LOG = {
+  isOurs: (text: string) => {
+    const lines = text.split("\n");
+    return lines.pop() === "" && lines.every((line) => LOG_LINE.test(line));
+  },
+  maxBytes: 16 * LOG_LIMIT_BYTES,
 };
 
 const cutLog = Effect.fnUntraced(function* (log: string) {
@@ -64,7 +67,7 @@ const cutLog = Effect.fnUntraced(function* (log: string) {
   );
   if (Option.isNone(tail)) return;
   const line = tail.value.indexOf(0x0a) + 1;
-  yield* replaceOurs(log, tail.value.subarray(line), PRIVATE_FILE, isOwnLog);
+  yield* replaceOurs(log, tail.value.subarray(line), PRIVATE_FILE, OWN_LOG);
 });
 
 /** Writes the events of `serve` to the installed log, which starts with at most 1 MiB. */
@@ -73,7 +76,7 @@ export const layer = Layer.unwrap(
     const fileSystem = yield* FileSystem.FileSystem;
     const { log, logs } = installedPaths(yield* CompanionHost, yield* Path.Path);
     yield* fileSystem.makeDirectory(logs, { recursive: true, mode: PRIVATE_FOLDER });
-    const owner = yield* ownershipAt(log, isOwnLog);
+    const owner = yield* ownershipAt(log, OWN_LOG);
     // Better no log than lines in a file of somebody else.
     if (owner === "foreign") return Logger.layer([]);
     if (owner === "ours") yield* cutLog(log);

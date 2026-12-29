@@ -28,6 +28,7 @@ import {
   readOwnFile,
   removeOurs,
   replaceOurs,
+  SMALL_FILE,
 } from "./files.ts";
 import { installedPaths } from "./installedPaths.ts";
 import { logEvent } from "./log.ts";
@@ -55,7 +56,6 @@ export class EndpointPublisher extends Context.Service<
   }
 >()("@t3tools/yoyo-companion/EndpointPublisher") {}
 
-const SMALL_FILE = { maxBytes: 64 * 1024 };
 /** T3 reads it for the page, and it holds nothing secret. */
 const ENDPOINT_FILE_MODE = 0o644;
 
@@ -68,10 +68,15 @@ const PublishedRecord = Schema.Struct({
   thumbprint: Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u)),
 });
 type PublishedRecord = typeof PublishedRecord.Type;
-const decodeRecord = Schema.decodeUnknownEffect(Schema.fromJsonString(PublishedRecord));
-const decodeRecordOption = Schema.decodeUnknownOption(Schema.fromJsonString(PublishedRecord));
+// What somebody added to one of these files would be lost with the next change.
+const EXACT = { onExcessProperty: "error" } as const;
+const decodeRecord = Schema.decodeUnknownEffect(Schema.fromJsonString(PublishedRecord), EXACT);
+const decodeRecordOption = Schema.decodeUnknownOption(
+  Schema.fromJsonString(PublishedRecord),
+  EXACT,
+);
 const encodeRecord = Schema.encodeSync(Schema.fromJsonString(PublishedRecord));
-const decodeEndpoint = Schema.decodeUnknownOption(Schema.fromJsonString(EndpointFile));
+const decodeEndpoint = Schema.decodeUnknownOption(Schema.fromJsonString(EndpointFile), EXACT);
 const encodeEndpoint = Schema.encodeSync(Schema.fromJsonString(EndpointFile));
 const decodeMarker = Schema.decodeUnknownOption(Schema.fromJsonString(FrontendMarker));
 
@@ -89,18 +94,26 @@ const readEndpointAt = Effect.fnUntraced(function* (path: string) {
   return text === null ? null : Option.getOrNull(decodeEndpoint(text));
 });
 
-const isRecordText = (text: string) => Option.isSome(decodeRecordOption(text));
-/** Whether the text is an endpoint file of a helper. */
-export const isEndpointText = (text: string) => Option.isSome(decodeEndpoint(text));
+const OWN_RECORD = {
+  isOurs: (text: string) => Option.isSome(decodeRecordOption(text)),
+  ...SMALL_FILE,
+};
+/** An endpoint file of a helper. */
+export const OWN_ENDPOINT = {
+  isOurs: (text: string) => Option.isSome(decodeEndpoint(text)),
+  ...SMALL_FILE,
+};
 
 /** Only a file that names the recorded key is ours. */
 const removeRecorded = Effect.fnUntraced(function* (record: PublishedRecord) {
   const found = yield* readEndpointAt(record.path);
   if (found === null || (yield* keyThumbprint(found.publicKey)) !== record.thumbprint) return;
   const checked = encodeEndpoint(found);
-  yield* removeOurs(record.path, (text) =>
-    Option.exists(decodeEndpoint(text), (endpoint) => encodeEndpoint(endpoint) === checked),
-  );
+  yield* removeOurs(record.path, {
+    isOurs: (text) =>
+      Option.exists(decodeEndpoint(text), (endpoint) => encodeEndpoint(endpoint) === checked),
+    ...SMALL_FILE,
+  });
 });
 
 const toPublishError = (cause: unknown) => new EndpointPublishError({ cause });
@@ -115,7 +128,7 @@ export const retractEndpoint: Effect.Effect<
   const path = yield* Path.Path;
   const record = yield* readRecord();
   if (Option.isSome(record)) yield* removeRecorded(record.value);
-  yield* removeOurs(installedPaths(host, path).published, isRecordText);
+  yield* removeOurs(installedPaths(host, path).published, OWN_RECORD);
 }).pipe(Effect.mapError(toPublishError), Effect.withSpan("EndpointPublisher.retract"));
 
 /** A real folder with our marker. A link could lead out of what the user selected. */
@@ -160,11 +173,11 @@ const make = Effect.gen(function* () {
       const isRecorded = record?.path === target && record?.thumbprint === thumbprint;
       if (record !== null && !isRecorded) {
         yield* removeRecorded(record);
-        yield* removeOurs(paths.published, isRecordText);
+        yield* removeOurs(paths.published, OWN_RECORD);
       }
       if (target === null) return;
       // It stays, and the next run of the setup names it.
-      if ((yield* ownershipAt(target, isEndpointText)) === "foreign") {
+      if ((yield* ownershipAt(target, OWN_ENDPOINT)) === "foreign") {
         return yield* new FileRefusedError({ reason: "not_ours" });
       }
       if (!isRecorded) {
@@ -174,12 +187,12 @@ const make = Effect.gen(function* () {
           paths.published,
           encodeRecord({ path: target, thumbprint }),
           PRIVATE_FILE,
-          isRecordText,
+          OWN_RECORD,
         );
       }
       const current = yield* readEndpointAt(target);
       if (current !== null && encodeEndpoint(current) === encodeEndpoint(endpoint)) return;
-      yield* replaceOurs(target, encodeEndpoint(endpoint), ENDPOINT_FILE_MODE, isEndpointText);
+      yield* replaceOurs(target, encodeEndpoint(endpoint), ENDPOINT_FILE_MODE, OWN_ENDPOINT);
       yield* logEvent("endpoint_published");
     },
     Effect.mapError(toPublishError),
