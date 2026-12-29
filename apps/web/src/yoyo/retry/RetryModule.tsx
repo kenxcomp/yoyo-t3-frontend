@@ -85,11 +85,10 @@ function RetryContent(props: TargetModuleProps & Pick<RetryPageProps, "shown">) 
   // the models takes its first round only once, so it needs them too.
   const needsRounds =
     read?.data?.facts.runs !== "ok" &&
+    props.facts !== "nothing" &&
     (retry?.page === "empty" || (retry?.page === "pick" && start === null && !isPicking));
-  const isUnread =
-    needsRounds &&
-    (props.facts === "catalog_only" || (props.facts === "unavailable" && localRounds.size > 0));
-  const isWaiting = needsRounds && !isUnread && (props.facts === "pending" || localRounds.size > 0);
+  const isUnread = needsRounds && (props.facts === "catalog_only" || props.facts === "unavailable");
+  const isWaiting = needsRounds && !isUnread;
   if (read === null || retry === null || isWaiting) {
     return (
       <div data-yoyo="state">

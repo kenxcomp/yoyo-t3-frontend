@@ -218,8 +218,8 @@ export function useYoyoFacts(target: YoyoFactsTarget | null): FactsState {
       const result = await yoyoActions.publishFacts({ checkoutId, threadId });
       if (!isActive) return;
       setLast({ key, result });
-      const hasRuns = result === "published" || result === "runs_only";
-      const delay = hasRuns ? PUBLISH_FACTS_EVERY_MS : PUBLISH_AGAIN_AFTER_MS;
+      const isMissing = result === "catalog_only" || result === "unavailable";
+      const delay = isMissing ? PUBLISH_AGAIN_AFTER_MS : PUBLISH_FACTS_EVERY_MS;
       timer = setTimeout(() => void publish(), delay);
     };
     void publish();

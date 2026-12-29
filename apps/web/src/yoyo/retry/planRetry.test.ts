@@ -430,6 +430,28 @@ it.effect("YX-04 the open plan keeps the folder until the session has a row of i
   }),
 );
 
+it.effect("YX-04 the open plan lends its folder only to the session that it has made", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    const { controls } = w.bridge.journal;
+    // This page has made the first session, and its row is gone. The plan of the second one is open.
+    const first = yield* planBlocked(w);
+    w.plans.rows.delete(sessionKey(environment, threadId, first));
+    w.plans.faults.broken.add(sessionKey(environment, threadId, "planned-2"));
+    expect(yield* planBlocked(w)).toBe("planned-2");
+    w.plans.faults.broken.clear();
+    expect([...w.plans.rows.keys()]).toEqual([key]);
+    moveTo(w, "/sample/sibling-worktree");
+    controls.unreadableOperation = true;
+    expect(yield* start(w, first)).toMatchObject({ status: "refused", reason: "no_answer" });
+    expect(w.threads.sends).toHaveLength(0);
+    controls.unreadableOperation = false;
+    expect(yield* start(w, "planned-2")).toEqual({ status: "moved" });
+    expect(yield* start(w, first)).toEqual({ status: "sent" });
+    expect(w.threads.sends).toHaveLength(1);
+  }),
+);
+
 it.effect("YX-04 a stored plan without an answer stays locked until a look by hand finds it", () =>
   Effect.gen(function* () {
     const world = worldOf();

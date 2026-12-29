@@ -149,6 +149,16 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
     );
   });
 
+  /** The session that this open plan has made, or null. Undefined while the bridge can't say it. */
+  const sessionOf = ({ operationId }: PlanRow) =>
+    operations
+      .lookUp(operationId)
+      .pipe(
+        Effect.map(({ answer }) =>
+          answer.is === "outcome" ? (plannedSession(answer.outcome)?.sessionId ?? null) : undefined,
+        ),
+      );
+
   /** Asks for the stored operation of this conversation once more. It only reads. */
   const lookAgain = Effect.fnUntraced(function* (threadId: string) {
     const environmentId = yield* threads.environmentId;
@@ -166,6 +176,7 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
     unanswered,
     sync,
     lookAgain,
+    sessionOf,
     settle,
     updateOpen,
   };

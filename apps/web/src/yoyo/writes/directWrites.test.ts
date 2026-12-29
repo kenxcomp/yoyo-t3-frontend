@@ -358,6 +358,19 @@ it.effect("YW-06 runs that T3 has not loaded yet are not posted as an empty conv
   }),
 );
 
+it.effect("YW-06 a conversation without rounds is told apart from one that is not loaded", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindowOn(worldOf(), retryTarget);
+    const { checkoutId, threadId } = retryTarget;
+    const start = w.test.calls.length;
+    w.test.setFacts(Effect.succeed({ catalog: null, runs: [] }));
+    expect(yield* w.session.publishFacts({ checkoutId, threadId })).toBe("nothing");
+    w.test.setFacts(Effect.succeed({ catalog: null, runs: null }));
+    expect(yield* w.session.publishFacts({ checkoutId, threadId })).toBe("unavailable");
+    expect(w.test.calls).toHaveLength(start);
+  }),
+);
+
 it.effect("YW-02 a repeat that finds no room looks up the first request", () =>
   Effect.gen(function* () {
     const w = yield* openWindowOn(worldOf(), reviewTarget);

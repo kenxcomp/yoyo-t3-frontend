@@ -335,6 +335,12 @@ export const draftProblems = (
   };
 };
 
+/** Something under the draft was changed elsewhere. */
+export const hasMoved = (draft: LayerDraft, data: BridgeModels, layer: ModelLayer): boolean => {
+  const problems = draftProblems(draft, data, layer);
+  return problems.moved.length > 0 || problems.isDesignMoved;
+};
+
 /** The change that saves the draft, with its revision. Null if it is empty or can't be saved. */
 export const saveChange = (
   draft: LayerDraft,

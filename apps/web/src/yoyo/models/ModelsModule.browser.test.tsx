@@ -373,13 +373,22 @@ it("YM-04 a design draft names a change from elsewhere before it is saved over i
   );
   await using screen = await render(view(unknown));
   await changeDesign();
-  const note = screen.getByText("Changed elsewhere just now: Design method", { exact: true });
+  const note = screen.getByText(
+    "Changed elsewhere just now: Design method (Use an external tool, “Another brief”)",
+    { exact: true },
+  );
   expect(note.query()).toBeNull();
   await screen.rerender(view(elsewhere));
   await expect.element(note).toBeVisible();
   expect(page.getByRole("textbox", { name: "Additional request" }).element()).toHaveValue(
     design.prompt,
   );
+  // The click may have come before the note, so the first one saves nothing.
+  await click(button("Save"));
+  expect(context.targetActions.write).not.toHaveBeenCalled();
+  await expect
+    .element(screen.getByText(/Something changed just now\. Nothing was saved\./))
+    .toBeVisible();
   await click(button("Save"));
   expect(context.targetActions.write.mock.calls).toEqual([
     [
@@ -390,4 +399,40 @@ it("YM-04 a design draft names a change from elsewhere before it is saved over i
       },
     ],
   ]);
+});
+
+it("YM-04 a role that changed elsewhere is not saved over by the first click", async () => {
+  const context = pageContext();
+  const elsewhere: BridgeModels = {
+    ...data,
+    catalog: [...data.catalog, choice("gamma", "Gamma")],
+    layers: { ...data.layers, project: { BLUE: route("gamma") } },
+    effective: {
+      ...data.effective,
+      BLUE: { origin: "project", value: route("gamma"), available: true, managed: false },
+    },
+  };
+  const view = (now: BridgeModels, revision: string) => (
+    <ModelsModule {...context.props({ models: modelsRead(now, revision) }, "project")} />
+  );
+  await using screen = await render(view(data, "first-revision"));
+  await setBeta();
+  await screen.rerender(view(elsewhere, "second-revision"));
+  await expect
+    .element(
+      screen.getByText("Changed elsewhere just now: Writes the code (Gamma)", { exact: true }),
+    )
+    .toBeVisible();
+  await click(button("Save"));
+  // Another change arrives between the two clicks.
+  await screen.rerender(view(elsewhere, "third-revision"));
+  await click(button("Save"));
+  expect(context.targetActions.write).not.toHaveBeenCalled();
+  await click(button("Save"));
+  expect(context.targetActions.write).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      expected: "third-revision",
+      change: { action: "save", params: { scope: "project", roles: { BLUE: modelB } } },
+    }),
+  );
 });

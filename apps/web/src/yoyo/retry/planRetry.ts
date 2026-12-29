@@ -148,7 +148,10 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     return result;
   });
 
-  /** The digest of the folder that a session was planned in. Null if this page has not made it. */
+  /**
+   * The digest of the folder that a session was planned in. Null if this page has not made it, and
+   * undefined if it can't be known yet.
+   */
   const plannedFolder = Effect.fnUntraced(function* (
     environmentId: string,
     { target: { threadId }, sessionId }: StartRequest,
@@ -162,7 +165,10 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     // The open plan can have made this session. It is read first, because it goes last.
     const open = yield* read(planKey(environmentId, threadId));
     const own = yield* read(sessionKey(environmentId, threadId, sessionId));
-    return (own ?? open)?.folder ?? null;
+    if (own !== null) return own.folder;
+    if (open === null) return null;
+    const made = yield* plans.sessionOf(open);
+    return made === undefined ? undefined : made === sessionId ? open.folder : null;
   });
 
   /** False if another plan of this conversation is open, in this window or in another one. */
@@ -280,6 +286,7 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     if (place.checkoutId !== checkoutId) return { status: "moved" };
     const planned = yield* plannedFolder(environmentId, request).pipe(Effect.option);
     if (Option.isNone(planned)) return refused("not_recordable");
+    if (planned.value === undefined) return refused("no_answer");
     const folder = planned.value ?? place.folder;
     if (folder === null) return { status: "moved" };
     const text = retryInstruction(sessionId);

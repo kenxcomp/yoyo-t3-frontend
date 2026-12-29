@@ -111,7 +111,7 @@ export const makeYoyoSession: Effect.Effect<
     const facts = yield* local.facts({ checkout, threadId });
     const { instanceId } = bridge;
     const body = encodeYoyoFacts({ instanceId, checkoutId, threadId, ...facts });
-    if (body === null) return "unavailable";
+    if (body === null) return facts.runs?.length === 0 ? "nothing" : "unavailable";
     return yield* postFacts(bridge, body).pipe(
       Effect.as(
         facts.catalog === null
@@ -151,7 +151,7 @@ export const makeYoyoSession: Effect.Effect<
   /** The bridge knows the rounds and the models only from here on, so what shows them is read again. */
   const publishForPage: YoyoSession["publishFacts"] = Effect.fnUntraced(function* (target) {
     const published = yield* publishFacts(target);
-    if (published === "unavailable") return published;
+    if (published === "unavailable" || published === "nothing") return published;
     const shown = (["retry", "models"] as const).flatMap((module) => {
       const watched = reader.watchedTarget(module);
       return watched?.checkoutId === target.checkoutId ? [watched] : [];

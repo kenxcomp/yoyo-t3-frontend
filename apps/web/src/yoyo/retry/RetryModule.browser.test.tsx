@@ -470,6 +470,7 @@ it.each([
   [null, "catalog_only"],
   [null, "unavailable"],
   ["pick", "catalog_only"],
+  ["pick", "unavailable"],
 ] as const)(
   "YX-02 rounds that can't be read are neither empty nor waited for (%s, %s)",
   async (part, facts) => {
@@ -521,6 +522,33 @@ it.each([
       />,
     );
     await expect.element(button(screen, "Try again")).not.toBeInTheDocument();
+  },
+);
+
+it.each([
+  [null, "unavailable"],
+  [null, "catalog_only"],
+  ["pick", "unavailable"],
+] as const)(
+  "YX-02 a conversation whose rounds nobody has loaded is not called empty (%s, %s)",
+  async (part, facts) => {
+    const context = pageContext();
+    const snapshots = part === null ? [] : [snapshot("run-1")];
+    const retry = retryRead({ ...unknownRounds, snapshots });
+    await using screen = await render(
+      <RetryModule {...context.props({ retry }, part, { facts, localRounds: new Map() })} />,
+    );
+    const unread = screen.getByRole("heading", {
+      name: "The rounds of this conversation can't be read right now.",
+    });
+    await expect.element(unread).toBeVisible();
+    // With nothing to send, the conversation has no rounds, and the page can say so.
+    await screen.rerender(
+      <RetryModule
+        {...context.props({ retry }, part, { facts: "nothing", localRounds: new Map() })}
+      />,
+    );
+    await expect.element(unread).not.toBeInTheDocument();
   },
 );
 

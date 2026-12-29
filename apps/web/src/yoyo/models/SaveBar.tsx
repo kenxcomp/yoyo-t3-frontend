@@ -1,3 +1,4 @@
+import type { ModelRole } from "@t3tools/yoyo-link/models";
 import { Plural, T, useGT, Var } from "gt-react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -6,8 +7,9 @@ import { GlassBar } from "../ui/GlassBar";
 import { keepFocusInModule } from "../ui/ModuleFrame";
 import { useNameList } from "../ui/useNameList";
 import { YoyoButton } from "../ui/YoyoButton";
-import { draftProblems, draftSize, EMPTY_DRAFT } from "./draft";
+import { draftProblems, draftSize, EMPTY_DRAFT, inheritedDesign, ownDesign } from "./draft";
 import { useRoleName } from "./modelCopy";
+import { labelOf, routesOf } from "./routes";
 import type { StagesProps } from "./Stages";
 
 /** What is not saved yet, over the bottom of the page. */
@@ -59,6 +61,8 @@ export function SaveBar(props: StagesProps) {
   );
 }
 
+const shorten = (text: string) => (text.length > 80 ? `${text.slice(0, 80)}…` : text);
+
 const NO_PROBLEMS = { unavailable: [], incomplete: [], moved: [] };
 
 /** What the user must know before the click, or why it is not possible. */
@@ -71,7 +75,35 @@ function Notes({ data, view, layer, models }: StagesProps) {
   // Without the models the changed roles can't be saved, but the design method can.
   const hasRoles = Object.keys(draft.roles).length > 0 && view.hasCatalog;
   const { unavailable, incomplete, moved } = hasRoles ? ofRoles : NO_PROBLEMS;
-  const movedNames = [...moved.map(roleName), ...(isDesignMoved ? [gt`Design method`] : [])];
+  const named = (name: string, values: ReadonlyArray<string>) =>
+    values.length === 0
+      ? name
+      : gt({
+          context: "a setting and the value that it has now",
+        })`${{ name }} (${{ value: list(values) }})`;
+  // The value of this layer, because an inner layer can hide it.
+  const own = ownDesign(data, layer);
+  const inherited = inheritedDesign(data, layer);
+  const prompt = own.prompt ?? inherited.prompt;
+  const designNow = [
+    (own.mode ?? inherited.mode) === "external-handoff"
+      ? gt`Use an external tool`
+      : gt`Compare two models`,
+    ...(prompt === "" ? [] : [`“${shorten(prompt)}”`]),
+  ];
+  const routesNow = (role: ModelRole) => {
+    const value = data.layers[layer][role];
+    return value === undefined ? [] : routesOf(value);
+  };
+  const movedNames = [
+    ...moved.map((role) =>
+      named(
+        roleName(role),
+        routesNow(role).map((route) => labelOf(route, data.catalog)),
+      ),
+    ),
+    ...(isDesignMoved ? [named(gt`Design method`, designNow)] : []),
+  ];
   const roles = Object.values(view.roles);
   const isManaged = hasRoles && roles.some((role) => role.isManaged);
   // An inner layer hides the global value, and with it whether a recommendation sets it.

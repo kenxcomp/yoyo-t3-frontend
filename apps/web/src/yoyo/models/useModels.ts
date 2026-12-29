@@ -11,6 +11,7 @@ import {
   afterSave,
   draftSize,
   EMPTY_DRAFT,
+  hasMoved,
   type LayerDraft,
   saveChange,
   type SavedResult,
@@ -57,6 +58,11 @@ export function useModels(
     readonly key: string;
     readonly result: SavedResult;
   } | null>(null);
+  /** The change from elsewhere that the last click stopped at. Null for one that the bridge found. */
+  const [asked, setAsked] = useState<{
+    readonly key: string;
+    readonly revision: string | null;
+  } | null>(null);
   const key = draftKey(shown, layer);
   const draft = entries.get(key) ?? EMPTY_DRAFT;
   const data = read?.data ?? null;
@@ -92,6 +98,11 @@ export function useModels(
   const revision = read?.revision ?? null;
   const save = data === null ? null : saveChange(draft, { data, revision, layer });
   const canSave = save !== null && (isChangingRoles ? canChoose : canWrite);
+  const isMoved = data !== null && hasMoved(draft, data, layer);
+  const isAsked =
+    writing.outcome?.status === "changed" &&
+    asked?.key === key &&
+    (asked.revision === null || asked.revision === revision);
 
   return {
     view,
@@ -112,7 +123,14 @@ export function useModels(
     canSave,
     save: () => {
       if (save === null || !canSave) return;
+      // A read has found it before the bridge could. The click may have come before the note.
+      if (isMoved && !isAsked) {
+        setAsked({ key, revision });
+        writing.report({ status: "changed" });
+        return;
+      }
       send(save, (outcome) => {
+        if (outcome.status === "changed") setAsked({ key, revision: null });
         if (outcome.status !== "done") return;
         const result = savedResult(outcome.result);
         change(key, (now) => afterSave(now, draft, result));
