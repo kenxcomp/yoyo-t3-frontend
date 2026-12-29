@@ -179,7 +179,15 @@ export const makeTracks = Effect.gen(function* () {
     adopt: (environmentId: string, key: string, row: AttemptRow): Track | null => {
       const known = tracks.get(key);
       if (known !== undefined) {
-        const isBusy = known.isEnding || known.delivery.phase.status === "sending";
+        // Another window has found the message, but only a look tells which text T3 has.
+        const isTextOpen =
+          known.subject.kind === "new-request" &&
+          known.nextAt !== null &&
+          known.sentText !== null &&
+          known.delivery.text === null &&
+          row.attempt === known.row.attempt &&
+          row.ended === "recorded";
+        const isBusy = known.isEnding || known.delivery.phase.status === "sending" || isTextOpen;
         // The rows were read a moment ago, and this window may have sent since then.
         const isOlder =
           row.attempt < known.row.attempt ||

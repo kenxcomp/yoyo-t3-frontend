@@ -79,15 +79,18 @@ export function NewRequest(props: {
     keepFocusInModule();
   };
   const send = async () => {
-    if (sending.isBusy || !canSendText(text)) return;
-    // A refused message keeps its ID, so that T3 can tell the attempts of one request apart.
-    const id = enteredAgain ?? (isOwnSent ? null : request.id) ?? randomUUID();
-    changeMemory((memory) => ({ ...memory, request: { id, text } }));
-    await sending.submit({
-      kind: "new-request",
-      id,
-      text: text.trim(),
-      shownAttempt: deliveries.get(deliveryKey.newRequest(id))?.attempt ?? 0,
+    if (!canSendText(text)) return;
+    // Only the click that sends may name the request of the form. Another one gives it a new ID.
+    await sending.run(() => {
+      // A refused message keeps its ID, so that T3 can tell the attempts of one request apart.
+      const id = enteredAgain ?? (isOwnSent ? null : request.id) ?? randomUUID();
+      changeMemory((memory) => ({ ...memory, request: { id, text } }));
+      return actions.submit({
+        kind: "new-request",
+        id,
+        text: text.trim(),
+        shownAttempt: deliveries.get(deliveryKey.newRequest(id))?.attempt ?? 0,
+      });
     });
     keepFocusInModule();
   };

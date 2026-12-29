@@ -11,6 +11,7 @@ import { DotGlyph } from "../ui/DotGlyph";
 import { ListRow } from "../ui/ListRow";
 import { YoyoButton } from "../ui/YoyoButton";
 import {
+  attemptOf,
   type CleanupEntry,
   type CleanupStage,
   folderName,
@@ -62,15 +63,22 @@ export function CleanupRow(props: {
   const { entry, stage, lookAgain, actions } = props;
   const { group } = entry.row;
   const sending = useSubmit(actions);
-  const [notice, setNotice] = useState<string | null>(null);
+  const attempt = "delivery" in stage && stage.delivery !== null ? attemptOf(stage.delivery) : null;
+  const [checked, setChecked] = useState<{
+    readonly attempt: string | null;
+    readonly notice: string | null;
+  } | null>(null);
   const checkAgain = async (key: string) => {
-    setNotice(null);
+    setChecked(null);
     const result = await sending.checkAgain(key);
-    setNotice(whyNotCheckedAgain(result));
+    setChecked({ attempt, notice: whyNotCheckedAgain(result) });
     return result;
   };
-  // Once the message has gone on, the reason of the last check no longer matters.
-  const problem = stage.is === "unclear" ? (notice ?? sending.problem?.text ?? null) : null;
+  // The reason belongs to the attempt that was checked, and only while its outcome is unclear.
+  const problem =
+    stage.is === "unclear" && checked?.attempt === attempt
+      ? (checked.notice ?? sending.problem?.text ?? null)
+      : null;
   const lead = group.link ?? group.leadThreadId;
   const state =
     stage.is === "ready" && stage.problem.length > 0 && !stage.problem.includes(UNCLEAR)

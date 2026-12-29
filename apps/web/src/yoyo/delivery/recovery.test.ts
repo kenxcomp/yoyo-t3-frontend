@@ -334,3 +334,32 @@ it.effect.each([
     expect(world.threads.sends).toHaveLength(result === "sent" ? 1 : 0);
   }),
 );
+
+it.effect.each([
+  { name: "First text", isEarlierText: true },
+  { name: "Second text", isEarlierText: false },
+])(
+  "the window that sent a request again still finds its text after another window: $name",
+  ({ name, isEarlierText }) =>
+    Effect.gen(function* () {
+      const first = requestWith("one", "First text");
+      const w = yield* openWindow(worldOf());
+      failSends(w);
+      yield* w.accept(first);
+      yield* w.session.release;
+      const sender = yield* openWindow(w);
+      yield* TestClock.adjust(2_000);
+      w.threads.behavior.send = () => Effect.void;
+      yield* sender.accept(requestWith("one", "Second text", 1));
+      for (const [key, row] of w.store.rows) w.store.rows.set(key, { ...row, ended: "recorded" });
+      yield* sender.session.refreshHub;
+      const text = w.threads.sends[name === "First text" ? 0 : 1]?.text ?? "";
+      w.threads.behavior.find = () => ({ status: "found", text, run: null });
+      yield* TestClock.adjust(2_000);
+      expect(yield* deliveryIn(sender, first)).toMatchObject({
+        phase: { status: "sent" },
+        text,
+        isEarlierText,
+      });
+    }),
+);

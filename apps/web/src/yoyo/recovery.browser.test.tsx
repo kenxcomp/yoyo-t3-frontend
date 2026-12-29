@@ -259,6 +259,17 @@ it("two clicks at once send one new request", async () => {
   send.click();
   await expect.poll(() => context.actions.submit.mock.settledResults.length).toBe(1);
   expect(context.actions.submit).toHaveBeenCalledTimes(1);
+  const sent = context.actions.submit.mock.calls[0]?.[0];
+  if (sent?.kind !== "new-request") throw new Error("Expected a new request");
+  // The form follows the request that was sent, so its text can't be sent a second time.
+  const taken = newRequest(
+    { status: "sent" },
+    { key: deliveryKey.newRequest(sent.id), about: { newRequest: sent.id }, text: "One request" },
+  );
+  await screen.rerender(
+    <HubModule {...context} deliveries={inMap(taken)} hub={hub()} turnOnHub={turnOnHub} />,
+  );
+  expect(requestField(screen).element()).toHaveValue("");
 });
 
 it("a text that T3 did not take stays in the form", async () => {
@@ -352,5 +363,17 @@ it("the reason of the last check goes away when the cleanup goes on", async () =
       turnOnHub={turnOnHub}
     />,
   );
+  expect(notice.query()).toBeNull();
+  const next = cleanup(preview().digest, { status: "unknown", canEnterAgain: false });
+  await screen.rerender(
+    <GroupsModule
+      {...context}
+      deliveries={inMap({ ...next, attempt: 2 })}
+      groups={groups({ groups: [project] })}
+      hub={hub()}
+      turnOnHub={turnOnHub}
+    />,
+  );
+  expect(text(screen, "It isn't clear whether the message arrived.").element()).toBeVisible();
   expect(notice.query()).toBeNull();
 });

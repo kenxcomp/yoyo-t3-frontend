@@ -128,7 +128,7 @@ export const afterStart = (state: LookState, result: SubmitResult): LookState =>
 };
 
 /** Names one attempt. The next one has another name. */
-const attemptOf = ({ key, attempt }: Delivery): string => `${key} ${attempt}`;
+export const attemptOf = ({ key, attempt }: Delivery): string => `${key} ${attempt}`;
 
 /** The messages about this task, whatever its preview was. */
 const deliveriesOf = (
