@@ -34,6 +34,8 @@ export interface Track {
   readonly cleanup: CleanupTask | null;
   /** The text that this window has sent last. T3 can have another one for the same attempt. */
   readonly sentText: string | null;
+  /** The page has offered this attempt before it ended, so the user wants to know what T3 has. */
+  readonly isWanted: boolean;
   row: AttemptRow;
   delivery: Delivery;
   proof: Proof;
@@ -45,11 +47,11 @@ export interface Track {
 }
 
 /**
- * T3 has a request that this window has sent again, but not every text is the same. Its end can come
- * from another window, so the text is looked for on its own.
+ * T3 has a request, but not every text that was entered for it is the same. Its end can come from
+ * another window, so the text is looked for on its own.
  */
-export const isTextOpen = ({ subject, sentText, delivery: { phase, text } }: Track): boolean =>
-  subject.kind === "new-request" && phase.status === "sent" && sentText !== null && text === null;
+export const isTextOpen = ({ subject, isWanted, delivery: { phase, text } }: Track): boolean =>
+  subject.kind === "new-request" && phase.status === "sent" && isWanted && text === null;
 
 type TrackStart = Omit<Track, "delivery" | "proof" | "nextAt" | "isEnding" | "subject"> & {
   readonly key: string;
@@ -227,6 +229,7 @@ export const makeTracks = Effect.gen(function* () {
         needsIdleHub: own?.needsIdleHub ?? false,
         cleanup: own?.cleanup ?? null,
         sentText: own?.sentText ?? null,
+        isWanted: own !== undefined,
         row,
         text: isOwnText ? (own?.delivery.text ?? null) : null,
         phase:

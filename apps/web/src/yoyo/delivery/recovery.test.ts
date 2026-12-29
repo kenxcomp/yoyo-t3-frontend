@@ -530,18 +530,49 @@ it.effect("an answer that is recorded stays recorded, whatever another window ha
   }),
 );
 
-it.effect("a state of a request that this page does not know proves no record", () =>
+it.effect("a request that another window has recorded meanwhile is shown with its text", () =>
   Effect.gen(function* () {
-    const asking = requestOf(13);
+    const first = requestWith("one", "First text");
+    const w = yield* openWindow(worldOf());
+    failSends(w);
+    yield* w.accept(first);
+    yield* w.session.release;
+    const reload = yield* openWindow(w);
+    yield* TestClock.adjust(2_000);
+    for (const [key, row] of w.store.rows) w.store.rows.set(key, { ...row, ended: "recorded" });
+    expect(yield* reload.submit(requestWith("one", "Second text", 1))).toEqual({
+      status: "already",
+    });
+    const text = w.threads.sends[0]?.text ?? "";
+    w.threads.behavior.find = () => ({ status: "found", text, run: null });
+    yield* TestClock.adjust(2_000);
+    expect(yield* deliveryIn(reload, first)).toMatchObject({ phase: { status: "sent" }, text });
+    expect(w.threads.sends).toHaveLength(1);
+  }),
+);
+
+it.effect.each([
+  { name: "a choice", clicked: {}, now: {} },
+  {
+    name: "Continue",
+    clicked: { continuation: "resume", prompt: null, offers: [] },
+    now: { continuation: "choose" },
+  },
+] as const)("a state that this page does not know proves no record of $name", (given) =>
+  Effect.gen(function* () {
+    const asking = requestOf(13, given.clicked);
     const w = yield* openWindow(worldOf(fakeBusinessBridge({ ...hubOf(), requests: [asking] })));
     const choice = {
       kind: "continue",
       request: asking,
-      params: { choose: 1 },
+      params: given.name === "Continue" ? {} : { choose: 1 },
       shownAttempt: 0,
     } satisfies Submission;
     yield* w.accept(choice);
-    w.bridge.state.hub = { ...hubOf(), requests: [{ ...asking, state: "unknown" }] };
+    w.bridge.state.hub = {
+      ...hubOf(),
+      requests: [{ ...asking, ...given.now, state: "unknown" }],
+    };
     yield* TestClock.adjust(4_000);
     expect(yield* w.phase(choice)).toMatchObject({ status: "waiting" });
   }),

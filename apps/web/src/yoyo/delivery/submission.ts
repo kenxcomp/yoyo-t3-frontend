@@ -288,6 +288,7 @@ export const makeSubmission = Effect.fnUntraced(function* (
       needsIdleHub: needsIdle,
       cleanup,
       sentText: message.text,
+      isWanted: true,
       row: next,
       text: isTextKnown ? message.text : null,
       phase: { status: "sending" },

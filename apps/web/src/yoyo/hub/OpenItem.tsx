@@ -62,8 +62,13 @@ export function OpenItem(
   const isMoved =
     delivery?.phase.status === "not_recorded" && delivery.phase.reason === "hub_moved";
   const isUnlisted = canAnswer && delivery === null && !item.listed;
-  const problem = sending.problem ?? showing.problem;
+  // What the hub says now counts more than the reason of an earlier click.
+  const problem =
+    isPassedOn || strict?.hasChanged === true ? null : (sending.problem ?? showing.problem);
   const isFormAgain = canAnswer && delivery?.phase.status === "not_recorded";
+
+  // The problem of a click explains the open form. Everything else is also said beside it.
+  const isAnswerable = canAnswer && !isAlreadySent(delivery);
 
   const askToShow = (
     <AskToShow target={{ item }} shown={shown} showing={showing} look={isLost ? "ghost" : "text"} />
@@ -85,17 +90,16 @@ export function OpenItem(
       </div>
       <StatusText>
         {props.notice === null ? null : <p>{m(props.notice)}</p>}
-        {strict?.hasChanged === true ? (
-          <p>{m(CHECK_AGAIN)}</p>
-        ) : problem !== null ? (
-          <p>{m(problem.text)}</p>
-        ) : answer.hasChanged ? (
-          <p>{m(QUESTION_CHANGED)}</p>
-        ) : isPassedOn ? (
+        {problem === null ? null : <p>{m(problem.text)}</p>}
+        {isPassedOn ? (
           <p>{m(PASSED_ON)}</p>
+        ) : strict?.hasChanged === true ? (
+          <p>{m(CHECK_AGAIN)}</p>
+        ) : problem !== null && isAnswerable ? null : answer.hasChanged ? (
+          <p>{m(QUESTION_CHANGED)}</p>
         ) : delivery !== null && !isFormAgain ? (
           <PhaseText delivery={delivery} />
-        ) : sending.isBusy || showing.isBusy ? (
+        ) : problem === null && (sending.isBusy || showing.isBusy) ? (
           <p>{m(CHECKING)}</p>
         ) : null}
         {canAnswer && answer.isHubBusy && problem?.text !== HUB_WORKING ? (

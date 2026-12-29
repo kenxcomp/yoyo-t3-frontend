@@ -96,8 +96,12 @@ function OpenRequest(props: {
   const delivery = deliveries.get(deliveryKey.continue(request));
   const shown = deliveries.get(deliveryKey.showRequest(request));
   const status = delivery?.phase.status;
-  // Without a choice to make, the lost one no longer matters.
-  const isLost = status === "not_recorded" && again !== delivery?.attempt && continuation !== null;
+  // Without a choice that this page can offer, the lost one no longer matters.
+  const isLost =
+    status === "not_recorded" &&
+    again !== delivery?.attempt &&
+    continuation !== null &&
+    continuation !== "unknown";
   const canChoose =
     delivery === undefined ||
     status === "not_sent" ||
@@ -106,6 +110,7 @@ function OpenRequest(props: {
     status === "recorded" ||
     (delivery.phase.status === "unknown" && delivery.phase.canEnterAgain) ||
     (status === "not_recorded" && !isLost);
+  const stated = isLost || status !== "not_recorded" ? delivery : undefined;
   const isHubBusy = props.hubWorking && canChoose && isChoiceForIdleHub(request);
   const problem = sending.problem ?? showing.problem;
   const choose = (params: HubContinuation) =>
@@ -122,23 +127,22 @@ function OpenRequest(props: {
     >
       {request.prompt === null ? null : <p data-yoyo="written">{withoutLinks(request.prompt)}</p>}
       <div aria-live="polite" data-yoyo="request-state">
-        {problem !== null ? (
-          <p>{m(problem.text)}</p>
-        ) : delivery !== undefined && (isLost || status !== "not_recorded") ? (
-          <PhaseText delivery={delivery} />
-        ) : sending.isBusy || showing.isBusy ? (
+        {problem === null ? null : <p>{m(problem.text)}</p>}
+        {stated !== undefined && !(problem !== null && canChoose && status !== "unknown") ? (
+          <PhaseText delivery={stated} />
+        ) : problem === null && (sending.isBusy || showing.isBusy) ? (
           <p>{m(CHECKING)}</p>
         ) : null}
         {isHubBusy && problem?.text !== HUB_WORKING ? <p>{m(HUB_WORKING)}</p> : null}
         {isLost && shown !== undefined ? <PhaseText delivery={shown} /> : null}
       </div>
-      {delivery !== undefined && (isLost || status !== "not_recorded") ? (
+      {stated !== undefined ? (
         <div data-yoyo="actions">
-          <DeliveryWays delivery={delivery} actions={actions} sending={sending} />
+          <DeliveryWays delivery={stated} actions={actions} sending={sending} />
           {isLost ? (
             <>
               <AskToShow target={{ request }} shown={shown} showing={showing} look="ghost" />
-              <YoyoButton look="ghost" onClick={() => setAgain(delivery.attempt)}>
+              <YoyoButton look="ghost" onClick={() => setAgain(stated.attempt)}>
                 <T>Choose again</T>
               </YoyoButton>
             </>

@@ -503,8 +503,41 @@ it.each<DeliveryPhase>([
   expect(screen.getByRole("textbox").query()).toBeNull();
 });
 
-it("a lost choice is not offered again when the request asks for nothing", async () => {
-  const idle = request({ continuation: null });
+it("a reply from elsewhere is said instead of the reason of the last click", async () => {
+  const context = moduleContext();
+  context.actions.submit.mockResolvedValue({ status: "blocked", gate: "thread_busy" });
+  const show = (active: typeof question) => (
+    <HubModule {...context} hub={hub(hubData({ active }))} turnOnHub={turnOnHub} />
+  );
+  await using screen = await render(show(question));
+  await userEvent.type(screen.getByRole("textbox").element(), "Canary{Enter}");
+  const busy = text(screen, "This conversation is busy. Try again in a moment. Nothing was sent.");
+  await expect.element(busy).toBeVisible();
+  await screen.rerender(show(item({ pendingReply: { replyId: "from-the-chat" } })));
+  expect(busy.query()).toBeNull();
+  expect(
+    text(screen, "The hub passed it on. Waiting for the project to accept it.").element(),
+  ).toBeVisible();
+});
+
+it("a refused check does not hide that the outcome is unclear", async () => {
+  const unclear = answerDelivery(question, { status: "unknown", canEnterAgain: false });
+  await using screen = await render(
+    <HubModule
+      {...moduleContext({ deliveries: inMap(unclear) })}
+      hub={hub(hubData({ active: question }))}
+      turnOnHub={turnOnHub}
+    />,
+  );
+  await userEvent.click(button(screen, "Check again").element());
+  await expect
+    .element(text(screen, "The local service did not answer. Nothing was sent."))
+    .toBeVisible();
+  expect(text(screen, "It isn't clear whether the message arrived.").element()).toBeVisible();
+});
+
+it.each([null, "unknown"] as const)("a lost choice is not offered again for: %s", async (way) => {
+  const idle = request({ continuation: way });
   const lost: Delivery = {
     ...answerDelivery(question, { status: "not_recorded", reason: "run_ended" }),
     key: deliveryKey.continue(idle),
