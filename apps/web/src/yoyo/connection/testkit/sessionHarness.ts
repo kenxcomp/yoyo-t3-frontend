@@ -5,6 +5,7 @@ import {
   type CompanionMessage,
   type CredentialsPayload,
   type RendererMessage,
+  type YoyoContexts,
 } from "@t3tools/yoyo-link/companion";
 import {
   confirmationCode,
@@ -17,6 +18,7 @@ import {
   type PairingKey,
 } from "@t3tools/yoyo-link/pairing";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -73,6 +75,7 @@ export const refusal = (instanceId: string, code: keyof typeof refusalStatus) =>
 const makeSocket = Effect.fn("SessionHarness.makeSocket")(function* (
   port: number,
   onClose: () => void,
+  register: (contexts: YoyoContexts) => Effect.Effect<ReadonlyArray<string>>,
 ) {
   const fromRenderer = yield* Queue.unbounded<string>();
   const toRenderer = yield* Queue.unbounded<string, CompanionSocketClosed>();
@@ -88,6 +91,17 @@ const makeSocket = Effect.fn("SessionHarness.makeSocket")(function* (
   });
   const close = end.pipe(Effect.andThen(Effect.sync(onClose)));
   yield* Effect.addFinalizer(() => end);
+  const send = (message: CompanionMessage) =>
+    Queue.offer(toRenderer, encodeCompanionMessage(message));
+  let contextsCount = 0;
+  const answerContexts = Effect.fnUntraced(function* (contexts: YoyoContexts) {
+    contextsCount += 1;
+    const count = contextsCount;
+    yield* register(contexts).pipe(
+      Effect.flatMap((missing) => send({ type: "registered", count, missing })),
+      Effect.forkDetach({ startImmediately: true }),
+    );
+  });
   return {
     port,
     sent,
@@ -103,13 +117,15 @@ const makeSocket = Effect.fn("SessionHarness.makeSocket")(function* (
             : decodeRendererMessage(text).pipe(
                 Effect.orDie,
                 Effect.tap((message) => Effect.sync(() => void sent.push(message))),
-                Effect.andThen(Queue.offer(fromRenderer, text)),
-                Effect.asVoid,
+                Effect.tap(() => Queue.offer(fromRenderer, text)),
+                Effect.flatMap((message) =>
+                  message.type === "contexts" ? answerContexts(message.contexts) : Effect.void,
+                ),
               ),
         ),
       receive: Queue.take(toRenderer),
     },
-    send: (message: CompanionMessage) => Queue.offer(toRenderer, encodeCompanionMessage(message)),
+    send,
     next: <T extends RendererMessage["type"]>(type: T) =>
       Effect.gen(function* () {
         const message = yield* Queue.take(fromRenderer).pipe(Effect.flatMap(decodeRendererMessage));
@@ -125,6 +141,7 @@ export const handshake = Effect.fn("SessionHarness.handshake")(function* (
   socket: Socket,
   signer: PairingKey,
   resumeOnly: boolean,
+  shared: YoyoContexts = contexts,
 ) {
   const open = yield* socket.next("open");
   expect(open).toMatchObject({ version: 1, locale: "en", resumeOnly });
@@ -146,7 +163,7 @@ export const handshake = Effect.fn("SessionHarness.handshake")(function* (
     companionThumbprint: signer.thumbprint,
   });
   const connect = Effect.gen(function* () {
-    expect((yield* socket.next("contexts")).contexts).toEqual(contexts);
+    expect((yield* socket.next("contexts")).contexts).toEqual(shared);
     const { request } = yield* socket.next("connect");
     const attempt = yield* verifyPayload("connect", open.signKey, request);
     expect(attempt.sid).toBe(sid);
@@ -221,6 +238,20 @@ export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
     catalog,
     runs: [],
   });
+  /** The registrations of this window at the bridge. */
+  const registrations = {
+    /** Holds back the ones that begin while it is set, and with them their confirmation. */
+    gate: null as Deferred.Deferred<void> | null,
+    /** The conversations that the bridge skips. */
+    missing: [] as ReadonlyArray<string>,
+    atBridge: (_threads: YoyoContexts["threads"]): void => {},
+  };
+  const register = Effect.fnUntraced(function* ({ threads }: YoyoContexts) {
+    const { gate, missing } = registrations;
+    if (gate !== null) yield* Deferred.await(gate);
+    registrations.atBridge(threads.filter(({ threadId }) => !missing.includes(threadId)));
+    return missing;
+  });
   let respond: (request: Request) => Response | Promise<Response> | undefined = () => undefined;
   const transport = Layer.succeed(YoyoTransport, {
     readEndpoint: Effect.sync(() => {
@@ -232,7 +263,7 @@ export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
         socketAttempts += 1;
         yield* Queue.offer(attempts, socketAttempts);
         if (failOpening) return yield* new CompanionSocketClosed();
-        const socket = yield* makeSocket(port, onClose);
+        const socket = yield* makeSocket(port, onClose, register);
         opened.push(socket);
         yield* Queue.offer(sockets, socket);
         return socket.renderer;
@@ -331,12 +362,14 @@ export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
     setService: (value: BridgeService) => {
       currentService = value;
     },
+    contexts: () => localContexts,
     setContexts: (value: typeof contexts) => {
       localContexts = value;
     },
     setFacts: (value: typeof localFacts) => {
       localFacts = value;
     },
+    registrations,
     withoutContexts: () => {
       knownContexts = false;
     },
@@ -368,7 +401,7 @@ export const start = Effect.fn("SessionHarness.start")(function* (test: Harness)
 
 export const pair = Effect.fn("SessionHarness.pair")(function* (test: Harness) {
   const socket = yield* start(test);
-  const protocol = yield* handshake(socket, test.signer, false);
+  const protocol = yield* handshake(socket, test.signer, false, test.contexts());
   yield* socket.send({ type: "approval", state: "waiting" });
   expect(yield* test.state((state) => state.status === "approval")).toEqual({
     status: "approval",

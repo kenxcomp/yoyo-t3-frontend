@@ -156,6 +156,8 @@ export type SubmitRefusal =
   | "chat_only"
   /** The hub or the lead moved between the instruction and the send. */
   | "target_moved"
+  /** Nothing proves in which folder the conversation works now. */
+  | "unplaced"
   | "integration_unproven"
   | "owner_refused"
   /** Busy, disconnected or unreadable. */

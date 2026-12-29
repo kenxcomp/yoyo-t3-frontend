@@ -1,6 +1,7 @@
 import { it } from "@effect/vitest";
 import { openCredentials, signPayload } from "@t3tools/yoyo-link/pairing";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
 
@@ -440,7 +441,60 @@ it.effect("YC-15 contexts that the bridge refused are sent again with the next r
     yield* renderer.send({ type: "contexts", contexts: threadIn("/moved") });
     expect(yield* env.bridge.next("context.register")).toMatchObject(threadsOf("/moved"));
     yield* TestClock.adjust(15_000);
-    yield* renderer.alive(yield* renderer.tick);
+    const tick = yield* renderer.tick;
+    expect(renderer.received.some(({ type }) => type === "registered")).toBe(false);
+    yield* renderer.alive(tick);
     expect(yield* env.bridge.next("context.register")).toMatchObject(threadsOf("/moved"));
+    expect(yield* renderer.confirmation).toEqual({ type: "registered", count: 1, missing: [] });
+  }),
+);
+
+it.effect("YC-15 contexts are confirmed after the bridge's reply and before the credentials", () =>
+  Effect.gen(function* () {
+    const env = yield* sessionScenario;
+    const { renderer } = yield* approve(env);
+    yield* renderer.send({ type: "contexts", contexts: threadIn("/gone") });
+    const unblock = env.bridge.hold("context.register");
+    const skipped = [{ projectId: "project", threadId: "thread", reason: "unreadable" }];
+    env.bridge.answerRegistration({ ok: true, repositories: [], skipped });
+    yield* renderer.connect(renderer.sid, 1);
+    yield* env.bridge.next("context.register");
+    // It fails if another message comes first.
+    const confirmation = yield* Effect.forkScoped(renderer.confirmation, {
+      startImmediately: true,
+    });
+    yield* renderer.settled;
+    expect(confirmation.pollUnsafe()).toBeUndefined();
+    unblock();
+    expect(yield* Fiber.join(confirmation)).toEqual({
+      type: "registered",
+      count: 1,
+      missing: ["thread"],
+    });
+    yield* renderer.credentials;
+  }),
+);
+
+it.effect("YC-15 contexts that arrive during a registration are confirmed only by their own", () =>
+  Effect.gen(function* () {
+    const env = yield* sessionScenario;
+    const { renderer } = yield* approve(env);
+    yield* renderer.connect(renderer.sid, 1);
+    yield* renderer.credentials;
+    yield* env.bridge.next("context.register");
+    const unblockFirst = env.bridge.hold("context.register");
+    yield* renderer.send({ type: "contexts", contexts: threadIn("/first") });
+    expect(yield* env.bridge.next("context.register")).toMatchObject(threadsOf("/first"));
+    const unblockSecond = env.bridge.hold("context.register");
+    yield* renderer.send({ type: "contexts", contexts: threadIn("/second") });
+    yield* renderer.settled;
+    unblockFirst();
+    expect(yield* renderer.confirmation).toMatchObject({ count: 1 });
+    expect(yield* env.bridge.next("context.register")).toMatchObject(threadsOf("/second"));
+    const second = yield* Effect.forkScoped(renderer.confirmation, { startImmediately: true });
+    yield* renderer.settled;
+    expect(second.pollUnsafe()).toBeUndefined();
+    unblockSecond();
+    expect(yield* Fiber.join(second)).toMatchObject({ count: 2 });
   }),
 );

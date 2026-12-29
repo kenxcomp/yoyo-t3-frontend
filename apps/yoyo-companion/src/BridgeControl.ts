@@ -32,10 +32,11 @@ export class BridgeControl extends Context.Service<
   {
     /** Starts the bridge if needed and checks its discovery record. One start runs at a time. */
     readonly connect: Effect.Effect<BridgeConnection, BridgeUnavailable>;
+    /** Gives the IDs of the threads that the bridge does not have afterwards. */
     readonly registerContexts: (
       connection: BridgeConnection,
       contexts: YoyoContexts,
-    ) => Effect.Effect<void, BridgeUnavailable>;
+    ) => Effect.Effect<ReadonlyArray<string>, BridgeUnavailable>;
     readonly issueLease: (
       connection: BridgeConnection,
       input: { readonly consumerId: string; readonly frontendDigest: string },
@@ -52,6 +53,17 @@ export class BridgeControl extends Context.Service<
 >()("@t3tools/yoyo-companion/BridgeControl") {}
 
 const Accepted = Schema.Struct({ ok: Schema.Literal(true) });
+const Registered = Schema.Struct({
+  ok: Schema.Literal(true),
+  /** A row without a thread is about a project. */
+  skipped: Schema.Array(
+    Schema.Struct({
+      projectId: Schema.NullOr(Schema.String),
+      threadId: Schema.NullOr(Schema.String),
+      reason: Schema.String,
+    }),
+  ),
+});
 const Issued = Schema.Struct({ ok: Schema.Literal(true), lease: Schema.NonEmptyString });
 
 const REFUSALS: Partial<Record<string, BridgeUnavailable["reason"]>> = {
@@ -102,10 +114,11 @@ const make = Effect.gen(function* () {
     connection: BridgeConnection,
     contexts: YoyoContexts,
   ) {
-    yield* callControlSocket({
+    const { line, dropped } = contextRegisterLine(contexts);
+    const { skipped } = yield* callControlSocket({
       socketPath: connection.controlSocket,
-      line: contextRegisterLine(contexts),
-      reply: Accepted,
+      line,
+      reply: Registered,
       // The bridge runs Git for each row.
       timeout: "30 seconds",
     }).pipe(
@@ -115,6 +128,9 @@ const make = Effect.gen(function* () {
           : toUnavailable(error),
       ),
     );
+    const lost = new Set([...dropped, ...skipped.map(({ threadId }) => threadId)]);
+    const sent = new Set(contexts.threads.map(({ threadId }) => threadId));
+    return [...sent].filter((threadId) => lost.has(threadId));
   });
 
   const issueLease = Effect.fn("BridgeControl.issueLease")(function* (

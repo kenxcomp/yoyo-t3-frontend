@@ -21,9 +21,11 @@ import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
+import * as Semaphore from "effect/Semaphore";
 
 import { fitContexts } from "./contextsMessage";
 import { approval, AttemptEnded, type Ending, offline } from "./ending";
+import { makeRegistration } from "./registration";
 import type { YoyoTransport } from "./transport";
 
 /** The keys of this window. They live as long as the session. */
@@ -41,6 +43,11 @@ export interface CompanionLink {
   readonly consumerId: string;
   readonly isOpen: () => boolean;
   readonly sendContexts: (contexts: YoyoContexts) => Effect.Effect<void, AttemptEnded>;
+  /**
+   * The folder in which the bridge has this conversation, from the contexts that were sent last. It
+   * waits a moment for the bridge, and null means that nothing proves a folder.
+   */
+  readonly registeredFolderOf: (threadId: string) => Effect.Effect<string | null>;
   /**
    * One attempt. `counter` must be higher than in every earlier one. `adopt` takes the credentials
    * before the next message is read, so a tick that follows them already finds them in use.
@@ -142,10 +149,15 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
     readonly adopt: (credentials: CredentialsPayload) => void;
     readonly refuse: (ending: Ending) => void;
   } | null = null;
+  const registration = makeRegistration();
+  yield* Effect.addFinalizer(() => Effect.sync(registration.end));
+  /** Two messages in another order than their numbers would confirm the wrong contexts. */
+  const oneContexts = yield* Semaphore.make(1);
   let ended = false;
   const end = (ending: Ending) => {
     if (ended) return;
     ended = true;
+    registration.end();
     input.onEnd(ending);
   };
 
@@ -180,6 +192,8 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
 
   const handle = Effect.fnUntraced(function* (message: CompanionMessage) {
     switch (message.type) {
+      case "registered":
+        return registration.confirm(message);
       case "credentials":
         return yield* receiveCredentials(message.token);
       case "unavailable": {
@@ -211,7 +225,15 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
   return {
     consumerId: reply.consumerId,
     isOpen: () => !ended,
-    sendContexts: (contexts) => send({ type: "contexts", contexts: fitContexts(contexts) }),
+    sendContexts: (contexts) =>
+      oneContexts.withPermit(
+        Effect.suspend(() => {
+          const fitting = fitContexts(contexts);
+          registration.noteSent(fitting);
+          return send({ type: "contexts", contexts: fitting });
+        }).pipe(Effect.uninterruptible),
+      ),
+    registeredFolderOf: registration.folderOf,
     connect: Effect.fnUntraced(function* <A>(
       counter: number,
       adopt: (credentials: CredentialsPayload) => A,

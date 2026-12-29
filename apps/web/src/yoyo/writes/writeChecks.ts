@@ -26,7 +26,7 @@ export interface WritePorts {
 
 type Stop = Extract<
   WriteOutcome,
-  { readonly status: "reload" | "facts" | "changed" | "not_now" | "dispatcher" }
+  { readonly status: "reload" | "facts" | "changed" | "not_now" | "dispatcher" | "unplaced" }
 >;
 const stop = (status: Exclude<Stop["status"], "dispatcher">) => Effect.fail<Stop>({ status });
 
@@ -90,7 +90,8 @@ export const makeWriteChecks = (ports: WritePorts) => {
   ): Effect.fn.Return<void, Stop> {
     const place = yield* places.placeAt(target);
     if (place === null) return yield* stop("not_now");
-    if (!place.isCertain) return yield* stop("changed");
+    if (place.proof === "unknown") return yield* stop("unplaced");
+    if (place.proof === "elsewhere") return yield* stop("changed");
   });
 
   /** Gives the revision that the bridge compares again under its lock. */

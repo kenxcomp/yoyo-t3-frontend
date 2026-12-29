@@ -44,6 +44,7 @@ export const fakeBridge = Effect.fn("TestBridge.open")(function* (input: {
   const held = new Map<string, Promise<void>>();
   const refused = new Set<string>();
   const leases = new Map<string, { consumer: unknown; expires: number }>();
+  const registrations: Request[] = [];
   let serial = 0;
   let draining = false;
   const matches = (lease: string) =>
@@ -59,7 +60,9 @@ export const fakeBridge = Effect.fn("TestBridge.open")(function* (input: {
     if (request.op === "status") return { ok: true, service, draining };
     if (draining) return failed("draining");
     if (refused.delete(String(request.op))) return failed("busy");
-    if (request.op === "context.register") return { ok: true, repositories: [], skipped: [] };
+    if (request.op === "context.register") {
+      return registrations.shift() ?? { ok: true, repositories: [], skipped: [] };
+    }
     if (request.instanceId !== service.instanceId) return failed("instance_changed");
     const expires = clock.currentTimeMillisUnsafe() + 45_000;
     if (request.op === "lease.issue") {
@@ -167,6 +170,10 @@ export const fakeBridge = Effect.fn("TestBridge.open")(function* (input: {
     },
     refuseOnce: (op: string) => {
       refused.add(op);
+    },
+    /** The whole reply of the next registration that is not refused. */
+    answerRegistration: (answer: Request) => {
+      registrations.push(answer);
     },
     draining: () => {
       draining = true;

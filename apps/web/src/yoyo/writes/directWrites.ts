@@ -35,6 +35,7 @@ const NOTHING_IS_READ_AFTER: ReadonlySet<WriteOutcome["status"]> = new Set([
   "busy",
   "reload",
   "facts",
+  "unplaced",
   "unknown",
 ]);
 const UNKNOWN: WriteOutcome = { status: "unknown" };
@@ -44,6 +45,7 @@ const lookOf = (outcome: WriteOutcome): AdoptionLook => {
     case "changed":
     case "refused":
     case "reload":
+    case "unplaced":
       return outcome;
     case "dispatcher":
       return { status: "refused", reason: null };

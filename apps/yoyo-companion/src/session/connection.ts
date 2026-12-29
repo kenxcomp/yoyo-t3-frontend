@@ -103,7 +103,7 @@ export const makeConnection = (
     send,
     close,
     isOpen: renderer.isOpen,
-    contexts: { projects: [], threads: [] },
+    sent: { contexts: { projects: [], threads: [] }, count: 0 },
     registered: null,
     registering: false,
     attempt: null,
@@ -231,7 +231,7 @@ export const makeConnection = (
   const onPaired = Effect.fnUntraced(function* (pairing: Pairing, message: RendererMessage) {
     switch (message.type) {
       case "contexts":
-        socket.contexts = message.contexts;
+        socket.sent = { contexts: message.contexts, count: socket.sent.count + 1 };
         fork(leases.shareContexts(pairing, socket));
         return;
       case "connect":

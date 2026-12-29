@@ -114,6 +114,27 @@ it.effect("YC-16 registration sends the frozen bridge request with ordered workt
   }),
 );
 
+it.effect("YC-16 a registration names the skipped threads, and an unreadable reply fails", () =>
+  Effect.gen(function* () {
+    const env = yield* bridgeScenario();
+    const reply = { ok: true, repositories: [] };
+    const { threadId } = fixture.contexts.threads[0]!;
+    const row = { projectId: null, threadId, reason: "unreadable" };
+    const project = { projectId: "project", threadId: null, reason: "not_a_checkout" };
+    yield* Effect.gen(function* () {
+      const control = yield* BridgeControl;
+      const connection = yield* control.connect;
+      const register = control.registerContexts(connection, fixture.contexts);
+      env.bridge.answerRegistration({ ...reply, skipped: [project, row] });
+      expect(yield* register).toEqual([threadId]);
+      for (const unreadable of [reply, { ...reply, skipped: [{ ...row, threadId: 1 }] }]) {
+        env.bridge.answerRegistration(unreadable);
+        expect(yield* Effect.flip(register)).toMatchObject({ reason: "bridge_failed" });
+      }
+    }).pipe(Effect.provide(env.bridgeLayer));
+  }),
+);
+
 it.effect("YC-16 oversized registration removes oldest threads before oldest projects", () =>
   Effect.gen(function* () {
     const env = yield* bridgeScenario();
@@ -142,9 +163,14 @@ it.effect("YC-16 oversized registration removes oldest threads before oldest pro
     const registrations = yield* Effect.gen(function* () {
       const control = yield* BridgeControl;
       const connection = yield* control.connect;
-      yield* control.registerContexts(connection, { projects: someProjects, threads });
+      const lost = yield* control.registerContexts(connection, {
+        projects: someProjects,
+        threads,
+      });
+      expect(lost).toEqual(["t0", "t1"]);
       const first = yield* env.bridge.next("context.register");
-      yield* control.registerContexts(connection, { projects, threads });
+      const allLost = yield* control.registerContexts(connection, { projects, threads });
+      expect(allLost).toEqual(["t0", "t1", "t2"]);
       const second = yield* env.bridge.next("context.register");
       return [first, second] as const;
     }).pipe(Effect.provide(env.bridgeLayer));

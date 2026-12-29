@@ -44,10 +44,14 @@ const OTHER_REFUSALS: Partial<Record<SubmitRefusal, string>> = {
 
 export const RETRY_CHANGED = msg("This retry has changed. Nothing was sent.");
 export const RETRY_MOVED = msg("This conversation works in another folder now.");
+const RETRY_UNPLACED = msg(
+  "It isn't certain which folder this conversation works in now. Nothing was sent. Try again in a moment.",
+);
 const RETRY_REFUSALS: Partial<Record<SubmitRefusal, string>> = {
   ...OTHER_REFUSALS,
   state_changed: RETRY_CHANGED,
   target_moved: RETRY_MOVED,
+  unplaced: RETRY_UNPLACED,
 };
 
 /** Why a click has sent nothing. */

@@ -27,15 +27,22 @@ export interface SentTick {
   readonly sentAt: number;
 }
 
+/** The contexts of one message. The object itself tells it from every other one. */
+export interface SentContexts {
+  readonly contexts: YoyoContexts;
+  /** The number of this message among those of its socket, 0 before the first one. */
+  readonly count: number;
+}
+
 /** What the lease keeper needs of one paired socket. */
 export interface PairedSocket {
   sid: string;
   readonly send: (message: CompanionMessage) => void;
   readonly close: () => void;
   readonly isOpen: () => boolean;
-  contexts: YoyoContexts;
-  /** The contexts that the bridge has from this socket. */
-  registered: YoyoContexts | null;
+  sent: SentContexts;
+  /** Those of the last registration that has worked. */
+  registered: SentContexts | null;
   registering: boolean;
   attempt: ConnectAttempt | null;
   tickCount: number;

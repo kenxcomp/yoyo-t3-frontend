@@ -116,6 +116,12 @@ Leaving out the comparison would be wrong: the new revision alone would approve 
 has never seen. Review and models keep the revision on the screen, because they change only when
 somebody saves.
 
+A plan, a saved moment and an adoption also use the code of a checkout, so that one must be the folder
+where the conversation works now. The bridge learns of a move later than T3, and until then it lists
+the old folder. **Only the bridge's own word that it has registered the new folder proves the place, and
+a timer proves nothing**, because one slow registration can take longer than any wait. So the companion
+passes this word on, and without it the page refuses.
+
 The message that starts a retry goes to a conversation, and that one can have moved to another folder
 since the plan. Its candidates were made for the code of the first folder. So the folder is compared
 before each send, as a digest, because the path would be readable by all content of `t3code://app`.

@@ -50,7 +50,13 @@ const rowsToDrop = (rows: ReadonlyArray<unknown>, excess: number) => {
  * The line of one `context.register`. The lists go from least to most recently used, so the oldest
  * threads leave first when it is too long, and then the oldest projects.
  */
-export const contextRegisterLine = (contexts: YoyoContexts): string => {
+export const contextRegisterLine = (
+  contexts: YoyoContexts,
+): {
+  readonly line: string;
+  /** The IDs of the threads that have left. */
+  readonly dropped: ReadonlyArray<string>;
+} => {
   let projects = contexts.projects.flatMap(acceptedProject);
   let threads = contexts.threads.map(({ threadId, projectId, checkout }) => ({
     threadId,
@@ -58,7 +64,9 @@ export const contextRegisterLine = (contexts: YoyoContexts): string => {
     checkout,
   }));
   const excess = () => Buffer.byteLength(encode(projects, threads)) - CONTROL_LINE_LIMIT_BYTES;
-  threads = threads.slice(rowsToDrop(threads, excess()));
+  const count = rowsToDrop(threads, excess());
+  const dropped = threads.slice(0, count).map(({ threadId }) => threadId);
+  threads = threads.slice(count);
   projects = projects.slice(rowsToDrop(projects, excess()));
-  return encode(projects, threads);
+  return { line: encode(projects, threads), dropped };
 };

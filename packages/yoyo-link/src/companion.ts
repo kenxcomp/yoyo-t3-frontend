@@ -137,6 +137,14 @@ export const CompanionMessage = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("paired"), consumerId: Bytes32 }),
   Schema.Struct({ type: Schema.Literal("refused"), reason: RefusalReason }),
+  /** The bridge has the contexts. Without this message nothing says that it does. */
+  Schema.Struct({
+    type: Schema.Literal("registered"),
+    /** How many `contexts` messages of this socket had arrived when these contexts did. */
+    count: Counter,
+    /** Those of its conversations that the bridge does not have. */
+    missing: Schema.Array(ContextId).check(Schema.isMaxLength(COMPANION_LIMITS.threads)),
+  }),
   Schema.Struct({ type: Schema.Literal("credentials"), token: Compact }),
   Schema.Struct({
     type: Schema.Literal("unavailable"),

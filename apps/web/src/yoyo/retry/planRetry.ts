@@ -221,8 +221,9 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     );
     const place = yield* places.placeOfClick(target, plan.folder);
     if (place === null) return { status: "not_now" };
-    const folder = place.clicked;
-    if (folder === null) return { status: "changed" };
+    if (place.proof === "unknown") return { status: "unplaced" };
+    const { folder } = place;
+    if (place.proof === "elsewhere" || folder === null) return { status: "changed" };
 
     const key = planKey(environmentId, threadId);
     const operationId = yield* newOperationId;
@@ -299,14 +300,22 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     if (connection.ready()?.bridge.instanceId !== instanceId) return { status: "changed" };
     const environmentId = yield* threads.environmentId;
     if (environmentId === null) return { status: "blocked", gate: "offline" };
-    const place = yield* places.placeOfClick(target, request.folder);
-    if (place === null) return refused("no_answer");
-    if (place.checkoutId !== checkoutId) return { status: "moved" };
     const planned = yield* plannedFolder(environmentId, request).pipe(Effect.option);
     if (Option.isNone(planned)) return refused("not_recordable");
     if (planned.value === undefined) return refused("no_answer");
-    const folder = planned.value ?? place.clicked;
-    if (folder === null) return { status: "moved" };
+    let folder = planned.value;
+    if (folder === null) {
+      const place = yield* places.placeOfClick(target, request.folder);
+      if (place === null) return refused("no_answer");
+      if (place.proof === "unknown") return refused("unplaced");
+      if (place.proof === "elsewhere" || place.folder === null) return { status: "moved" };
+      folder = place.folder;
+    } else {
+      // The delivery compares a stored folder with the one of T3, so it needs no other proof.
+      const place = yield* places.placeOf(threadId);
+      if (place === null) return refused("no_answer");
+      if (place.checkoutId !== checkoutId) return { status: "moved" };
+    }
     const text = retryInstruction(sessionId);
     return yield* send(environmentId, {
       kind: "retry",

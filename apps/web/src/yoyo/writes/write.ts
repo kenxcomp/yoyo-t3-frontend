@@ -153,7 +153,7 @@ export interface ModelsWrite extends Shown<ModelsTarget> {
 
 export type WriteRequest = ReviewWrite | RetryWrite | ModelsWrite;
 
-/** How one click has ended. The module was read again before every one but the last four. */
+/** How one click has ended. The module was read again before every one but the last five. */
 export type WriteOutcome =
   /** `result` is that of the operation. A partly saved change is also `done`. */
   | { readonly status: "done"; readonly result: Schema.Json }
@@ -184,7 +184,9 @@ export type WriteOutcome =
   /** The page is of an older bridge instance or of another target. Nothing was sent. */
   | { readonly status: "reload" }
   /** T3 has no models or rounds for the bridge now. Nothing was sent. */
-  | { readonly status: "facts" };
+  | { readonly status: "facts" }
+  /** Nothing proves in which folder the conversation works now. Nothing was sent. */
+  | { readonly status: "unplaced" };
 
 /** The write of a module that has not ended for the page. */
 export interface OpenWrite {
@@ -202,4 +204,7 @@ export interface AdoptionRequest extends Shown<RetryTarget> {
 
 export type AdoptionLook =
   | { readonly status: "prepared"; readonly prepared: BridgeAdoptionPreparation }
-  | Extract<WriteOutcome, { readonly status: "changed" | "refused" | "not_now" | "reload" }>;
+  | Extract<
+      WriteOutcome,
+      { readonly status: "changed" | "refused" | "not_now" | "reload" | "unplaced" }
+    >;

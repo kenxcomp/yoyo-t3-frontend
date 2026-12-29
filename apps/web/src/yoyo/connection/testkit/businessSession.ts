@@ -14,7 +14,7 @@ import { MessageNotConfirmed } from "../../delivery/threads";
 import type { ModuleTarget } from "../../target/target";
 import { fakeBusinessBridge } from "./businessBridge";
 import { fakeThreads, memoryAttempts, memoryPlans } from "./businessPorts";
-import { harness, ready } from "./sessionHarness";
+import { type Harness, harness, ready } from "./sessionHarness";
 
 export const worldOf = (bridge = fakeBusinessBridge()) => ({
   bridge,
@@ -25,6 +25,8 @@ export const worldOf = (bridge = fakeBusinessBridge()) => ({
 
 export const openWindow = Effect.fn("BusinessSession.openWindow")(function* (
   world: ReturnType<typeof worldOf>,
+  /** Runs before the window connects. */
+  prepare: (test: Harness) => void = () => undefined,
 ) {
   const test = yield* harness({
     threads: world.threads.threads,
@@ -32,6 +34,8 @@ export const openWindow = Effect.fn("BusinessSession.openWindow")(function* (
     planRows: world.plans.planRows,
   });
   test.respond(world.bridge.respond);
+  test.registrations.atBridge = world.bridge.register;
+  prepare(test);
   const paired = yield* ready(test);
   const { session } = test;
   const submit = (submission: Submission) => session.deliveries.submit(submission);
@@ -49,8 +53,9 @@ export const openWindow = Effect.fn("BusinessSession.openWindow")(function* (
 export const openWindowOn = Effect.fn("BusinessSession.openWindowOn")(function* (
   world: ReturnType<typeof worldOf>,
   target: ModuleTarget,
+  prepare?: (test: Harness) => void,
 ) {
-  const window = yield* openWindow(world);
+  const window = yield* openWindow(world, prepare);
   yield* window.session.watchTargets([target]);
   yield* window.session.refreshTargets([target]);
   return window;

@@ -1,4 +1,4 @@
-import * as Clock from "effect/Clock";
+import type { BridgeContexts } from "@t3tools/yoyo-link/bridge";
 import * as Effect from "effect/Effect";
 
 import type { ThreadPlace } from "../delivery/moduleAccess";
@@ -8,11 +8,38 @@ import { readContexts } from "./bridgeRoutes";
 import type { SessionConnection } from "./sessionConnection";
 import type { YoyoLocalState } from "./transport";
 
+/**
+ * Whether the checkout of a target is the folder where the conversation works now. `unknown` if
+ * nothing proves where it works.
+ */
+type Proof = "here" | "elsewhere" | "unknown";
+
+const listingOf = (contexts: BridgeContexts, threadId: string) => {
+  for (const { checkouts } of contexts.repositories) {
+    const checkout = checkouts.find(({ threads }) => threads.includes(threadId));
+    if (checkout !== undefined) return { checkout, checkouts };
+  }
+  return null;
+};
+
+/**
+ * Another window can register an older folder later. The bridge then lists the conversation there,
+ * although the repository has a checkout with the name of this folder. Every other difference says
+ * nothing, because a project can lie inside its checkout or behind a link.
+ */
+const isListedForOlderFolder = (
+  { checkout, checkouts }: NonNullable<ReturnType<typeof listingOf>>,
+  folder: string,
+) => {
+  const last = folder.split("/").findLast((part) => part !== "");
+  return checkout.name !== last && checkouts.some(({ name }) => name === last);
+};
+
 /** Where the conversations are now. A read of the start of the connection can be hours old. */
 export const makeThreadPlaces = (
   connection: Pick<
     SessionConnection,
-    "ready" | "updateView" | "shareContexts" | "sentFolderOf" | "isMoveKnownAt"
+    "ready" | "updateView" | "shareContexts" | "registeredFolderOf"
   >,
   local: YoyoLocalState["Service"],
 ) => {
@@ -31,49 +58,56 @@ export const makeThreadPlaces = (
     );
   });
 
-  /** The digest of the folder in which T3 lets this conversation work. Never the folder itself. */
-  const folderOf = Effect.fnUntraced(function* (threadId: string) {
+  /** What the bridge lists, and then the folder in which T3 lets this conversation work. */
+  const look = Effect.fnUntraced(function* (threadId: string) {
+    const now = yield* contexts;
+    if (now === null) return null;
     const { threads } = yield* local.contexts;
     const folder = threads.find((thread) => thread.threadId === threadId)?.checkout ?? null;
-    return folder === null ? null : yield* sha256Hex(folder);
+    return { listing: listingOf(now, threadId), folder };
+  });
+  /** With the digest of the folder. The folder itself never leaves this module. */
+  const toPlace = Effect.fnUntraced(function* ({
+    listing,
+    folder,
+  }: NonNullable<Effect.Success<ReturnType<typeof look>>>) {
+    return {
+      checkoutId: listing?.checkout.checkoutId ?? null,
+      folder: folder === null ? null : yield* sha256Hex(folder),
+    } satisfies ThreadPlace;
   });
 
   const placeOf = Effect.fnUntraced(function* (threadId: string) {
-    const now = yield* contexts;
-    if (now === null) return null;
-    const checkout = now.repositories
-      .flatMap(({ checkouts }) => checkouts)
-      .find(({ threads }) => threads.includes(threadId));
-    const folder = yield* folderOf(threadId);
-    return { checkoutId: checkout?.checkoutId ?? null, folder } satisfies ThreadPlace;
+    const seen = yield* look(threadId);
+    return seen === null ? null : yield* toPlace(seen);
   });
 
   /**
-   * The place of a conversation, and whether this checkout is surely the folder where it works now.
-   * The bridge learns of a move later than T3, so its checkout proves something only some time
-   * after it was told of this folder.
+   * The bridge learns of a move later than T3, so its list proves something only after it has
+   * confirmed the registration of this folder.
    */
   const placeAt = Effect.fnUntraced(function* ({
     checkoutId,
     threadId,
   }: Pick<RetryTarget, "checkoutId" | "threadId">) {
-    const sentFolder = connection.sentFolderOf(threadId);
     yield* connection.shareContexts;
-    const askedAt = yield* Clock.currentTimeMillis;
-    const place = yield* placeOf(threadId);
-    if (place === null) return null;
-    const sent = sentFolder === null ? null : yield* sha256Hex(sentFolder);
-    const isCertain =
-      place.folder !== null &&
-      place.folder === sent &&
-      place.checkoutId === checkoutId &&
-      connection.isMoveKnownAt(threadId, askedAt);
-    return { ...place, isCertain };
+    const registered = yield* connection.registeredFolderOf(threadId);
+    const seen = yield* look(threadId);
+    if (seen === null) return null;
+    const { listing, folder } = seen;
+    const isProven =
+      registered !== null &&
+      registered === folder &&
+      listing !== null &&
+      !isListedForOlderFolder(listing, registered);
+    const isHere = listing?.checkout.checkoutId === checkoutId;
+    const proof: Proof = !isProven ? "unknown" : isHere ? "here" : "elsewhere";
+    return { ...(yield* toPlace(seen)), proof };
   });
 
   /**
-   * The place of a conversation for a click on a retry. `clicked` is the digest of the folder that
-   * the page showed, or null if the conversation is not there any more.
+   * The place of a conversation for a click on a retry. Another folder than the one that the page
+   * showed is also `elsewhere`, because the user has not seen it.
    */
   const placeOfClick = Effect.fnUntraced(function* (
     target: Pick<RetryTarget, "checkoutId" | "threadId">,
@@ -82,7 +116,8 @@ export const makeThreadPlaces = (
     const place = yield* placeAt(target);
     if (place === null) return null;
     const shown = shownFolder === null ? null : yield* sha256Hex(shownFolder);
-    return { ...place, clicked: place.isCertain && place.folder === shown ? shown : null };
+    if (place.proof !== "here" || place.folder === shown) return place;
+    return { ...place, proof: "elsewhere" satisfies Proof };
   });
 
   return { placeOf, placeAt, placeOfClick };

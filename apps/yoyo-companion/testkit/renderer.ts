@@ -76,12 +76,31 @@ export const openRenderer = Effect.fn("TestRenderer.open")(function* (
           ws.send(encodeRendererMessage(message), (error) => (error ? reject(error) : resolve()));
         }),
     );
-  const next = Effect.gen(function* () {
+  type Confirmation = Extract<CompanionMessage, { type: "registered" }>;
+  const confirmations: Confirmation[] = [];
+  const nextMessage = Effect.gen(function* () {
     const line = yield* arrivals.take;
     if (line === null) return null;
     const result = yield* decodeCompanionMessage(line);
     received.push(result);
     return result;
+  });
+  /** A confirmed registration comes at its own time, so it is kept for `confirmation`. */
+  const next = Effect.gen(function* () {
+    let message = yield* nextMessage;
+    while (message?.type === "registered") {
+      confirmations.push(message);
+      message = yield* nextMessage;
+    }
+    return message;
+  });
+  /** The oldest confirmation that was not asked for yet. Nothing else may come before it. */
+  const confirmation = Effect.gen(function* () {
+    const message = confirmations.shift() ?? (yield* nextMessage);
+    if (message?.type !== "registered") {
+      throw new Error(`Expected registered, received ${message?.type ?? "close"}`);
+    }
+    return message;
   });
   const expectMessage = <T extends CompanionMessage["type"]>(type: T) =>
     next.pipe(
@@ -173,6 +192,7 @@ export const openRenderer = Effect.fn("TestRenderer.open")(function* (
     connect,
     alive,
     next,
+    confirmation,
     received,
     closed: Effect.promise(() => closed.promise),
     close: Effect.promise(async () => {

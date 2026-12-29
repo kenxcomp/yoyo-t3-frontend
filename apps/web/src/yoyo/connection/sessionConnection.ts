@@ -36,11 +36,6 @@ import { YoyoLocalState, YoyoTransport } from "./transport";
 const RETRY_AFTER = "30 seconds";
 /** So many losses without one hello in between are no restart. The next attempts then wait. */
 const LOSSES_IN_A_ROW = 10;
-/**
- * The bridge runs Git for every conversation before it lists a move, and nobody says when it has.
- * It gives up on one Git command after this time.
- */
-const MOVE_ARRIVES_WITHIN_MS = 30_000;
 
 export interface ReadyConnection {
   readonly bridge: BridgeConnection;
@@ -77,10 +72,6 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
   let pin: CompanionPin | null = null;
   let link: { readonly to: CompanionLink; readonly scope: Scope.Closeable } | null = null;
   let sentContexts: YoyoContexts | null = null;
-  /** The last folder that was sent for each conversation. It outlives the link and the listing. */
-  let folders: ReadonlyMap<string, string> = new Map();
-  /** When a conversation was last sent in another folder than before. Only the recent ones. */
-  let moves: ReadonlyMap<string, number> = new Map();
   let attempts = 0;
   let lossesInARow = 0;
   let offlineSince: number | null = null;
@@ -110,22 +101,6 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     notify?.(ending);
   };
   yield* Effect.addFinalizer(() => Effect.sync(() => bridge?.drop()));
-
-  const noteSent = (contexts: YoyoContexts, now: number) => {
-    sentContexts = contexts;
-    moves = new Map(
-      contexts.threads.flatMap(({ threadId, checkout }) => {
-        const isMoved = (folders.get(threadId) ?? checkout) !== checkout;
-        const movedAt = isMoved ? now : moves.get(threadId);
-        const isRecent = movedAt !== undefined && now - movedAt < MOVE_ARRIVES_WITHIN_MS;
-        return isRecent ? [[threadId, movedAt] as const] : [];
-      }),
-    );
-    folders = new Map([
-      ...folders,
-      ...contexts.threads.map(({ threadId, checkout }) => [threadId, checkout] as const),
-    ]);
-  };
 
   const closeLink = Effect.suspend(() => {
     const closing = link;
@@ -225,7 +200,7 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     const to = link?.to.isOpen() === true ? link.to : yield* openLink(mayAsk);
     if (view === null) yield* show({ status: "connecting" });
     const contexts = yield* local.contexts;
-    noteSent(contexts, yield* Clock.currentTimeMillis);
+    sentContexts = contexts;
     yield* to.sendContexts(contexts);
     attempts += 1;
     const held = yield* to.connect(attempts, adopt);
@@ -348,10 +323,9 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
   const shareContexts = Effect.gen(function* () {
     if (!isPageOpen || sentContexts === null) return;
     const contexts = yield* local.contexts;
-    const now = yield* Clock.currentTimeMillis;
     if (link === null || sentContexts === null) return;
     if (contextsKey(contexts) === contextsKey(sentContexts)) return;
-    noteSent(contexts, now);
+    sentContexts = contexts;
     yield* link.to.sendContexts(contexts).pipe(Effect.ignore);
   });
 
@@ -361,14 +335,11 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
       isReady && bridge !== null && view !== null ? { bridge, view } : null,
     updateView,
     shareContexts,
-    /** The folder of a conversation in the contexts that were sent last. */
-    sentFolderOf: (threadId: string): string | null =>
-      sentContexts?.threads.find((thread) => thread.threadId === threadId)?.checkout ?? null,
-    /** False if a read of the bridge at `time` can still list the conversation where it was before. */
-    isMoveKnownAt: (threadId: string, time: number): boolean => {
-      const movedAt = moves.get(threadId);
-      return movedAt === undefined || time - movedAt >= MOVE_ARRIVES_WITHIN_MS;
-    },
+    /** The folder in which the bridge surely has this conversation. Null without proof. */
+    registeredFolderOf: (threadId: string): Effect.Effect<string | null> =>
+      Effect.suspend(() =>
+        link === null ? Effect.succeed(null) : link.to.registeredFolderOf(threadId),
+      ),
     setPageOpen: Effect.fnUntraced(function* (open: boolean) {
       isPageOpen = open;
       if (!open) return rest?.stopTimer();

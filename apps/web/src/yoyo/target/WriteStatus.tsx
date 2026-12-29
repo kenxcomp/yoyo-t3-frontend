@@ -10,6 +10,9 @@ import type { Writing } from "./useWrite";
 const CHANGED = msg("Something changed just now. Nothing was saved. Look over it and try again.");
 const NOT_NOW = msg("The local service is busy. Nothing was changed.");
 const RELOAD = msg("The page was out of date. Nothing was changed.");
+const UNPLACED = msg(
+  "It isn't certain which folder this conversation works in now. Nothing was changed. Try again in a moment.",
+);
 export const NO_MODELS = msg("T3 Code has no models that can be used now.");
 export const NO_ROUNDS = msg("T3 Code doesn't know the rounds of this conversation yet.");
 const REFUSED = msg("This isn't possible. Nothing was changed.");
@@ -34,6 +37,8 @@ function textOf(outcome: WriteOutcome, facts: string): string | null {
       return RELOAD;
     case "facts":
       return facts;
+    case "unplaced":
+      return UNPLACED;
     case "refused":
       return REFUSED;
     case "failed":

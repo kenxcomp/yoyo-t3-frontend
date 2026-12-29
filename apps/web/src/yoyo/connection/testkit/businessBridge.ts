@@ -1,4 +1,5 @@
 import type { BridgeErrorCode } from "@t3tools/yoyo-link/bridge";
+import type { YoyoContexts } from "@t3tools/yoyo-link/companion";
 
 import type { BridgeGroups, SettlePreview } from "@t3tools/yoyo-link/groups";
 import type { BridgeHub } from "@t3tools/yoyo-link/hub";
@@ -25,6 +26,24 @@ export const fakeBusinessBridge = (initial: BridgeHub = hubOf()) => {
     groupsNext: null as BridgeGroups | null,
     failNextPage: false,
     instanceId: service.instanceId,
+    /** With these a conversation is listed where it was registered last, and not in a fixed place. */
+    checkouts: null as ReadonlyArray<{ checkoutId: string; path: string }> | null,
+  };
+  const folders = new Map<string, string>();
+  const register = (threads: YoyoContexts["threads"]) => {
+    for (const { threadId, checkout } of threads) folders.set(threadId, checkout);
+  };
+  const listed = (checkouts: NonNullable<typeof state.checkouts>) => {
+    const holds = (path: string, folder: string) => `${folder}/`.startsWith(`${path}/`);
+    return checkouts.map(({ checkoutId, path }) => ({
+      checkoutId,
+      name: path.slice(path.lastIndexOf("/") + 1),
+      branch: null,
+      projects: [],
+      threads: [...folders].flatMap(([threadId, folder]) =>
+        holds(path, folder) ? [threadId] : [],
+      ),
+    }));
   };
   const journal = moduleJournal(() => state.instanceId);
   const previews = new Map<string, SettlePreview>();
@@ -209,6 +228,11 @@ export const fakeBusinessBridge = (initial: BridgeHub = hubOf()) => {
     const moduleResponse = journal.respond(request);
     if (moduleResponse !== undefined) return moduleResponse;
     const { path, method, url, init } = request;
+    if (method === "GET" && path === "/v1/contexts" && state.checkouts !== null) {
+      const checkouts = listed(state.checkouts);
+      const repository = { repositoryId: "sample-repository", name: "Sample", status: "ok" };
+      return ok({ repositories: [{ ...repository, checkouts }] });
+    }
     if (method === "GET" && (path === "/v1/hub" || path === "/v1/groups")) {
       const hub = path === "/v1/hub";
       const cursor = new URL(url).searchParams.get("cursor");
@@ -231,6 +255,7 @@ export const fakeBusinessBridge = (initial: BridgeHub = hubOf()) => {
   };
   return {
     state,
+    register,
     journal,
     previews,
     cleanupRefusals,
