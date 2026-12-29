@@ -17,8 +17,8 @@ export function OpenPlanStatus(props: OpenPlanProps) {
   const { retryWrites: writes } = props;
   // The session answers the click later, and until then the page must not offer it again.
   const [looking, setLooking] = useState<string | null>(null);
-  // The write itself says so while it is open here.
-  if (!writes.isPlanOpen || writes.writing.open !== undefined) return null;
+  // The write of the plan itself says so while it is open here.
+  if (!writes.isPlanOpen || writes.writing.open?.action === "session.plan") return null;
   return props.unansweredPlans.has(threadId) && looking !== threadId ? (
     <WriteStatus
       writing={{

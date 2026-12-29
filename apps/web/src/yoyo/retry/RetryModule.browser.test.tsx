@@ -925,6 +925,39 @@ it("YX-04 the failure of another change does not hide how the lost plan has ende
   await expect.element(button(screen, "Go to this retry")).toBeVisible();
 });
 
+it("YX-04 a plan and another change that failed alike both keep their own details", async () => {
+  const { context, threadId, view } = lostPlan();
+  const failed = { status: "failed", reason: "owner_failed", result: null } as const;
+  context.targetActions.lookAtWrite.mockResolvedValue({ ...failed, leftovers: ["combination"] });
+  await using screen = await render(view({}));
+  await click(screen.getByRole("checkbox", { name: /alpha/ }));
+  await click(button(screen, "Retry with 1 model"));
+  await screen.rerender(
+    view({ writes: new Map([["retry", { action: "combo.save", phase: "unknown" }]]) }),
+  );
+  await click(button(screen, "Look again"));
+  const outcome = { ...failed, leftovers: ["copy-of-the-plan"] };
+  await screen.rerender(view({ settledPlans: new Map([[threadId, { is: "ended", outcome }]]) }));
+  await expect.element(screen.getByText("copy-of-the-plan")).toBeInTheDocument();
+  await expect.element(screen.getByText("combination", { exact: true })).toBeInTheDocument();
+});
+
+it("YX-04 another change without an answer does not take the way out of an open plan", async () => {
+  const { context, threadId, view } = lostPlan();
+  await using screen = await render(
+    view({
+      openPlans: new Set([threadId]),
+      unansweredPlans: new Set([threadId]),
+      writes: new Map([["retry", { action: "combo.save", phase: "unknown" }]]),
+    }),
+  );
+  await expect.element(button(screen, "Look again").first()).toBeVisible();
+  expect(button(screen, "Look again").elements()).toHaveLength(2);
+  for (const look of button(screen, "Look again").elements()) await userEvent.click(look);
+  expect(context.targetActions.lookAtPlan).toHaveBeenCalledExactlyOnceWith(threadId);
+  expect(context.targetActions.lookAtWrite).toHaveBeenCalledExactlyOnceWith("retry");
+});
+
 it("YX-04 a refusal that no click has asked for is said by the page", async () => {
   const { threadId, view } = lostPlan();
   await using screen = await render(view({}));

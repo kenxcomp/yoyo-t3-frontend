@@ -16,7 +16,7 @@ const NOTHING = () => undefined;
 /** Whether the module says it already. Its last click can also be about something else. */
 const isSaidByModule = (outcome: WriteOutcome | null, end: PlanEnd | null) =>
   isSaid(outcome) &&
-  (end === null || (end.is === "ended" ? end.outcome.status : end.is) === outcome?.status);
+  (end === null || (end.is === "ended" ? end.outcome === outcome : end.is === outcome?.status));
 
 /** What has become of a plan whose answer was lost. */
 function EndStatus({ planning }: { readonly planning: Planning }) {
@@ -55,7 +55,9 @@ export function PlanStatus(props: RetryPageProps & { readonly planning: Planning
   const m = useMessages();
   const { planning, retryWrites: writes } = props;
   const { refusal } = planning;
-  if (writes.isPlanOpen && writes.writing.open === undefined) return <OpenPlanStatus {...props} />;
+  if (writes.isPlanOpen && writes.writing.open?.action !== "session.plan") {
+    return <OpenPlanStatus {...props} />;
+  }
   if (planning.isRunning) {
     return (
       <StatusText>
