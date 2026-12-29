@@ -1,6 +1,6 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 
-import { YOYO_NEW_ISSUE_URL } from "../yoyo/brand/brand";
+import { YOYO_NEW_ISSUE_URL, YOYO_TITLE } from "../yoyo/brand/brand";
 
 const FALLBACK_TRIAGE_COMMAND = "npx t3 triage";
 const DOWNLOAD_URL = "https://t3.codes/download";
@@ -281,7 +281,7 @@ export function showBootError(error: unknown) {
   };
 
   const message = element("div", {}, [
-    element("h1", { textContent: "Yoyo failed to start" }),
+    element("h1", { textContent: `${YOYO_TITLE} failed to start` }),
     element("p", {
       textContent: offline
         ? "This browser appears to be offline. Check the connection, then reload."
@@ -379,7 +379,7 @@ export function showBootError(error: unknown) {
     element("div", {}, [
       element("p", {
         textContent:
-          "Run this on the computer that runs T3 Code. Your agent can check the local logs and help you file a bug report.",
+          "If T3 Code itself also fails, run this on the computer that runs it. Your agent checks the logs of T3 Code and can report a bug to its makers. Report a problem of Yoyo with the link below instead.",
       }),
       element("div", { id: "boot-error-command" }, [command, copyCommand]),
     ]),
