@@ -78,7 +78,10 @@ export interface RetryPlans {
   readonly open: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>;
   /** Those of `open` whose look has ended without an answer. Nothing asks for them by itself. */
   readonly unanswered: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>;
-  /** How the last plan that was clicked here has ended, by conversation. */
+  /**
+   * How the last plan has ended whose outcome only a look has found, by conversation. After a click
+   * without an answer it is about the plan of that click.
+   */
   readonly settled: SubscriptionRef.SubscriptionRef<ReadonlyMap<string, PlanEnd>>;
   /** Looks for the outcome of the open plan of a conversation again. It never sends the plan. */
   readonly lookAgain: (threadId: string) => Effect.Effect<void>;
@@ -136,6 +139,11 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     connection,
     operations,
     (operationId) => locks.get("retry")?.operation?.operationId === operationId,
+    // The new session is on the page before its controls unlock.
+    (threadId) => {
+      const shown = reader.watchedTarget("retry");
+      return shown?.threadId === threadId ? reader.refreshTargets([shown]) : Effect.void;
+    },
   );
   const runFork = yield* FiberSet.makeRuntime<never>();
 
@@ -251,10 +259,11 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     }
 
     const readAfter = reader.refreshTargets([reader.watchedTarget("retry") ?? target]);
-    const settle = (outcome: WriteOutcome) =>
-      plans.settle(environmentId, row, outcome).pipe(Effect.andThen(plans.sync));
     // A later look only finds the session. Its message then waits for a click on "Start".
-    write.onKnown = (outcome) => settle(outcome).pipe(Effect.andThen(readAfter));
+    write.onKnown = (outcome) =>
+      plans
+        .settleLater(environmentId, row, outcome)
+        .pipe(Effect.andThen(readAfter), Effect.andThen(plans.sync));
     const outcome = yield* operations.run(operation, {
       onPhase: (phase) => locks.show(write, phase),
       beforeRepeat: Effect.gen(function* () {
@@ -270,7 +279,8 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
       return UNKNOWN;
     }
     if (outcome.status === "unknown") return outcome;
-    yield* settle(outcome);
+    yield* plans.settle(environmentId, row, outcome);
+    yield* plans.sync;
     const planned = plannedSession(outcome);
     if (planned === null) {
       if (outcome.status !== "reload") yield* readAfter;
@@ -300,6 +310,16 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
         : { status: "moved" };
     yield* readAfter;
     return { status: "planned", sessionId, started };
+  });
+
+  const planOf = Effect.fnUntraced(function* (plan: RetryPlan, write: HeldWrite) {
+    const outcome = yield* planNow(plan, write).pipe(
+      Effect.catch((ended) => Effect.succeed(ended)),
+    );
+    // The answer to such a click can only come later, or belongs to another plan.
+    const isOpen = outcome.status === "unknown" || outcome.status === "busy";
+    if (!isOpen) plans.endClick(plan.target.threadId);
+    return outcome;
   });
 
   const startNow = Effect.fnUntraced(function* (
@@ -346,10 +366,7 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
       Effect.suspend(() => {
         const write = locks.take("retry", "session.plan");
         if (write === null) return Effect.succeed({ status: "busy" } as const);
-        return locks.run(
-          write,
-          planNow(plan, write).pipe(Effect.catch((outcome) => Effect.succeed(outcome))),
-        );
+        return locks.run(write, planOf(plan, write));
       }),
     start: (request) =>
       Effect.suspend(() => {

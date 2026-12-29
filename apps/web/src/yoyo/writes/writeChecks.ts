@@ -11,7 +11,13 @@ import type { YoyoThreads } from "../delivery/threads";
 import { isSameTarget, isTaskInPlace, type RetryTarget } from "../target/target";
 import type { NextStep } from "./operations";
 import { isSeenPartUnchanged } from "./seenRetry";
-import type { ModelsWrite, RetryWrite, WriteOutcome, WriteRequest } from "./write";
+import {
+  changesCode,
+  type ModelsWrite,
+  type RetryWrite,
+  type WriteOutcome,
+  type WriteRequest,
+} from "./write";
 
 /** What the writes need of the session. */
 export interface WritePorts {
@@ -85,6 +91,15 @@ export const makeWriteChecks = (ports: WritePorts) => {
     if (!gate.open || gate.working) return yield* stop("changed");
   });
 
+  /** An adoption changes the code under a conversation that works. A held queue does not run. */
+  const requireNoWork = Effect.fnUntraced(function* (
+    threadId: string,
+  ): Effect.fn.Return<void, Stop> {
+    const gate = yield* threads.gate(threadId);
+    const isIdle = gate.open ? !gate.working : gate.reason === "queue_held";
+    if (!isIdle) return yield* stop("changed");
+  });
+
   /** The bridge reads or changes the code in this checkout, so the conversation must work there. */
   const requirePlace = Effect.fnUntraced(function* (
     target: RetryTarget,
@@ -101,6 +116,7 @@ export const makeWriteChecks = (ports: WritePorts) => {
     change,
   }: RetryWrite): Effect.fn.Return<string, Stop> {
     if (change.action === "adopt.confirm") {
+      if (changesCode(change.params.kind)) yield* requireNoWork(target.threadId);
       yield* requirePlace(target);
       return change.prepared.expected;
     }

@@ -72,15 +72,21 @@ export const isSeenPartUnchanged = (change: RetryChange, now: BridgeRetry): bool
   }
 };
 
-/** The same for the start of a retry: the round, or the moment. */
+/**
+ * The same for the start of a retry: the round, or the moment. A session that the user has not seen
+ * can be the one that this click is about to make, from another window.
+ */
 export const isSeenStartUnchanged = (
   start: { readonly runId: string } | { readonly snapshotId: string },
   seen: BridgeRetry,
   now: BridgeRetry,
-): boolean =>
-  "runId" in start
+): boolean => {
+  const known = new Set(seen.sessions.map(({ sessionId }) => sessionId));
+  if (now.sessions.some(({ sessionId }) => !known.has(sessionId))) return false;
+  return "runId" in start
     ? isSamePart(
         (retry) => retry.runs.find(({ runId }) => runId === start.runId) ?? null,
         seen,
       )(now)
     : isSamePart((retry) => momentPart(retry, start.snapshotId), seen)(now);
+};

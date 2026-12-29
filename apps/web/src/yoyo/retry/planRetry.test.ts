@@ -11,6 +11,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
 import type { ListedCheckout } from "../connection/testkit/businessBridge";
+import type { ClosedGate } from "../delivery/threads";
 import { environment } from "../connection/testkit/businessPorts";
 import {
   awaitWrite,
@@ -360,6 +361,9 @@ it.effect("YX-04 a failed plan reservation does not reach the bridge", () =>
 type Window = Effect.Success<ReturnType<typeof openWindow>>;
 
 /** The session is made, but its message finds a closed conversation and leaves no attempt. */
+/** The plan of a page that has read the retries as they are now. */
+const planNow = (w: Window): RetryPlan => ({ ...plan, seen: w.bridge.journal.data.retry });
+
 const planBlocked = Effect.fn("PlanRetryTest.planBlocked")(function* (w: Window) {
   const { controls } = w.bridge.journal;
   const { afterPost } = controls;
@@ -367,7 +371,7 @@ const planBlocked = Effect.fn("PlanRetryTest.planBlocked")(function* (w: Window)
     w.threads.behavior.gate = () => ({ open: false, reason: "waiting_for_user" });
     return response;
   };
-  const result = yield* w.session.retryPlans.plan(plan);
+  const result = yield* w.session.retryPlans.plan(planNow(w));
   controls.afterPost = afterPost;
   w.threads.behavior.gate = () => ({ open: true, working: false });
   expect(result).toMatchObject({ status: "planned", started: { status: "blocked" } });
@@ -430,7 +434,7 @@ it.effect(
     Effect.gen(function* () {
       const w = yield* openWindow(worldOf());
       const first = yield* planBlocked(w);
-      expect(yield* w.session.retryPlans.plan(plan)).toMatchObject({
+      expect(yield* w.session.retryPlans.plan(planNow(w))).toMatchObject({
         status: "planned",
         started: { status: "sent" },
       });
@@ -524,7 +528,7 @@ it.effect("YX-04 a stored plan without an answer stays locked until a look by ha
     const both = new Set([threadId, "thread-old"]);
     expect(yield* SubscriptionRef.get(retryPlans.unanswered)).toEqual(both);
     expect(yield* SubscriptionRef.get(retryPlans.open)).toEqual(both);
-    expect(yield* retryPlans.plan(plan)).toEqual({ status: "busy" });
+    expect(yield* retryPlans.plan(planNow(reload))).toEqual({ status: "busy" });
 
     journal.controls.unreadableOperation = false;
     yield* retryPlans.lookAgain(threadId);
@@ -884,8 +888,7 @@ it.effect("YX-04 the root of a project can have the name of a worktree beside it
     w.test.setContexts(worksIn(webPlace.path));
     yield* w.session.setPageOpen(true);
     w.bridge.register(worksIn(root).threads);
-    const seen = w.bridge.journal.data.retry;
-    expect(yield* w.session.retryPlans.plan({ ...plan, seen, folder: webPlace.path })).toEqual(
+    expect(yield* w.session.retryPlans.plan({ ...planNow(w), folder: webPlace.path })).toEqual(
       UNPLACED,
     );
     expect(w.bridge.journal.posts).toHaveLength(1);
@@ -996,7 +999,7 @@ it.effect.each([
       expect(world.plans.rows.has(key)).toBe(false);
 
       // The next click is about another plan.
-      expect(yield* retryPlans.plan(plan)).toEqual({ status: "unknown" });
+      expect(yield* retryPlans.plan(planNow(w))).toEqual({ status: "unknown" });
       expect(yield* SubscriptionRef.get(retryPlans.settled)).toEqual(new Map());
     }),
 );
@@ -1013,11 +1016,130 @@ it.effect("YX-04 a later plan of another window does not say how the lost one he
     expect(yield* SubscriptionRef.get(w.session.retryPlans.settled)).toEqual(ends);
 
     const other = yield* openWindow(world);
-    expect(yield* other.session.retryPlans.plan(plan)).toEqual({ status: "unknown" });
+    expect(yield* other.session.retryPlans.plan(planNow(other))).toEqual({ status: "unknown" });
     yield* other.session.release;
     yield* w.session.retryPlans.lookAgain(threadId);
     expect(world.plans.rows.has(key)).toBe(false);
     expect(journal.effects).toHaveLength(2);
     expect(yield* SubscriptionRef.get(w.session.retryPlans.settled)).toEqual(ends);
   }),
+);
+
+it.effect("YX-04 a plan that waits in its checks does not repeat the one of another window", () =>
+  Effect.gen(function* () {
+    const world = worldOf();
+    const { journal } = world.bridge;
+    const first = yield* openWindow(world);
+    const second = yield* openWindow(world);
+    const waiting = yield* Deferred.make<void>();
+    const gate = yield* Deferred.make<void>();
+    first.test.setFacts(
+      Deferred.succeed(waiting, undefined).pipe(
+        Effect.andThen(Deferred.await(gate)),
+        Effect.as({
+          catalog,
+          runs: [
+            {
+              runId: plan.start.runId,
+              ordinal: 1,
+              status: "completed" as const,
+              providerInstanceId: "codex",
+              model: "gpt-5.4",
+            },
+          ],
+        }),
+      ),
+    );
+    const click = yield* first.session.retryPlans
+      .plan(plan)
+      .pipe(Effect.forkScoped({ startImmediately: true }));
+    yield* awaitWrite(waiting, click);
+    expect(yield* second.session.retryPlans.plan(plan)).toMatchObject({ status: "planned" });
+    expect(yield* SubscriptionRef.get(second.session.retryPlans.settled)).toEqual(new Map());
+    yield* Deferred.succeed(gate, undefined);
+    expect(yield* Fiber.join(click)).toEqual({ status: "changed" });
+    expect(journal.effects).toHaveLength(1);
+    expect(world.threads.sends).toHaveLength(1);
+    expect(world.plans.rows.size).toBe(0);
+
+    expect(yield* first.session.retryPlans.plan(planNow(first))).toMatchObject({
+      status: "planned",
+    });
+    expect(journal.effects).toHaveLength(2);
+  }),
+);
+
+const closed = (reason: Exclude<ClosedGate, "hub_working">) => ({ open: false, reason }) as const;
+it.effect.each([
+  { kind: "adopt", gate: { open: true, working: true }, status: "changed" },
+  { kind: "resume", gate: { open: true, working: true }, status: "changed" },
+  { kind: "adopt", gate: closed("waiting_for_user"), status: "changed" },
+  { kind: "adopt", gate: closed("thread_busy"), status: "changed" },
+  { kind: "adopt", gate: closed("offline"), status: "changed" },
+  { kind: "adopt", gate: closed("thread_unavailable"), status: "changed" },
+  { kind: "adopt", gate: closed("queue_held"), status: "done" },
+  { kind: "cleanup", gate: { open: true, working: true }, status: "done" },
+] as const)("YX-06 a confirmed $kind with the gate $gate is $status", ({ kind, gate, status }) =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    w.threads.behavior.gate = () => gate;
+    const change = { action: "adopt.confirm", params: { ...adoption, kind }, prepared };
+    expect(
+      yield* w.session.writes.write({
+        ...write(save, retryFixture),
+        change: change as unknown as RetryWrite["change"],
+      }),
+    ).toMatchObject({ status });
+    expect(w.bridge.journal.posts).toHaveLength(status === "done" ? 1 : 0);
+  }),
+);
+
+it.effect.each(["shown", "shown and not readable", "not shown"] as const)(
+  "YX-04 a look that finds the session gives it to the page first ($0)",
+  (page) =>
+    Effect.gen(function* () {
+      const world = worldOf();
+      const { journal } = world.bridge;
+      const first = yield* openWindow(world);
+      journal.controls.pending = true;
+      const posted = yield* Deferred.make<void>();
+      journal.controls.afterPost = (_, response) => {
+        Deferred.doneUnsafe(posted, Effect.void);
+        return response;
+      };
+      const inFlight = yield* first.session.retryPlans
+        .plan(plan)
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* awaitWrite(posted, inFlight);
+      yield* first.session.release;
+      const w = yield* openWindow(world);
+      const { retryPlans } = w.session;
+      yield* TestClock.adjust("5 minutes");
+      expect(yield* SubscriptionRef.get(retryPlans.unanswered)).toEqual(new Set([threadId]));
+      if (page === "not shown") yield* w.session.watchTargets([]);
+      journal.finish(world.plans.rows.get(key)!.operationId);
+
+      const sessionsAtRelease = yield* SubscriptionRef.changes(retryPlans.open).pipe(
+        Stream.filter((open) => open.size === 0),
+        Stream.runHead,
+        Effect.map(() => {
+          const state = SubscriptionRef.getUnsafe(w.session.state);
+          const read = state.status === "ready" ? state.view.targets.retry : null;
+          return (read?.data?.sessions ?? []).map(({ sessionId }) => sessionId);
+        }),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      const reads = () => journal.reads.filter(({ path }) => path === "/v1/retry").length;
+      const before = reads();
+      if (page === "shown and not readable") {
+        journal.controls.afterRead = () => new Response("Lost answer");
+      }
+      yield* retryPlans.lookAgain(threadId);
+      const seen = yield* Fiber.join(sessionsAtRelease);
+      expect(seen.includes("planned-1")).toBe(page === "shown");
+      expect(reads() - before).toBe(page === "not shown" ? 0 : 1);
+      expect(yield* SubscriptionRef.get(retryPlans.settled)).toEqual(
+        new Map([[threadId, { is: "session", sessionId: "planned-1" }]]),
+      );
+    }),
 );

@@ -48,7 +48,7 @@ export function AdoptionSlab({ adopting }: { readonly adopting: Adopting }) {
         }
         choice={
           hasOthers ? (
-            <Switch checked={keeps} disabled={!adopting.canConfirm} onChange={adopting.keepOthers}>
+            <Switch checked={keeps} disabled={!adopting.canChange} onChange={adopting.keepOthers}>
               <T>Keep the others</T>
             </Switch>
           ) : null

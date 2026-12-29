@@ -70,6 +70,9 @@ export interface AdoptionParams {
   readonly keepOthers?: boolean;
 }
 
+/** The steps that merge files into the code of the conversation. */
+export const changesCode = (kind: AdoptionStep): boolean => kind === "adopt" || kind === "resume";
+
 export interface RetryWrite extends Shown<RetryTarget> {
   readonly module: "retry";
   readonly change:

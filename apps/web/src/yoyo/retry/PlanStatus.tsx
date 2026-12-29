@@ -67,7 +67,7 @@ export function PlanStatus(props: RetryPageProps & { readonly planning: Planning
       </StatusText>
     );
   }
-  if (planning.isAwaited && writes.writing.open === undefined) {
+  if ((planning.isAwaited || planning.end !== null) && writes.writing.open === undefined) {
     return isSaidByModule(writes.writing.outcome, planning.end) ? null : (
       <EndStatus planning={planning} />
     );

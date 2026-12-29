@@ -87,7 +87,7 @@ export function ResultsPage(props: SessionPageProps) {
           look="results"
           optionLook="lane"
           chosen={winner?.candidateId ?? null}
-          isDisabled={isAdopting || isClosing}
+          isDisabled={isAdopting || isClosing || writes.writing.isBusy}
           onChoose={(candidateId) => {
             choose(() => candidateId);
             if (changes !== null) look(candidateId);

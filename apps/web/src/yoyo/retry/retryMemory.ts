@@ -1,4 +1,5 @@
 import { useRemembered, useWindowMemory, windowMemory } from "../target/windowMemory";
+import type { PlanEnd } from "./planOpen";
 import type { RetryStart, StartResult } from "./planRetry";
 import type { PickedModel } from "./retryView";
 
@@ -20,6 +21,8 @@ export interface RetryForm {
   readonly blind: boolean;
   /** The last click has got no answer. */
   readonly awaited: boolean;
+  /** The end of a plan that the user has followed, or answered with another plan. */
+  readonly seenEnd: PlanEnd | null;
 }
 
 export const EMPTY_FORM: RetryForm = {
@@ -33,6 +36,7 @@ export const EMPTY_FORM: RetryForm = {
   comboName: "",
   blind: false,
   awaited: false,
+  seenEnd: null,
 };
 
 const forms = windowMemory<RetryForm>(EMPTY_FORM);

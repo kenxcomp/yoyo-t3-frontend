@@ -60,6 +60,8 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
   operations: Operations,
   /** The operation that the open write of this window is about. */
   isOwn: (operationId: string) => boolean,
+  /** Runs once a look has found the end, while the plan still is in `open`. */
+  beforeRelease: (threadId: string) => Effect.Effect<void>,
 ) {
   const runFork = yield* FiberSet.makeRuntime<never>();
   const open = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set());
@@ -67,9 +69,12 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
   const settled = yield* SubscriptionRef.make<ReadonlyMap<string, PlanEnd>>(new Map());
   /** The last plan that was clicked here, by conversation. Null until it has its operation. */
   const clicked = new Map<string, string | null>();
+  /** The operations whose end the click itself was told. */
+  const answered = new Set<string>();
   /** The connection that was asked last. One that has not said it in time is not asked again. */
   const asked = new Map<string, BridgeConnection>();
-  const running = new Set<string>();
+  /** The looks that go on, by operation. Another window can have removed the row by now. */
+  const looking = new Map<string, PlanRow>();
   /** The operations whose last look has ended without an answer. */
   const ended = new Set<string>();
 
@@ -81,7 +86,7 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
 
   /** Another window can plan for this conversation too. Its end is not that of the click here. */
   const note = ({ threadId, operationId }: PlanRow, end: PlanEnd) =>
-    clicked.has(threadId) && clicked.get(threadId) !== operationId
+    answered.has(operationId) || (clicked.has(threadId) && clicked.get(threadId) !== operationId)
       ? Effect.void
       : SubscriptionRef.update(settled, (ends) => new Map(ends).set(threadId, end));
 
@@ -95,6 +100,12 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
   };
   const nameClick = (threadId: string, operationId: string) => {
     clicked.set(threadId, operationId);
+  };
+  /** The click itself has got its answer, so `settled` is about every later plan again. */
+  const endClick = (threadId: string) => {
+    const operationId = clicked.get(threadId);
+    if (operationId != null) answered.add(operationId);
+    clicked.delete(threadId);
   };
 
   /**
@@ -110,18 +121,27 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
         yield* rows.update(own, () => ({ ...row, sessionId }));
       }
       yield* updateOpen(planKey(environmentId, threadId), operationId, () => null);
-      yield* note(row, endOf(outcome));
       return true;
     },
     Effect.orElseSucceed(() => false),
   );
+  /** For an outcome that no click has got, so that the page can say it. */
+  const settleLater = Effect.fnUntraced(function* (
+    environmentId: string,
+    row: PlanRow,
+    outcome: WriteOutcome,
+  ) {
+    const isSettled = yield* settle(environmentId, row, outcome);
+    if (isSettled) yield* note(row, endOf(outcome));
+    return isSettled;
+  });
 
   /** Whether nothing is left to find out about this row. */
   const askOnce = Effect.fnUntraced(function* (environmentId: string, row: PlanRow) {
     const { operationId, instanceId, threadId } = row;
     const look = yield* operations.lookUp(operationId);
     if (look.answer.is === "outcome") {
-      return yield* settle(environmentId, row, look.answer.outcome);
+      return yield* settleLater(environmentId, row, look.answer.outcome);
     }
     if (look.answer.is !== "unknown_operation" || look.instanceId === null) return false;
     const now = yield* Clock.currentTimeMillis;
@@ -149,20 +169,21 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
   });
 
   const startLook = (environmentId: string, row: PlanRow) => {
-    const { operationId } = row;
+    const { operationId, threadId } = row;
     const bridge = connection.ready()?.bridge;
     if (bridge !== undefined) asked.set(operationId, bridge);
-    running.add(operationId);
+    looking.set(operationId, row);
     ended.delete(operationId);
     return runFork(
       ask(environmentId, row).pipe(
+        Effect.tap((isSettled) => (isSettled ? beforeRelease(threadId) : Effect.void)),
         Effect.catchDefect(() =>
           Effect.logError("A look at a Yoyo retry plan failed unexpectedly.").pipe(
             Effect.as(false),
           ),
         ),
         Effect.map((isSettled) => {
-          running.delete(operationId);
+          looking.delete(operationId);
           if (!isSettled) ended.add(operationId);
         }),
         Effect.andThen(sync),
@@ -184,19 +205,19 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
     const environmentId = yield* threads.environmentId;
     const all = yield* rows.all.pipe(Effect.option);
     if (environmentId === null || Option.isNone(all)) return;
-    const unsettled = [...all.value].flatMap(([key, row]) =>
+    const stored = [...all.value].flatMap(([key, row]) =>
       key === planKey(environmentId, row.threadId) ? [row] : [],
     );
     const bridge = connection.ready()?.bridge;
-    for (const row of bridge === undefined ? [] : unsettled) {
+    for (const row of bridge === undefined ? [] : stored) {
       const { operationId } = row;
-      const isAsked = running.has(operationId) || asked.get(operationId) === bridge;
+      const isAsked = looking.has(operationId) || asked.get(operationId) === bridge;
       if (!isAsked && !isOwn(operationId)) startLook(environmentId, row);
     }
-    yield* show(open, unsettled);
+    yield* show(open, [...stored, ...looking.values()]);
     yield* show(
       unanswered,
-      unsettled.filter(({ operationId }) => ended.has(operationId)),
+      stored.filter(({ operationId }) => ended.has(operationId)),
     );
   });
 
@@ -216,7 +237,7 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
     const all = yield* rows.all.pipe(Effect.option);
     if (environmentId === null || Option.isNone(all)) return;
     const row = all.value.get(planKey(environmentId, threadId));
-    const isLooking = row !== undefined && (running.has(row.operationId) || isOwn(row.operationId));
+    const isLooking = row !== undefined && (looking.has(row.operationId) || isOwn(row.operationId));
     const look = row === undefined || isLooking ? null : startLook(environmentId, row);
     yield* sync;
     if (look !== null) yield* Fiber.await(look);
@@ -228,10 +249,12 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
     settled,
     startClick,
     nameClick,
+    endClick,
     sync,
     lookAgain,
     sessionOf,
     settle,
+    settleLater,
     updateOpen,
   };
 });

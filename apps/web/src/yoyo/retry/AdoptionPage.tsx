@@ -13,7 +13,7 @@ import { useAdoption } from "./useAdoption";
 /** An adoption that has stopped before its end. The bridge says which ways lead on. */
 export function AdoptionPage(props: SessionPageProps) {
   const gt = useGT();
-  const { session, shown, view, retryWrites: writes, actions, conversation } = props;
+  const { session, shown, view, actions, conversation } = props;
   const adopting = useAdoption(props);
   const state = session.adoption?.state;
   const checkout = view.contexts.repositories
@@ -60,7 +60,7 @@ export function AdoptionPage(props: SessionPageProps) {
                 <YoyoButton
                   key={kind}
                   look={index === 0 ? "primary" : "ghost"}
-                  disabled={!writes.canWrite}
+                  disabled={!adopting.canAsk(kind)}
                   onClick={() => adopting.ask(adopting.stepOf(kind))}
                 >
                   <StepName kind={kind} />

@@ -27,7 +27,7 @@ import {
 } from "../testkit/businessPages";
 import { type Delivery, deliveryKey } from "../delivery/delivery";
 import type { TargetModuleProps } from "../target/targetContext";
-import type { AdoptionParams } from "../writes/write";
+import type { AdoptionLook, AdoptionParams } from "../writes/write";
 import { RetryModule } from "./RetryModule";
 
 const click = (locator: { element: () => Element }) => userEvent.click(locator.element());
@@ -968,4 +968,131 @@ it("YX-04 a refusal that no click has asked for is said by the page", async () =
   await screen.rerender(view({ settledPlans: new Map([[threadId, { is: "ended", outcome }]]) }));
   await expect.element(says(screen, "This isn't possible. Nothing was changed.")).toBeVisible();
   expect(says(screen, unclearText).query()).toBeNull();
+});
+
+it("YX-04 the end of an open plan is said also without the click, until the user follows it", async () => {
+  const { context, threadId, view } = lostPlan();
+  const open = new Set([threadId]);
+  const settledPlans = new Map([[threadId, { is: "session", sessionId: "own-session" } as const]]);
+  await using screen = await render(view({ openPlans: open }));
+  expect(says(screen, preparedText).query()).toBeNull();
+  // The end is known before the new data is on the page.
+  await screen.rerender(view({ openPlans: open, settledPlans }));
+  await expect.element(says(screen, "Checking the result…")).toBeVisible();
+  expect(says(screen, preparedText).query()).toBeNull();
+  await screen.rerender(view({ settledPlans }));
+  await expect.element(says(screen, preparedText)).toBeVisible();
+  const elsewhere = (
+    <RetryModule {...context.props({ retry: retryRead(knownRound) }, "new", { settledPlans })} />
+  );
+  await screen.rerender(elsewhere);
+  await screen.rerender(view({ settledPlans }));
+  await expect.element(says(screen, preparedText)).toBeVisible();
+  await click(button(screen, "Go to this retry"));
+  expect(context.actions.go).toHaveBeenCalledExactlyOnceWith("retry", {
+    thread: threadId,
+    part: "session:own-session",
+  });
+  await screen.rerender(elsewhere);
+  await screen.rerender(view({ settledPlans }));
+  await expect.element(screen.getByRole("checkbox", { name: /alpha/ })).toBeVisible();
+  expect(says(screen, preparedText).query()).toBeNull();
+});
+
+it("YX-04 the end of an earlier plan goes when the user plans again", async () => {
+  const { context, threadId, view } = lostPlan();
+  context.targetActions.planRetry.mockResolvedValue({ status: "working" });
+  const settledPlans = new Map([[threadId, { is: "no_record" } as const]]);
+  await using screen = await render(view({ settledPlans }));
+  await expect.element(says(screen, noRecordText)).toBeVisible();
+  await click(screen.getByRole("checkbox", { name: /alpha/ }));
+  await click(button(screen, "Retry with 1 model"));
+  await expect
+    .element(says(screen, "The conversation is working. Wait until it stops."))
+    .toBeVisible();
+  expect(says(screen, noRecordText).query()).toBeNull();
+});
+
+/** The same page while its conversation works, or not. */
+const adoptionPage = (session: RetrySession) => {
+  const context = pageContext();
+  const view = (isWorking: boolean) => {
+    const props = context.props({ retry: retryRead({ ...recordedRetry, sessions: [session] }) });
+    const shown = props.shown!;
+    const conversation = { ...shown.conversation!, isWorking };
+    return <RetryModule {...props} shown={{ ...shown, conversation }} />;
+  };
+  return { context, view };
+};
+
+it("YX-06 a result can't be merged while the conversation works", async () => {
+  const { context, view } = adoptionPage(retrySession);
+  const params = { kind: "adopt", sessionId: retrySession.sessionId } as const;
+  context.targetActions.prepareAdoption.mockResolvedValue({
+    status: "prepared",
+    prepared: prepared(params, 2),
+  });
+  await using screen = await render(view(false));
+  await click(screen.getByRole("radio", { name: "Option A", exact: true }));
+  await click(button(screen, "Adopt Option A"));
+  const merge = button(screen, "Merge into the current code");
+  await expect.element(merge).toBeEnabled();
+  await screen.rerender(view(true));
+  await expect.element(merge).toBeDisabled();
+  await screen.rerender(view(false));
+  await expect.element(merge).toBeEnabled();
+});
+
+it("YX-07 a stopped adoption goes on only while the conversation rests, and can be cancelled", async () => {
+  const { context, view } = adoptionPage({
+    ...retrySession,
+    winnerId: candidate.candidateId,
+    adoption: { state: "resumable", offers: ["cancel", "resume"], cleanup: null },
+  });
+  const params = { kind: "resume", sessionId: retrySession.sessionId } as const;
+  context.targetActions.prepareAdoption.mockResolvedValue({
+    status: "prepared",
+    prepared: prepared(params, 2),
+  });
+  await using screen = await render(view(true));
+  await expect.element(button(screen, "Continue")).toBeDisabled();
+  await expect.element(button(screen, "Cancel")).toBeEnabled();
+  await screen.rerender(view(false));
+  await click(button(screen, "Continue"));
+  await expect.element(button(screen, "Confirm")).toBeEnabled();
+  await screen.rerender(view(true));
+  await expect.element(button(screen, "Confirm")).toBeDisabled();
+});
+
+it("YX-06 a preview belongs to the selected result, and a late one does not come back", async () => {
+  const { context, view } = adoptionPage(retrySession);
+  const params = { kind: "adopt", sessionId: retrySession.sessionId } as const;
+  const { prepareAdoption } = context.targetActions;
+  const first = Promise.withResolvers<AdoptionLook>();
+  prepareAdoption.mockReturnValueOnce(first.promise);
+  await using screen = await render(view(false));
+  const optionA = screen.getByRole("radio", { name: "Option A", exact: true });
+  await click(optionA);
+  await click(button(screen, "Adopt Option A"));
+  await expect.element(optionA).toBeDisabled();
+  first.resolve({ status: "prepared", prepared: prepared(params, 2) });
+  await expect.element(screen.getByText(/Merges 2 files/)).toBeVisible();
+
+  for (const late of [
+    { status: "prepared", prepared: prepared(params, 3) },
+    { status: "refused", reason: null },
+  ] as const) {
+    const second = Promise.withResolvers<AdoptionLook>();
+    prepareAdoption.mockReturnValueOnce(second.promise);
+    await click(screen.getByRole("switch", { name: "Keep the others" }));
+    await click(button(screen, "Back"));
+    await expect.element(optionA).toBeDisabled();
+    second.resolve(late);
+    await expect.element(optionA).toBeEnabled();
+    expect(button(screen, "Merge into the current code").query()).toBeNull();
+    expect(says(screen, "This isn't possible. Nothing was changed.").query()).toBeNull();
+    prepareAdoption.mockResolvedValueOnce({ status: "prepared", prepared: prepared(params, 2) });
+    await click(button(screen, "Adopt Option A"));
+    await expect.element(screen.getByText(/Merges 2 files/)).toBeVisible();
+  }
 });

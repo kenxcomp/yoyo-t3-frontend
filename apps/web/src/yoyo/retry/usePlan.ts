@@ -26,8 +26,10 @@ export function usePlan(props: RetryPageProps) {
     };
   }, []);
 
+  const known = settledPlans.get(threadId) ?? null;
+
   const open = (sessionId: string) => {
-    change(EMPTY_FORM);
+    change({ ...EMPTY_FORM, seenEnd: known });
     if (isHere.current) {
       actions.go("retry", { thread: threadId, part: `session:${sessionId}` });
     }
@@ -43,7 +45,7 @@ export function usePlan(props: RetryPageProps) {
     void writing.run(async () => {
       setRunning(true);
       setRefusal(null);
-      change({ awaited: false });
+      change({ awaited: false, seenEnd: known });
       const outcome = await targetActions
         .planRetry({ instanceId, target, folder: conversation.folder, seen: data, ...wanted })
         .catch(() => null);
@@ -78,8 +80,11 @@ export function usePlan(props: RetryPageProps) {
     /** Why nothing was planned, if no other module can say it. */
     refusal,
     isAwaited: form.awaited,
-    /** After a lost answer: what the record of this plan says. Null if this window can't tell. */
-    end: settledPlans.get(threadId) ?? null,
+    /**
+     * What the record of a plan says that no click has got an answer for. Null if this window can't
+     * tell, or if the user has gone on from it.
+     */
+    end: known === form.seenEnd ? null : known,
     open,
   };
 }

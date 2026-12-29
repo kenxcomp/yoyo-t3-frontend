@@ -1,8 +1,8 @@
 import type { AdoptionStep, BridgeAdoptionPreparation } from "@t3tools/yoyo-link/retry";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { keepFocusInModule } from "../ui/ModuleFrame";
-import type { AdoptionLook, AdoptionParams } from "../writes/write";
+import { type AdoptionLook, type AdoptionParams, changesCode } from "../writes/write";
 import type { SessionPageProps } from "./RetryModule";
 
 interface Look {
@@ -19,6 +19,10 @@ export function useAdoption(props: SessionPageProps) {
   const { writing } = retryWrites;
   const { sessionId } = session;
   const [look, setLook] = useState<Look | null>(null);
+  /** Only the answer of the last request may change the page. */
+  const last = useRef(0);
+  const canAsk = (kind: AdoptionStep) =>
+    retryWrites.canWrite && !(changesCode(kind) && conversation.isWorking);
   const { instanceId } = view;
   const target = {
     module: "retry",
@@ -27,9 +31,12 @@ export function useAdoption(props: SessionPageProps) {
   } as const;
 
   const prepare = async (params: AdoptionParams, note: Look["note"]) => {
+    last.current += 1;
+    const own = last.current;
     const result: AdoptionLook = await targetActions
       .prepareAdoption({ instanceId, target, params })
       .catch(() => ({ status: "not_now" }) as const);
+    if (last.current !== own) return;
     if (result.status === "prepared") {
       setLook({ params, prepared: result.prepared, note });
       return;
@@ -41,7 +48,10 @@ export function useAdoption(props: SessionPageProps) {
 
   return {
     look,
-    canConfirm: retryWrites.canWrite && look !== null && look.prepared !== null,
+    canAsk,
+    /** The shown preview can still be asked for in another way. */
+    canChange: retryWrites.canWrite && look !== null && look.prepared !== null,
+    canConfirm: look !== null && look.prepared !== null && canAsk(look.params.kind),
     ask: (params: AdoptionParams) => void writing.run(() => prepare(params, null)),
     /** Another choice is another adoption, so the shown preview goes. */
     keepOthers: (keepOthers: boolean) => {
@@ -53,12 +63,15 @@ export function useAdoption(props: SessionPageProps) {
       });
     },
     back: () => {
+      last.current += 1;
       setLook(null);
       keepFocusInModule();
     },
     confirm: () => {
       if (look === null || look.prepared === null) return;
       const { params, prepared } = look;
+      last.current += 1;
+      const own = last.current;
       writing.write(
         {
           module: "retry",
@@ -67,6 +80,7 @@ export function useAdoption(props: SessionPageProps) {
           change: { action: "adopt.confirm", params, prepared },
         },
         async ({ status }) => {
+          if (last.current !== own) return;
           if (status !== "unconfirmed" && status !== "changed") {
             setLook(null);
             return;
