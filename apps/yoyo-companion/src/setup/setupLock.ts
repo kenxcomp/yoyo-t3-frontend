@@ -9,6 +9,19 @@ import { installedPaths } from "../installedPaths.ts";
 import { onPath } from "./onPath.ts";
 import { SetupError } from "./SetupError.ts";
 
+/** The process ID and a random number. A power loss can leave a lock without its content. */
+const TOKEN = /^(?:\d+(?: \d+)?\n?)?$/u;
+/** The name that a run gives its token before the lock and while it takes over a stale one. */
+const CLAIM = /^(\d+)-\d+$/u;
+
+export const isLockContent = (text: string) => TOKEN.test(text);
+/** Null for a name that is not the one of a claim. */
+export const pidOfClaim = (lockName: string, name: string) => {
+  if (!name.startsWith(`${lockName}.`)) return null;
+  const pid = CLAIM.exec(name.slice(lockName.length + 1))?.[1];
+  return pid === undefined ? null : Number(pid);
+};
+
 const alreadyRunning = new SetupError({ reason: "already_running" });
 const readLock = (file: string) =>
   readOwnFile(file, { maxBytes: 1024 }).pipe(Effect.orElseSucceed(() => ""));
@@ -32,8 +45,6 @@ const acquire = Effect.fn("SetupLock.acquire")(function* () {
     return yield* fileSystem.link(own, lock).pipe(
       Effect.as(true),
       Effect.catchReason("PlatformError", "AlreadyExists", () => Effect.succeed(false)),
-      // The run that has the lock took the file of this one for a leftover.
-      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
       Effect.ensuring(fileSystem.remove(own, { force: true }).pipe(Effect.ignore)),
     );
   });
@@ -58,14 +69,15 @@ const acquire = Effect.fn("SetupLock.acquire")(function* () {
   return yield* alreadyRunning;
 });
 
-/** What killed runs left beside the lock. A run that is just starting then has to start again. */
+/** What killed runs left beside the lock. A live run needs its claim to see that it was too late. */
 const removeLeftovers = Effect.fnUntraced(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { root, lock } = installedPaths(yield* CompanionHost, path);
-  const start = `${path.basename(lock)}.`;
+  const host = yield* CompanionHost;
+  const { root, lock } = installedPaths(host, path);
   for (const { name, type } of yield* fileSystem.readDirectoryEntries(root)) {
-    if (type !== "File" || !name.startsWith(start)) continue;
+    const pid = type === "File" ? pidOfClaim(path.basename(lock), name) : null;
+    if (pid === null || host.isProcessRunning(pid)) continue;
     yield* fileSystem.remove(path.join(root, name), { force: true });
   }
 });

@@ -6,7 +6,8 @@ import * as Schema from "effect/Schema";
 
 export const PRIVATE_FOLDER = 0o700;
 export const PRIVATE_FILE = 0o600;
-export const TEMPORARY_SUFFIX = ".tmp";
+/** Our own name, because what has it is removed without a question. */
+export const TEMPORARY_SUFFIX = ".yoyo-tmp";
 
 export class FileRefusedError extends Schema.TaggedError<FileRefusedError>()("FileRefusedError", {
   reason: Schema.Literals(["not_a_file", "not_private", "too_large"]),

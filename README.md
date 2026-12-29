@@ -38,7 +38,7 @@ Everything else works as in T3 Code. Yoyo replaces only the interface of the des
 3. Choose **Yoyo** at the bottom of the sidebar. The page shows a command. Copy it and run it once in a terminal. If the frontend is in the standard folder of t3extensions, it is this one:
 
    ```sh
-   sh ~/.t3-extensions/active/yoyo-package/setup install
+   sh ~/.t3-extensions/active/yoyo-package/setup install --t3-home ~/.t3
    ```
 
    It installs a small helper and, if you don't have them yet, the Yoyo skills for your agents. It downloads nothing. If it asks you to restart your agent sessions, do so, because they find new skills only then.
@@ -49,7 +49,7 @@ The [Yoyo guide](./docs/user/yoyo.md) explains each part of the page.
 
 ## Update
 
-Get the new version the same way as the first one. An archive goes into a new folder, which you then choose in T3 Code. Then run the command for that folder again, which also updates the helper and the skills that it installed. In the standard folder of t3extensions it is the same one:
+Get the new version the same way as the first one. An archive goes into a new folder, which you then choose in T3 Code. Then run the command for that folder again, which also updates the helper and the skills that it installed. It keeps the T3 Code data folder of the first run. In the standard folder of t3extensions this is enough:
 
 ```sh
 sh ~/.t3-extensions/active/yoyo-package/setup install

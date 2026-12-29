@@ -152,6 +152,23 @@ it.live("YB-09 finds a usable second skill folder despite a dangling first entry
   }),
 );
 
+it.live("YB-09 finds a usable Yoyo beside a dangling coordinator in the same folder", () =>
+  Effect.gen(function* () {
+    const env = yield* setupFixture();
+    const [folder] = env.paths.skillFolders;
+    yield* link(NodePath.join(env.home, "gone"), NodePath.join(folder, "t3-branch-coordinator"));
+    const root = yield* foreignPlugin(env, "foreign/plugins");
+    const other = env.payload.files
+      .map(({ path }) => /^yoyo\/plugins\/t3-workflow\/skills\/([^/]+)\//u.exec(path)?.[1])
+      .find((name) => name !== undefined && name !== "t3-branch-coordinator");
+    yield* link(NodePath.join(root, `skills/${other}`), NodePath.join(folder, `${other}`));
+    expect(yield* findYoyo.pipe(Effect.provide(env.hostLayer()))).toMatchObject({
+      kind: "foreign",
+      root,
+    });
+  }),
+);
+
 it.live("YB-09 installs once when both skill folders resolve to one directory", () =>
   Effect.gen(function* () {
     const env = yield* setupFixture();

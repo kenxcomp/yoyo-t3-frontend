@@ -15,12 +15,12 @@ You need Git, Python 3.9 or newer, and Node: 22.16 or newer in version 22, 23.11
 3. Choose **Yoyo** at the bottom of the sidebar, or **Open Yoyo** in the command palette. Copy the command that the page shows and run it once in the Terminal app. It looks like this.
 
    ```sh
-   sh ~/.t3-extensions/active/yoyo-package/setup install
+   sh ~/.t3-extensions/active/yoyo-package/setup install --t3-home ~/.t3
    ```
 
 The page connects by itself. If the setup says that skills changed, restart your agent sessions in T3 Code so that your agents find them.
 
-Add `--t3-home PATH` if your T3 Code data is not in `~/.t3`, and `--python PATH` to choose another Python.
+`--t3-home` names the folder of your T3 Code data. Without it, the setup keeps the folder of the last run, or uses `T3CODE_HOME` or `~/.t3`. Add `--python PATH` to choose another Python.
 
 ### If you already use Yoyo
 

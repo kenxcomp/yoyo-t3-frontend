@@ -27,10 +27,13 @@ it.each([
       command: "sh ~/.t3-extensions/active/yoyo-package/setup install --t3-home /tmp/t3",
     },
   ],
-  [facts, { kind: "known", command: "sh ~/releases/yoyo/yoyo-package/setup install" }],
+  [
+    facts,
+    { kind: "known", command: "sh ~/releases/yoyo/yoyo-package/setup install --t3-home ~/.t3" },
+  ],
   [
     { ...facts, frontendFolder: unusual },
-    { kind: "known", command: `sh ${quoted} install` },
+    { kind: "known", command: `sh ${quoted} install --t3-home ~/.t3` },
   ],
   [
     { ...facts, stateFolder: "/Volumes/Team T3/userdata" },
@@ -46,7 +49,7 @@ it.each([
   [{ ...facts, hasSetup: false }, { kind: "without_setup" }],
   [
     { ...facts, hasSetup: null },
-    { kind: "known", command: "sh ~/releases/yoyo/yoyo-package/setup install" },
+    { kind: "known", command: "sh ~/releases/yoyo/yoyo-package/setup install --t3-home ~/.t3" },
   ],
 ] as const)("YU-03 builds the command for %j", (input, expected) => {
   expect(toSetupCommand(input)).toEqual(expected);

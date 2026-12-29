@@ -41,10 +41,14 @@ const CONTRACT_LINE = /^CONTRACT\s*=\s*(\d+)\s*(?:#.*)?$/mu;
 /** Below the t3-workflow plugin folder. */
 export const BRIDGE_SCRIPT = "scripts/t3-native-bridge.py";
 
-/** The skill that stands for the t3-workflow of a folder. */
-const leadOf = (entries: ReadonlyArray<SkillEntry>) =>
-  entries.find(({ name }) => name === COORDINATOR) ??
-  entries.find(({ plugin }) => plugin === WORKFLOW);
+/** The skill that stands for the t3-workflow of a folder. A link that leads nowhere says nothing. */
+const leadOf = (entries: ReadonlyArray<SkillEntry>) => {
+  const resolved = entries.filter(({ real }) => real !== null);
+  return (
+    resolved.find(({ name }) => name === COORDINATOR) ??
+    resolved.find(({ plugin }) => plugin === WORKFLOW)
+  );
+};
 
 /** Reads the contract as text. No program of an installation that may not fit runs for this. */
 const inspectPlugin = Effect.fnUntraced(function* (root: string) {

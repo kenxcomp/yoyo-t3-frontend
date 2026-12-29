@@ -22,9 +22,10 @@ it.live("YB-06 preserves foreign files, records and indirect links across repeat
     const records = NodePath.join(env.home, ".config/t3-workflow");
     yield* put(NodePath.join(records, "records"), "existing records", 0o600);
     const unknown = NodePath.join(env.paths.root, "foreign-note");
+    const lookalikes = [`${env.paths.lock}.foreign-note`, `${env.paths.setup}.tmp.foreign-note`];
     const alias = NodePath.join(env.home, "user-skill-alias");
     const skill = NodePath.join(env.paths.skillFolders[0], "private-workflow");
-    yield* put(unknown, "keep me", 0o600);
+    for (const file of [unknown, ...lookalikes]) yield* put(file, "keep me", 0o600);
     yield* link(
       NodePath.join(
         env.paths.versions,
@@ -37,7 +38,7 @@ it.live("YB-06 preserves foreign files, records and indirect links across repeat
     yield* put(NodePath.join(env.paths.skillFolders[0], "unrelated/SKILL.md"), "private skill");
     const before = yield* snapshot(env.home);
     const report = yield* env.uninstall;
-    expect(report.foreignFiles).toContain(unknown);
+    expect(report.foreignFiles).toEqual(expect.arrayContaining([unknown, ...lookalikes]));
     expect(uninstallSummary(report)).toContain(
       `${unknown} was not made by this program and is kept.`,
     );

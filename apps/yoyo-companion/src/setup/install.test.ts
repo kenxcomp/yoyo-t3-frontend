@@ -77,6 +77,20 @@ it.live("YB-01 installs a complete private version and all three plugins in both
   }),
 );
 
+it.live("YB-01 names the link of Homebrew that stays after an upgrade of Node", () =>
+  Effect.gen(function* () {
+    const env = yield* setupFixture();
+    const brew = NodePath.join(env.home, "homebrew");
+    const cellar = NodePath.join(brew, "Cellar/node@24/24.10.0");
+    yield* put(NodePath.join(cellar, "bin/node"), "", 0o755);
+    yield* link(cellar, NodePath.join(brew, "opt/node@24"));
+    yield* env.install({ load: false }, { nodePath: NodePath.join(cellar, "bin/node") });
+    const plist = yield* read(env.paths.plist);
+    expect(plist).toContain(NodePath.join(brew, "opt/node@24/bin/node"));
+    expect(plist).not.toContain("Cellar");
+  }),
+);
+
 it.live("YB-01 makes no ~/.claude for a user who has none", () =>
   Effect.gen(function* () {
     const env = yield* setupFixture();

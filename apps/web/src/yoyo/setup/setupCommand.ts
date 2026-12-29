@@ -31,10 +31,13 @@ const shellPath = (path: string, home: string): string => {
   return path.startsWith(base) ? `~/${path.slice(base.length)}` : path;
 };
 
-/** The setup program adds `userdata` itself. A development app has another folder there. */
+/**
+ * Named even if it is the usual one, because the setup program would else keep the folder of an
+ * earlier setup. It adds `userdata` itself. A development app has another folder there.
+ */
 const t3HomeOption = ({ home, stateFolder }: SetupFacts): string => {
   const parent = /^(?<parent>.*)\/userdata\/*$/u.exec(stateFolder)?.groups?.parent;
-  if (parent === undefined || parent === `${withoutEndSlash(home)}/.t3`) return "";
+  if (parent === undefined) return "";
   return ` --t3-home ${shellPath(parent || "/", home)}`;
 };
 

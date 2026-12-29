@@ -27,7 +27,7 @@ import { ensureVersion, readPayload, removeUnfinished } from "./payloadFiles.ts"
 import { removeVersions } from "./removeVersions.ts";
 import { requirePrograms, requireUserOnMac } from "./Requirements.ts";
 import { SetupError } from "./SetupError.ts";
-import { withSetupLock } from "./setupLock.ts";
+import { pidOfClaim, withSetupLock } from "./setupLock.ts";
 import { readStatus } from "./SetupStatus.ts";
 import { skillFolders } from "./skillFolders.ts";
 import { ownLinksIn, rehearseInstallers, removeOwnLinks } from "./SkillLinks.ts";
@@ -163,10 +163,9 @@ const foreignInRoot = Effect.fnUntraced(function* () {
   const paths = installedPaths(yield* CompanionHost, path);
   const known = [paths.versions, paths.setup, `${paths.setup}${TEMPORARY_SUFFIX}`, paths.lock];
   return (yield* fileSystem.readDirectory(paths.root))
+    .filter((name) => pidOfClaim(path.basename(paths.lock), name) === null)
     .map((name) => path.join(paths.root, name))
-    .filter(
-      (at) => !known.includes(at) && at !== paths.manualBridge && !at.startsWith(`${paths.lock}.`),
-    );
+    .filter((at) => !known.includes(at) && at !== paths.manualBridge);
 });
 
 const NOTHING_REMOVED: UninstallReport = { foreignFiles: [], usedVersions: [], manualBridge: null };

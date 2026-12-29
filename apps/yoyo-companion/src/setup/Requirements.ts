@@ -41,6 +41,12 @@ const versionAnswer = Effect.fnUntraced(function* (command: string) {
   );
 });
 
+/**
+ * Homebrew removes the folder of a version with the next upgrade. Its `opt` link stays, also for a
+ * formula such as `node@24` that is not linked into `bin`.
+ */
+const homebrewAlias = (node: string) => node.replace(/\/Cellar\/([^/]+)\/[^/]+\//u, "/opt/$1/");
+
 /** Finds the programs and runs them, because the ones of macOS can be there and not work. */
 export const requirePrograms = Effect.fn("Requirements.programs")(function* (
   givenPython: string | undefined,
@@ -101,7 +107,7 @@ export const requirePrograms = Effect.fn("Requirements.programs")(function* (
     .realPath(host.nodePath)
     .pipe(Effect.orElseSucceed(() => host.nodePath));
   let node = host.nodePath;
-  for (const alias of host.nodeAliases.toReversed()) {
+  for (const alias of [homebrewAlias(realNode), ...host.nodeAliases.toReversed()]) {
     const real = yield* fileSystem.realPath(alias).pipe(Effect.orElseSucceed(() => null));
     if (real === realNode) node = alias;
   }

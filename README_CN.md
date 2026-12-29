@@ -38,7 +38,7 @@ Yoyo 与 T3 Tools, Inc. 没有关联，也未获其认可或由其维护。它�
 3. 选择侧边栏底部的 **Yoyo**。页面会显示一条命令，复制后在终端里运行一次。如果前端位于 t3extensions 的标准文件夹，命令是：
 
    ```sh
-   sh ~/.t3-extensions/active/yoyo-package/setup install
+   sh ~/.t3-extensions/active/yoyo-package/setup install --t3-home ~/.t3
    ```
 
    它会安装一个小型助手程序。如果你还没有 Yoyo 的智能体技能，也会一并安装。它不会下载任何内容。如果它提示重启智能体会话，请照做，因为重启后会话才能找到新技能。
@@ -49,7 +49,7 @@ Yoyo 与 T3 Tools, Inc. 没有关联，也未获其认可或由其维护。它�
 
 ## 更新
 
-用与首次安装相同的方式获取新版本。如果使用压缩包，请解压到新文件夹，并在 T3 Code 中选择它。然后针对该文件夹再次运行安装命令，它会同时更新助手程序和由它安装的技能。如果使用 t3extensions 的标准文件夹，命令与之前相同：
+用与首次安装相同的方式获取新版本。如果使用压缩包，请解压到新文件夹，并在 T3 Code 中选择它。然后针对该文件夹再次运行安装命令，它会同时更新助手程序和由它安装的技能。它会沿用首次运行时的 T3 Code 数据文件夹。如果使用 t3extensions 的标准文件夹，运行这条命令即可：
 
 ```sh
 sh ~/.t3-extensions/active/yoyo-package/setup install
