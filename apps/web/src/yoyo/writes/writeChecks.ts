@@ -110,36 +110,41 @@ export const makeWriteChecks = (ports: WritePorts) => {
     if (place.proof === "elsewhere") return yield* stop("changed");
   });
 
-  /** Gives the revision that the bridge compares again under its lock. */
-  const checkRetry = Effect.fnUntraced(function* ({
+  /** Directly before each request that reads or changes the code of the conversation. */
+  const requireCode = Effect.fnUntraced(function* ({
     target,
     change,
-  }: RetryWrite): Effect.fn.Return<string, Stop> {
+  }: RetryWrite): Effect.fn.Return<void, Stop> {
+    if (change.action === "snapshot.create") yield* requireIdle(target.threadId);
+    else if (change.action !== "adopt.confirm") return;
+    else if (changesCode(change.params.kind)) yield* requireNoWork(target.threadId);
+    yield* requirePlace(target);
+  });
+
+  /** Gives the revision that the bridge compares again under its lock. */
+  const checkRetry = Effect.fnUntraced(function* (
+    request: RetryWrite,
+  ): Effect.fn.Return<string, Stop> {
+    const { target, change } = request;
     if (change.action === "adopt.confirm") {
-      if (changesCode(change.params.kind)) yield* requireNoWork(target.threadId);
-      yield* requirePlace(target);
+      yield* requireCode(request);
       return change.prepared.expected;
     }
-    const isSaving = change.action === "snapshot.create";
-    if (isSaving) yield* requireFacts(target.checkoutId, target.threadId, "runs");
-    const revision = yield* readUnchanged(target, (now) => isSeenPartUnchanged(change, now));
-    if (isSaving) {
-      yield* requireIdle(target.threadId);
-      yield* requirePlace(target);
+    if (change.action === "snapshot.create") {
+      yield* requireFacts(target.checkoutId, target.threadId, "runs");
     }
+    const revision = yield* readUnchanged(target, (now) => isSeenPartUnchanged(change, now));
+    yield* requireCode(request);
     return revision;
   });
 
-  /** T3 can have moved the conversation since the first request, so its place is proven again. */
-  const beforeRepeat = (request: WriteRequest): Effect.Effect<NextStep> => {
-    const isAboutCode =
-      request.module === "retry" &&
-      (request.change.action === "adopt.confirm" || request.change.action === "snapshot.create");
-    if (!isAboutCode) return Effect.succeed("repeat");
-    return requirePlace(request.target).pipe(
-      Effect.match({ onFailure: () => "look" as const, onSuccess: () => "repeat" as const }),
-    );
-  };
+  /** Since the first request the conversation can have moved or begun to work. */
+  const beforeRepeat = (request: WriteRequest): Effect.Effect<NextStep> =>
+    request.module === "retry"
+      ? requireCode(request).pipe(
+          Effect.match({ onFailure: () => "look" as const, onSuccess: () => "repeat" as const }),
+        )
+      : Effect.succeed("repeat");
 
   /** Only a thread in the target says to the bridge who asks, so a Dispatcher is found here. */
   const requireRole = Effect.fnUntraced(function* (

@@ -824,14 +824,20 @@ it.effect.each(
 it.effect.each(
   clicks
     .filter(({ of }) => ["plan", "saved moment", "confirmed adoption"].includes(of))
-    .flatMap((row) => [true, false].map((moves) => ({ ...row, moves }))),
-)("YX-04 a lost $of is only repeated in its folder, moved=$moves", ({ click, at, moves }) =>
+    .flatMap((row) =>
+      ["nothing", "a move", ...(row.of === "plan" ? [] : ["work"])].map((since) => ({
+        ...row,
+        since,
+      })),
+    ),
+)("YX-04 a lost $of is only repeated where it still fits, after $since", ({ click, at, since }) =>
   Effect.gen(function* () {
     const w = yield* openSibling(homePlace);
     const { journal } = w.bridge;
     journal.controls.beforePost = () => {
       journal.controls.beforePost = () => {};
-      if (moves) moveTo(w, home);
+      if (since === "a move") moveTo(w, home);
+      if (since === "work") w.threads.behavior.gate = () => ({ open: true, working: true });
       throw new TypeError("Fixture lost the HTTP answer");
     };
     const { protocol, socket } = w.paired;
@@ -844,7 +850,7 @@ it.effect.each(
     }).pipe(Effect.forkScoped({ startImmediately: true }));
     const result = yield* click(w, siblingTarget);
     const [first] = journal.posts;
-    if (!moves) {
+    if (since === "nothing") {
       expect(result).toMatchObject(at[1]!);
       expect(journal.posts).toEqual([first, first]);
       expect(journal.effects).toEqual([first]);
