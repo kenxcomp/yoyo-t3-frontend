@@ -23866,6 +23866,7 @@
   "89a662c5a228a3d1": "Set up Yoyo on this Mac",
   "5197f772fb3ea3f4": "Open the Terminal app, paste this command and press Return. Then choose Reconnect.",
   "9874ee7d92b286ee": "Yoyo was not found",
+  "c74c0c85cb34a796": "Open the Terminal app, paste this command and press Return. This page then asks you to connect again.",
   "8e1e0a81a16a809e": "If Yoyo worked before, the same command repairs it.",
   "898ca2bf2c2a8112": "If you chose another frontend folder in T3 Code, use the path of that folder.",
   "fbd78ef1b79b11ab": "This frontend was built without the setup program. Install the release package of the Yoyo frontend and choose it in T3 Code.",

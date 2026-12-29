@@ -343,23 +343,34 @@ it("YU-01 offers this Mac's setup command and keyboard-accessible actions on fir
 });
 
 it.each([
-  { reason: "helper_outdated", title: "Yoyo needs an update", reconnect: false },
-  { reason: "contract_unsupported", title: "Yoyo needs an update", reconnect: true },
-  { reason: "bridge_missing", title: "Yoyo was not found", reconnect: false },
+  {
+    reason: "helper_outdated",
+    title: "Yoyo needs an update",
+    next: "This page connects by itself.",
+    reconnect: false,
+  },
+  {
+    reason: "contract_unsupported",
+    title: "Yoyo needs an update",
+    next: "Then choose Reconnect.",
+    reconnect: true,
+  },
+  {
+    reason: "bridge_missing",
+    title: "Yoyo was not found",
+    next: "This page then asks you to connect again.",
+    reconnect: false,
+  },
 ] as const)(
   "YU-04 offers setup for $reason and clears it on a compatible connection",
-  async ({ reason, title, reconnect }) => {
+  async ({ reason, title, next, reconnect }) => {
     const handlers = actions();
     await using screen = await render(offlinePage(reason, setupCommand, false, handlers));
     expect(screen.getByRole("heading", { level: 1, name: title }).element()).toBeVisible();
     expect(screen.getByText(setupCommand.command, { exact: true }).element()).toBeVisible();
     expect(
       screen
-        .getByText(
-          reconnect
-            ? "Open the Terminal app, paste this command and press Return. Then choose Reconnect."
-            : "Open the Terminal app, paste this command and press Return. This page connects by itself.",
-        )
+        .getByText(`Open the Terminal app, paste this command and press Return. ${next}`)
         .element(),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Copy command" }).element()).toBeEnabled();

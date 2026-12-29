@@ -24,7 +24,13 @@ const COPY: Record<SetupCause, { readonly title: string; readonly lead: string }
     title: UPDATE,
     lead: msg("Open the Terminal app, paste this command and press Return. Then choose Reconnect."),
   },
-  bridge_missing: { title: msg("Yoyo was not found"), lead: PASTE },
+  bridge_missing: {
+    title: msg("Yoyo was not found"),
+    // This window was allowed before, and setup restarts the helper, which forgets every window.
+    lead: msg(
+      "Open the Terminal app, paste this command and press Return. This page then asks you to connect again.",
+    ),
+  },
 };
 
 function CopyCommandButton({ command }: { readonly command: string | null }) {
@@ -39,7 +45,7 @@ function CopyCommandButton({ command }: { readonly command: string | null }) {
     onError: (error) => {
       toastManager.add({
         type: "error",
-        title: gt`Could not copy`,
+        title: gt`Failed to copy`,
         description: thrownErrorMessage(error, m) ?? error.message,
       });
     },
