@@ -1,8 +1,9 @@
+import type { BridgeContexts } from "@t3tools/yoyo-link/bridge";
 import type { ModelLayer } from "@t3tools/yoyo-link/models";
 import { useState } from "react";
 
 import type { ModelsSummary } from "../connection/model";
-import type { ShownPlace } from "../target/target";
+import { checkoutKey, type ShownPlace } from "../target/target";
 import type { TargetModuleProps } from "../target/targetContext";
 import { useWrite } from "../target/useWrite";
 import { useWindowMemory, windowMemory } from "../target/windowMemory";
@@ -22,15 +23,23 @@ import { modelsView } from "./modelsView";
 
 const drafts = windowMemory<LayerDraft>(EMPTY_DRAFT);
 
-/** What a draft belongs to. The two outer layers are the same for every conversation. */
-const draftKey = ({ project, conversation, taskId }: ShownPlace, layer: ModelLayer): string => {
-  const isInner = layer === "thread" || layer === "task";
-  return JSON.stringify([
-    project.checkoutId,
-    layer,
-    isInner ? (conversation?.threadId ?? null) : null,
-    layer === "task" ? taskId : null,
-  ]);
+/** What a draft belongs to, also after a restart of the bridge. */
+const draftKey = (
+  { project, conversation, taskId }: ShownPlace,
+  layer: ModelLayer,
+  contexts: BridgeContexts,
+): string => {
+  const threadId = conversation?.threadId ?? null;
+  switch (layer) {
+    case "global":
+      return JSON.stringify([layer]);
+    case "project":
+      return JSON.stringify([layer, checkoutKey(contexts, project.checkoutId)]);
+    case "thread":
+      return JSON.stringify([layer, threadId]);
+    case "task":
+      return JSON.stringify([layer, threadId, taskId]);
+  }
 };
 
 const taskPlace = ({ group, taskId }: ShownPlace, layer: ModelLayer): ModelsWrite["task"] =>
@@ -69,7 +78,10 @@ export function useModels(
     /** The bridge has found the change, so the values are those of the read after this one. */
     readonly after?: ModelsSummary;
   } | null>(null);
-  const key = draftKey(shown, layer);
+  /** The page starts again from what is saved after each "Undo". */
+  const [undone, setUndone] = useState(0);
+  const { contexts } = props.view;
+  const key = draftKey(shown, layer, contexts);
   const draft = entries.get(key) ?? EMPTY_DRAFT;
   const data = read?.data ?? null;
   const view = data === null ? null : modelsView(data, layer);
@@ -114,6 +126,12 @@ export function useModels(
     seen.after === undefined &&
     isSameValues(seen.values, moved);
 
+  const changeDraft = (next: (now: LayerDraft) => LayerDraft) => {
+    setSaved(null);
+    writing.clear();
+    change(key, next);
+  };
+
   return {
     view,
     draft,
@@ -124,11 +142,13 @@ export function useModels(
     canChoose,
     /** How much of the shown layer the last click has saved. */
     saved: saved?.key === key ? saved.result : null,
-    sizeOf: (of: ModelLayer) => draftSize(entries.get(draftKey(shown, of)) ?? EMPTY_DRAFT),
-    change: (next: (now: LayerDraft) => LayerDraft) => {
-      setSaved(null);
-      writing.clear();
-      change(key, next);
+    sizeOf: (of: ModelLayer) =>
+      draftSize(entries.get(draftKey(shown, of, contexts)) ?? EMPTY_DRAFT),
+    change: changeDraft,
+    undone,
+    undo: () => {
+      changeDraft(() => EMPTY_DRAFT);
+      setUndone((count) => count + 1);
     },
     canSave,
     save: () => {

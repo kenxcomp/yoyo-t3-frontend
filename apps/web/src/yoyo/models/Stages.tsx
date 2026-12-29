@@ -94,7 +94,13 @@ function Stage(
       </summary>
       <div data-yoyo="roles">
         {design === null ? null : (
-          <DesignMethod key={layer} data={data} layer={layer} models={models} design={design} />
+          <DesignMethod
+            key={`${layer}:${models.undone}`}
+            data={data}
+            layer={layer}
+            models={models}
+            design={design}
+          />
         )}
         {shown.map(({ role, drafted }) => (
           <Role key={role} {...props} role={role} drafted={drafted} />

@@ -3,7 +3,7 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import { StateActions } from "../states/StatePage";
-import { type ShownPlace, shownLayer } from "../target/target";
+import { checkoutKey, type ShownPlace, shownLayer } from "../target/target";
 import { TargetChooser } from "../target/TargetChooser";
 import { placeKey, shownRead } from "../target/shownRead";
 import type { TargetModuleProps } from "../target/targetContext";
@@ -102,7 +102,7 @@ function ModelsContent(props: TargetModuleProps & { readonly shown: ShownPlace }
             view={view}
             layer={layer}
             models={models}
-            checkoutId={shown.project.checkoutId}
+            projectKey={checkoutKey(connection.contexts, shown.project.checkoutId)}
             onApplied={setSkipped}
           />
           <SaveBar data={data} view={view} layer={layer} models={models} />

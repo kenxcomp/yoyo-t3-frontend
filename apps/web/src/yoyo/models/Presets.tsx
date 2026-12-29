@@ -16,7 +16,8 @@ const NAME_LIMIT = 40;
 const names = windowMemory("");
 
 interface PresetsProps extends StagesProps {
-  readonly checkoutId: string;
+  /** Of the checkout, also after a restart of the bridge. */
+  readonly projectKey: string;
   /** Roles of the last preset with a model that is gone. */
   readonly onApplied: (skipped: ReadonlyArray<ModelRole>) => void;
 }
@@ -53,7 +54,7 @@ function Saved(props: PresetsProps & { readonly close: () => void }) {
   const roleName = useRoleName();
   const list = useNameList();
   const field = useRef<HTMLInputElement>(null);
-  const [text, setText] = useRemembered(names, props.checkoutId);
+  const [text, setText] = useRemembered(names, props.projectKey);
   // The names that the user has been asked about.
   const [replacing, setReplacing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);

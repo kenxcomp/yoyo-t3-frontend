@@ -6,7 +6,8 @@ import { openWindowOn, worldOf } from "../connection/testkit/businessSession";
 import { bridgeContexts, service } from "../connection/testkit/fixtures";
 import { checkoutId, modelsTarget, threadId } from "../connection/testkit/moduleFixtures";
 import type { ModelsWrite } from "../writes/write";
-import { type LocalThread, shownPlace, targetProjects } from "./target";
+import { placeKey } from "./shownRead";
+import { checkoutKey, type LocalThread, shownPlace, targetProjects } from "./target";
 
 const repositoryId = bridgeContexts(service.instanceId).repositories[0]!.repositoryId;
 const task = taskOf("design", { workerThreadId: "worker", finished: false });
@@ -79,6 +80,51 @@ it("YT-01 URL, remembered project, newest, gone and Worker use the visible conve
       isGone: true,
     });
   }
+});
+
+it("YT-01 a checkout keeps its key in the next instance and shares it with no other one", () => {
+  const app = { projectId: "app", title: null };
+  const contextsOf = (instance: string) => {
+    const of = (id: string, name: string, projects: ReadonlyArray<typeof app>) => ({
+      ...checkout,
+      checkoutId: `${instance}-${id}`,
+      name,
+      projects,
+    });
+    return {
+      repositories: [
+        // The conversations of the worktree bring the project of the main checkout along.
+        { ...repo, checkouts: [of("main", "app", [app]), of("worktree", "topic", [app])] },
+        { ...repo, name: "Other", checkouts: [of("other", "app", [])] },
+        { ...repo, name: "Twin", checkouts: [of("twin-1", "app", [])] },
+        { ...repo, name: "Twin", checkouts: [of("twin-2", "app", [])] },
+      ],
+    };
+  };
+  const keysOf = (instance: string) =>
+    ["main", "worktree", "other", "twin-1", "twin-2"].map((id) =>
+      checkoutKey(contextsOf(instance), `${instance}-${id}`),
+    );
+  expect(keysOf("second").slice(0, 3)).toEqual(keysOf("first").slice(0, 3));
+  expect(new Set(keysOf("first")).size).toBe(5);
+  // Nothing tells these apart, so they are remembered only as long as their IDs.
+  expect(keysOf("first").slice(3)).toEqual(["first-twin-1", "first-twin-2"]);
+});
+
+it("YT-01 two folders of one repository are two places without a conversation", () => {
+  const [project] = targetProjects(base, []);
+  const keyOf = (folder: string) =>
+    placeKey(
+      { part: null, task: null },
+      {
+        project: { ...project!, folder },
+        conversation: null,
+        group: null,
+        taskId: null,
+        isGone: false,
+      },
+    );
+  expect(keyOf("repo")).not.toBe(keyOf("topic"));
 });
 
 it.effect.each([

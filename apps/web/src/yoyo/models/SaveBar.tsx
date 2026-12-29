@@ -7,7 +7,7 @@ import { GlassBar } from "../ui/GlassBar";
 import { keepFocusInModule } from "../ui/ModuleFrame";
 import { useNameList } from "../ui/useNameList";
 import { YoyoButton } from "../ui/YoyoButton";
-import { draftProblems, draftSize, EMPTY_DRAFT, inheritedDesign, ownDesign } from "./draft";
+import { draftProblems, draftSize, inheritedDesign, ownDesign } from "./draft";
 import { useRoleName } from "./modelCopy";
 import { labelOf, routesOf } from "./routes";
 import type { StagesProps } from "./Stages";
@@ -36,7 +36,7 @@ export function SaveBar(props: StagesProps) {
           look="text"
           disabled={models.writing.isBusy}
           onClick={() => {
-            models.change(() => EMPTY_DRAFT);
+            models.undo();
             keepFocusInModule();
           }}
         >

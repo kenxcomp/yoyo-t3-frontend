@@ -13,7 +13,7 @@ import {
 } from "../connection/runtime";
 import { isUnreadable } from "../hub/hubView";
 import { yoyoSearch } from "../modulePlaceSearch";
-import { shownPlace, targetProjects, type TargetChoice } from "./target";
+import { checkoutKey, shownPlace, targetProjects, type TargetChoice } from "./target";
 import type { TargetContext } from "./targetContext";
 import { useRemembered, windowMemory } from "./windowMemory";
 
@@ -33,7 +33,10 @@ export type TargetActionsOfSession = Pick<
   | "loadFiles"
 >;
 
-const lastChoice = windowMemory<TargetChoice | null>(null);
+/** A project by its `checkoutKey`, because the choice outlives the bridge. */
+const lastChoice = windowMemory<{ readonly threadId: string } | { readonly key: string } | null>(
+  null,
+);
 
 /** Which project and conversation review, retry and models show, and what they can do there. */
 export function useTargets(connection: {
@@ -49,7 +52,7 @@ export function useTargets(connection: {
   const { state, actions } = connection;
   const view = "view" in state ? state.view : null;
   const threads = useLocalThreads();
-  const [choice, choose] = useRemembered(lastChoice, "");
+  const [remembered, remember] = useRemembered(lastChoice, "");
   // Without a choice the page keeps its conversation when another one gets a message.
   const [first, setFirst] = useState<string | null>(null);
 
@@ -58,20 +61,29 @@ export function useTargets(connection: {
     view === null || view.groups === null || isUnreadable(view.groups.status)
       ? null
       : view.groups.data;
-  const isListed =
-    choice !== null &&
-    projects.some(({ checkoutId, conversations }) =>
-      "threadId" in choice
-        ? conversations.some((row) => row.threadId === choice.threadId)
-        : checkoutId === choice.checkoutId,
-    );
+  const keyOf = (checkoutId: string) =>
+    view === null ? checkoutId : checkoutKey(view.contexts, checkoutId);
+  const chosen =
+    remembered === null
+      ? undefined
+      : projects.find(({ checkoutId, conversations }) =>
+          "threadId" in remembered
+            ? conversations.some(({ threadId }) => threadId === remembered.threadId)
+            : keyOf(checkoutId) === remembered.key,
+        );
+  const choice: TargetChoice | null =
+    remembered === null || chosen === undefined
+      ? null
+      : "threadId" in remembered
+        ? remembered
+        : { checkoutId: chosen.checkoutId };
   const found = shownPlace({
     projects,
     groups,
     threadTitle: (threadId) =>
       threads.find((thread) => thread.threadId === threadId)?.title.trim() || null,
     wanted: { thread: search.thread ?? null, task: search.task ?? null },
-    last: isListed ? choice : first === null ? null : { threadId: first },
+    last: choice ?? (first === null ? null : { threadId: first }),
   });
   // Before T3 has listed its conversations, a missing one proves nothing.
   const shown = found !== null && threads.length === 0 ? { ...found, isGone: false } : found;
@@ -103,7 +115,7 @@ export function useTargets(connection: {
       loadUses: actions.loadUses,
       loadFiles: actions.loadFiles,
       choose: (next) => {
-        choose(() => next);
+        remember(() => ("threadId" in next ? next : { key: keyOf(next.checkoutId) }));
         void navigate({
           to: "/yoyo",
           search: yoyoSearch(search.view, "threadId" in next ? { thread: next.threadId } : {}),

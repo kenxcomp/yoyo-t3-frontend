@@ -512,3 +512,19 @@ it.each(["before", "after"] as const)(
     expect(context.targetActions.write.mock.calls.slice(2)).toEqual([briefSave("Fourth brief")]);
   },
 );
+
+it("YM-04 what was typed comes back inside one draft, and not after Undo", async () => {
+  const context = pageContext();
+  await using _screen = await render(
+    <ModelsModule {...context.props({ models: modelsRead(data) }, "project")} />,
+  );
+  const external = page.getByRole("radio", { name: "Use an external tool", exact: true });
+  const typed = page.getByRole("textbox", { name: "Additional request" });
+  await changeDesign();
+  await click(page.getByRole("radio", { name: "Compare two models", exact: true }));
+  await click(external);
+  await expect.element(typed).toHaveValue(design.prompt);
+  await click(button("Undo"));
+  await click(external);
+  await expect.element(typed).toHaveValue("");
+});

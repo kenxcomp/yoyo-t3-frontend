@@ -22,5 +22,7 @@ export const shownRead = <Module extends WriteModule>(
 export const placeKey = (
   { part, task }: Pick<ModulePlace, "part" | "task">,
   shown: ShownPlace | null,
-): string =>
-  JSON.stringify([shown?.conversation?.threadId ?? shown?.project.name ?? null, task, part]);
+): string => {
+  const project = shown === null ? null : [shown.project.name, shown.project.folder];
+  return JSON.stringify([shown?.conversation?.threadId ?? project, task, part]);
+};

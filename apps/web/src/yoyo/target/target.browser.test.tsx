@@ -1,7 +1,18 @@
-import { expect, it } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { RegistryContext } from "@effect/atom-react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { AtomRegistry } from "effect/reactivity";
+import { createContext, use } from "react";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
+import { localThreadsAtom } from "../connection/localThreads";
 import { NO_TARGET_READS, type YoyoConnectionView } from "../connection/model";
 import { groupOf } from "../connection/testkit/businessFixtures";
 import { bridgeContexts, capability, service } from "../connection/testkit/fixtures";
@@ -22,6 +33,7 @@ import { hub } from "../testkit/fixtures";
 import { moduleContext } from "../testkit/moduleContext";
 import { targetContext } from "../testkit/targetContext";
 import type { LocalThread, TargetProject } from "./target";
+import { type TargetActionsOfSession, useTargets } from "./useTargets";
 
 const conversation: LocalThread = {
   threadId,
@@ -200,4 +212,84 @@ it("YT-02 a refusal in the settings leaves the retry of a Dispatcher open", asyn
     .element(screen.getByRole("button", { name: "Retry from here", exact: true }))
     .toBeEnabled();
   expect(screen.getByText(explanation).query()).toBeNull();
+});
+
+/** The main checkout with a conversation, and a worktree without one. */
+const viewOf = (instanceId: string): YoyoConnectionView => {
+  const [repository] = bridgeContexts(instanceId).repositories;
+  const [main] = repository!.checkouts;
+  const topic = { ...main!, checkoutId: `${instanceId}-topic`, name: "topic", threads: [] };
+  const target = { ...modelsTarget, checkoutId: topic.checkoutId };
+  return {
+    ...fixture(false).props.view,
+    instanceId,
+    contexts: { repositories: [{ ...repository!, checkouts: [main!, topic] }] },
+    targets: {
+      ...NO_TARGET_READS,
+      models: {
+        target,
+        status: "ok",
+        revision: "models-1",
+        complete: true,
+        data: { ...modelsFixture, scope: { threadId: null, threadScope: null, role: "none" } },
+      },
+    },
+  };
+};
+const ShownView = createContext(viewOf("bridge-first"));
+
+it("YM-04 a project, a draft and a typed name outlive a restart of the bridge", async () => {
+  const write = vi.fn<TargetActionsOfSession["write"]>(async () => ({ status: "not_now" }));
+  const actions = {
+    write,
+    publishFacts: async () => "published",
+  } as Partial<TargetActionsOfSession> as TargetActionsOfSession;
+  const context = moduleContext({ place: { ...MODULE_START, part: "project" } });
+  function Page() {
+    const view = use(ShownView);
+    const { targets } = useTargets({ state: { status: "ready", view }, actions });
+    return <ModelsModule {...context} {...targets} view={view} />;
+  }
+  const root = createRootRoute();
+  const chat = createRoute({ getParentRoute: () => root, id: "_chat" });
+  const yoyo = createRoute({ getParentRoute: () => chat, path: "yoyo", component: Page });
+  const router = createRouter({
+    routeTree: root.addChildren([chat.addChildren([yoyo])]),
+    history: createMemoryHistory({ initialEntries: ["/yoyo?view=models"] }),
+    disableGlobalCatchBoundary: true,
+  });
+  const registry = AtomRegistry.make({ initialValues: [[localThreadsAtom, [conversation]]] });
+  const app = (view: YoyoConnectionView) => (
+    <RegistryContext.Provider value={registry}>
+      <ShownView value={view}>
+        <RouterProvider router={router as never} />
+      </ShownView>
+    </RegistryContext.Provider>
+  );
+  await using screen = await render(app(viewOf("bridge-first")), { router: false });
+  const chooser = page.getByRole("button", { name: /^Project and conversation:/ });
+  await userEvent.click(chooser);
+  await userEvent.click(
+    page
+      .getByRole("region", { name: "Sample (topic)" })
+      .getByRole("button", { name: "Only this project" }),
+  );
+  await expect.element(chooser).toHaveAccessibleName("Project and conversation: Sample (topic)");
+  await userEvent.click(screen.getByText("Interface design", { exact: true }));
+  await userEvent.click(screen.getByRole("radio", { name: "Use an external tool" }));
+  const presetName = page.getByRole("textbox", { name: "Name of the preset" });
+  await userEvent.click(screen.getByRole("button", { name: "Apply a preset" }));
+  await userEvent.fill(presetName, "Evening");
+  await userEvent.keyboard("{Escape}");
+
+  const next = viewOf("bridge-second");
+  await screen.rerender(app({ ...next, contexts: { repositories: [] }, targets: NO_TARGET_READS }));
+  await screen.rerender(app(next));
+  await expect.element(chooser).toHaveAccessibleName("Project and conversation: Sample (topic)");
+  await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
+  expect(write.mock.calls).toMatchObject([
+    [{ instanceId: "bridge-second", target: { checkoutId: "bridge-second-topic" } }],
+  ]);
+  await userEvent.click(screen.getByRole("button", { name: "Apply a preset" }));
+  await expect.element(presetName).toHaveValue("Evening");
 });

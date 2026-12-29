@@ -111,6 +111,23 @@ export const targetProjects = (
     .toSorted((left, right) => projectUsedAt(right) - projectUsedAt(left));
 };
 
+/**
+ * Names a checkout also for the next instance of the bridge, which gives every one a new ID. The
+ * conversations of a worktree bring the T3 project of the main checkout along, so the names belong
+ * to the key too.
+ */
+export const checkoutKey = (contexts: BridgeContexts, checkoutId: string): string => {
+  const keys = contexts.repositories.flatMap(({ name, checkouts }) =>
+    checkouts.map((checkout) => {
+      const [projectId = null] = checkout.projects.map((project) => project.projectId).toSorted();
+      return { of: checkout.checkoutId, key: JSON.stringify([projectId, name, checkout.name]) };
+    }),
+  );
+  const own = keys.find(({ of }) => of === checkoutId)?.key;
+  // Without a key of its own a checkout is only remembered as long as its ID.
+  return own === undefined || keys.filter(({ key }) => key === own).length > 1 ? checkoutId : own;
+};
+
 /** Every candidate of a retry works in its own folder below this one. */
 const RETRY_WORKTREES = "t3-retry-worktrees";
 const isRetryCandidate = ({ folder }: LocalThread) =>
