@@ -15,7 +15,6 @@ import { labelOf } from "../models/routes";
 import { withoutLinks } from "../ui/links";
 import type { RetryStart } from "./planRetry";
 
-export { isSelectable } from "../models/routes";
 export { comboNameState, suggestedModels, useableCombo } from "./suggestions";
 
 export const MODELS_LIMIT = 12;

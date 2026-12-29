@@ -65,6 +65,7 @@ export function ResultsPage(props: SessionPageProps) {
       });
       return;
     }
+    setChanges(null);
     adopting.ask({ kind: "adopt", sessionId, winnerId, keepOthers: true });
   };
 

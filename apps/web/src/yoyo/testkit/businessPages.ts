@@ -19,7 +19,7 @@ import { targetContext } from "./targetContext";
 
 export const instanceId = "sample-instance";
 export const threadId = "sample-thread";
-export const checkoutId = "sample-checkout";
+const checkoutId = "sample-checkout";
 export const reviewTarget = { module: "review", checkoutId, threadId, sessionId: null } as const;
 export const retryTarget = { module: "retry", checkoutId, threadId } as const;
 export const modelsTarget = { module: "models", checkoutId, threadId: null, taskId: null } as const;

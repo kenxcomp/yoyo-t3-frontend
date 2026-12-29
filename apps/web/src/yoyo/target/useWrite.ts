@@ -42,15 +42,16 @@ export function useWrite(
     const before = document.activeElement;
     setRunning(true);
     setOutcome(null);
+    let result: Result | null;
     try {
-      return await ask();
+      result = await ask();
     } catch {
-      return null;
-    } finally {
-      running.current = false;
-      setRunning(false);
-      restoreFocus(before);
+      result = null;
     }
+    running.current = false;
+    setRunning(false);
+    restoreFocus(before);
+    return result;
   };
 
   const report = (result: WriteOutcome) => {

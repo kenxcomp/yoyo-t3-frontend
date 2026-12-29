@@ -7,9 +7,7 @@ import { YoyoButton } from "../ui/YoyoButton";
 import type { WriteOutcome } from "../writes/write";
 import type { Writing } from "./useWrite";
 
-export const CHANGED = msg(
-  "Something changed just now. Nothing was saved. Look over it and try again.",
-);
+const CHANGED = msg("Something changed just now. Nothing was saved. Look over it and try again.");
 const NOT_NOW = msg("The local service is busy. Nothing was changed.");
 const RELOAD = msg("The page was out of date. Nothing was changed.");
 export const NO_MODELS = msg("T3 Code has no models that can be used now.");
