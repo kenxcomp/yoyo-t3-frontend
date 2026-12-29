@@ -1,14 +1,14 @@
 # Yoyo in T3 Code
 
-Yoyo collects what your projects need from you and shows it on one page inside T3 Code. It needs the T3 Code desktop app 0.1.17 or newer on macOS, and this frontend as your [custom frontend](./custom-frontends.md).
+Yoyo collects what your projects need from you and shows it on one page inside T3 Code. It needs the T3 Code desktop app 0.1.18 on macOS, and this frontend as your [custom frontend](./custom-frontends.md).
 
 A small helper runs beside T3 Code on your Mac. It starts when you log in and connects the page to Yoyo's records.
 
 ## Set it up
 
-You need Node 22.16 or newer, Git and Python 3.9 or newer. The setup checks this first and tells you what is missing.
+You need Git, Python 3.9 or newer, and Node: 22.16 or newer in version 22, 23.11 or newer in version 23, or 24.10 and later. The setup checks this first and tells you what is missing.
 
-1. Install the Yoyo frontend from [t3extensions.com](https://t3extensions.com), or unpack its release archive into a folder that you keep.
+1. Install the Yoyo frontend from [t3extensions.com](https://t3extensions.com), which puts it into `~/.t3-extensions/active`. Or unpack its archive from [Releases](https://github.com/kenxcomp/yoyo-t3-frontend/releases) into a new folder that you keep.
 
 2. In the desktop app, open **View → Use Custom Frontend…**, choose that folder, then **Trust and Use**.
 
@@ -36,9 +36,11 @@ Run the same command. It replaces the old helper and keeps your settings and rec
 
 ## Update
 
-Update the frontend the way you installed it. If the page then says that Yoyo needs an update, run the command again. It is the same one. Finished and running work is kept, and agents that are already running continue with the version that they started with.
+Update the frontend the way you installed it. If you use an archive, unpack it into a new folder and choose that one in T3 Code. Then run the command for that folder again. It also updates the helper and the skills that it installed.
 
-If you update from an archive, unpack it into a new folder and choose that one in T3 Code.
+The page shows the command only if the installed helper no longer fits. Finished and running work is kept, and agents that are already running continue with the version that they started with.
+
+Each release is made for one version of T3 Code. If T3 Code updates first, choose **View → Restore Bundled Frontend** until a matching release is out.
 
 ## Approve a window
 
@@ -139,7 +141,7 @@ These commands work without the frontend folder.
 
 Finish running Yoyo work before you uninstall, because the scripts that it uses are removed too. If you added Yoyo hooks to an agent, remove them first. The setup stops while an agent still uses them, but it can't see hooks inside a single project.
 
-Your Yoyo records and settings stay, and so does a Yoyo that you installed yourself. To go back to the normal T3 Code interface, choose **View → Restore Bundled Frontend**.
+Your Yoyo records and settings stay, and so does a Yoyo that you installed yourself. To go back to the normal T3 Code interface, choose **View → Restore Bundled Frontend** after the uninstall, then delete the folder of the frontend.
 
 ## Build it yourself
 
@@ -147,7 +149,7 @@ Follow the [development guide](../operations/00_development.md) to set up Vite+,
 
 ```sh
 vp i
-vp run yoyo:package --app-version 0.1.17
+vp run yoyo:package --app-version 0.1.18
 ```
 
 Build without a `.env` file in the checkout if you give the archive to others, because the T3 Connect settings in it become part of the page. The archive is in `release/`. Unpack it into a folder and continue as above. A plain build of `apps/web` has the page but not the setup. Use a folder, not a development server URL, because the helper can't work with a development server.

@@ -23,7 +23,7 @@ Yoyo 与 T3 Tools, Inc. 没有关联，也未获其认可或由其维护。它�
 
 - macOS
 - T3 Code 桌面应用 0.1.18
-- Node <!-- yoyo-bundle:node-range -->22 系列需 22.16 或更高，23 系列需 23.11 或更高，或者 24.10 及以后的版本<!-- /yoyo-bundle:node-range -->
+- Node 22 系列需 22.16 或更高，23 系列需 23.11 或更高，或者 24.10 及以后的版本
 - Python 3.9 或更高版本
 - Git
 
@@ -31,25 +31,17 @@ Yoyo 与 T3 Tools, Inc. 没有关联，也未获其认可或由其维护。它�
 
 1. 获取前端。
 
-   <!-- yoyo-bundle:directory-install -->
-
-   从 [Releases](https://github.com/kenxcomp/yoyo-t3-frontend/releases) 下载压缩包，解压到一个会长期保留的文件夹。
-
-   <!-- /yoyo-bundle:directory-install -->
+   从 [t3extensions.com](https://t3extensions.com) 安装，它会把前端放到 `~/.t3-extensions/active`。也可以从 [Releases](https://github.com/kenxcomp/yoyo-t3-frontend/releases) 下载压缩包，解压到一个会长期保留的新文件夹。
 
 2. 在 T3 Code 中选择 **查看 → 使用自定义前端…**，选中包含 `index.html` 的文件夹，然后选择 **信任并使用**。
 
 3. 选择侧边栏底部的 **Yoyo**。页面会显示一条命令，复制后在终端里运行一次。如果前端位于 t3extensions 的标准文件夹，命令是：
 
-   <!-- yoyo-bundle:install-command -->
-
    ```sh
    sh ~/.t3-extensions/active/yoyo-package/setup install
    ```
 
-   <!-- /yoyo-bundle:install-command -->
-
-   它会安装一个小型助手程序。如果你还没有 Yoyo 的智能体技能，也会一并安装。它不会下载任何内容。
+   它会安装一个小型助手程序。如果你还没有 Yoyo 的智能体技能，也会一并安装。它不会下载任何内容。如果它提示重启智能体会话，请照做，因为重启后会话才能找到新技能。
 
 4. 回到页面。macOS 会询问是否允许这个窗口使用 Yoyo。如果对话框和页面显示的代码相同，选择**允许**。
 
@@ -57,36 +49,24 @@ Yoyo 与 T3 Tools, Inc. 没有关联，也未获其认可或由其维护。它�
 
 ## 更新
 
-用与首次安装相同的方式获取新版本，然后再次运行页面上的命令：
-
-<!-- yoyo-bundle:update-command -->
+用与首次安装相同的方式获取新版本。如果使用压缩包，请解压到新文件夹，并在 T3 Code 中选择它。然后针对该文件夹再次运行安装命令，它会同时更新助手程序和由它安装的技能。如果使用 t3extensions 的标准文件夹，命令与之前相同：
 
 ```sh
 sh ~/.t3-extensions/active/yoyo-package/setup install
 ```
 
-<!-- /yoyo-bundle:update-command -->
-
 每个版本只对应一个 T3 Code 版本。如果 T3 Code 先更新了，请先用 **查看 → 恢复内置前端** 切换回去，等对应的版本发布后再使用。
 
 ## 移除
 
-<!-- yoyo-bundle:restore-order -->
-
-1. 移除 Yoyo 安装的助手程序和技能：
-
-   <!-- yoyo-bundle:uninstall-command -->
+1. 等正在进行的 Yoyo 工作结束，然后移除 Yoyo 安装的助手程序和技能：
 
    ```sh
    sh ~/.local/share/yoyo-t3-frontend/setup uninstall
    ```
 
-   <!-- /yoyo-bundle:uninstall-command -->
-
 2. 在 T3 Code 中选择 **查看 → 恢复内置前端**。
 3. 删除前端所在的文件夹。
-
-<!-- /yoyo-bundle:restore-order -->
 
 你的 Yoyo 记录和设置会保留在 `~/.config/t3-workflow`。
 
@@ -108,7 +88,7 @@ sh ~/.t3-extensions/active/yoyo-package/setup install
 
 请在[本仓库的 issue](https://github.com/kenxcomp/yoyo-t3-frontend/issues) 中反馈问题，不要反馈给 T3 Code 的开发者。如果窗口一直空白或显示错误，选择 **查看 → 恢复内置前端**。这个菜单属于桌面应用，始终可用。
 
-关于 T3 Code 本身，请看它的[文档](./docs/README.md)（英文）。要从源代码构建这个前端，请看[自定义前端](./docs/user/custom-frontends.md)（英文）。
+关于 T3 Code 本身，请看它的[文档](./docs/README.md)（英文）。要从源代码构建这个前端，请看 [Yoyo 指南](./docs/user/yoyo.md#build-it-yourself)（英文）。
 
 ## 许可证与致谢
 
