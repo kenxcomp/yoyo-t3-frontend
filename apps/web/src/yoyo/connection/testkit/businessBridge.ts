@@ -3,6 +3,7 @@ import type { BridgeErrorCode } from "@t3tools/yoyo-link/bridge";
 import type { BridgeGroups, SettlePreview } from "@t3tools/yoyo-link/groups";
 import type { BridgeHub } from "@t3tools/yoyo-link/hub";
 import { hubOf } from "./businessFixtures";
+import { moduleJournal } from "./moduleJournal";
 import { service } from "./fixtures";
 import { envelope, type Request } from "./sessionHarness";
 
@@ -25,6 +26,7 @@ export const fakeBusinessBridge = (initial: BridgeHub = hubOf()) => {
     failNextPage: false,
     instanceId: service.instanceId,
   };
+  const journal = moduleJournal(() => state.instanceId);
   const previews = new Map<string, SettlePreview>();
   const cleanupRefusals = new Map<string, string>();
   const actions: Action[] = [];
@@ -204,6 +206,8 @@ export const fakeBusinessBridge = (initial: BridgeHub = hubOf()) => {
   };
 
   const respond = (request: Request) => {
+    const moduleResponse = journal.respond(request);
+    if (moduleResponse !== undefined) return moduleResponse;
     const { path, method, url, init } = request;
     if (method === "GET" && (path === "/v1/hub" || path === "/v1/groups")) {
       const hub = path === "/v1/hub";
@@ -225,5 +229,15 @@ export const fakeBusinessBridge = (initial: BridgeHub = hubOf()) => {
       path === "/v1/hub/action" ? hubAction(request, call) : groupAction(request, call);
     return hooks.afterAction(call, response);
   };
-  return { state, previews, cleanupRefusals, actions, instructions, hooks, expire, respond };
+  return {
+    state,
+    journal,
+    previews,
+    cleanupRefusals,
+    actions,
+    instructions,
+    hooks,
+    expire,
+    respond,
+  };
 };

@@ -280,7 +280,11 @@ it("YR-08 fits UTF-8 facts to the body limit by removing the oldest runs", () =>
     threadId: "thread",
     catalog,
   });
-  expect(encodeYoyoFacts({ ...input, catalog: null })).toBeNull();
+  const runsOnly = encodeYoyoFacts({ ...input, catalog: null });
+  expect(runsOnly).not.toBeNull();
+  expect(JSON.parse(runsOnly ?? "null")).toMatchObject({ runs: sent });
+  expect(JSON.parse(runsOnly ?? "null")).not.toHaveProperty("catalog");
+  expect(encodeYoyoFacts({ ...input, catalog: null, runs: [] })).toBeNull();
   expect(
     encodeYoyoFacts({
       ...input,

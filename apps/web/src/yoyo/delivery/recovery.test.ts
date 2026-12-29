@@ -839,3 +839,64 @@ it.effect("a reason of a task that this page does not know does not end its clea
     expect((yield* w.phase(submission))?.status).not.toBe("not_recorded");
   }),
 );
+
+it.effect.each(["choose", undefined] as const)(
+  "YD-13 takes over the later window's continuation (%s)",
+  (continuation) =>
+    Effect.gen(function* () {
+      const stopped = requestOf(13, { continuation: "resume", prompt: null, offers: [] });
+      const world = worldOf(fakeBusinessBridge({ ...hubOf(), requests: [stopped] }));
+      const first = yield* openWindow(world);
+      const later = yield* openWindow(world);
+      const entered = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      world.threads.behavior.send = ({ commandId }) =>
+        Deferred.succeed(entered, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+          Effect.andThen(
+            Effect.fail(wireError(commandId, "OrchestratorCommandPreviouslyRejectedError")),
+          ),
+        );
+      const resume = {
+        kind: "continue",
+        request: stopped,
+        params: {},
+        shownAttempt: 0,
+      } satisfies Submission;
+      const sending = yield* first
+        .submit(resume)
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* awaitMilestone(entered, sending);
+      const key = [...world.store.rows.keys()][0]!;
+      yield* TestClock.adjust(1);
+      const now = yield* Clock.currentTimeMillis;
+      yield* later.store.attempts.update(key, (row) => {
+        if (!row) throw new Error("Expected the first window to reserve an attempt");
+        const { continuation: _old, ...rest } = row;
+        return {
+          ...rest,
+          attempt: 2,
+          sentAt: now,
+          ended: "recorded",
+          ...(continuation === undefined ? {} : { continuation }),
+        };
+      });
+      yield* Deferred.succeed(release, undefined);
+      expect(yield* Fiber.join(sending)).toEqual({ status: "sent" });
+      const taken = yield* deliveryIn(first, resume);
+      expect(taken).toMatchObject({ attempt: 2, phase: { status: "recorded" } });
+      expect(taken?.continuation).toBe(continuation);
+      const laterQuestion = requestOf(13);
+      world.bridge.state.hub = { ...hubOf(), requests: [laterQuestion] };
+      yield* first.session.refreshHub;
+      expect(
+        yield* first.submit({
+          kind: "continue",
+          request: laterQuestion,
+          params: { choose: 1 },
+          shownAttempt: 2,
+        }),
+      ).toEqual({ status: "already" });
+      expect(world.threads.sends).toHaveLength(1);
+    }),
+);

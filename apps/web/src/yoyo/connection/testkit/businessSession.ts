@@ -12,19 +12,24 @@ import type { Submission, SubmitResult } from "../../delivery/delivery";
 import { submissionKey } from "../../delivery/delivery";
 import { MessageNotConfirmed } from "../../delivery/threads";
 import { fakeBusinessBridge } from "./businessBridge";
-import { fakeThreads, memoryAttempts } from "./businessPorts";
+import { fakeThreads, memoryAttempts, memoryPlans } from "./businessPorts";
 import { harness, ready } from "./sessionHarness";
 
 export const worldOf = (bridge = fakeBusinessBridge()) => ({
   bridge,
   threads: fakeThreads(),
   store: memoryAttempts(),
+  plans: memoryPlans(),
 });
 
 export const openWindow = Effect.fn("BusinessSession.openWindow")(function* (
   world: ReturnType<typeof worldOf>,
 ) {
-  const test = yield* harness({ threads: world.threads.threads, attempts: world.store.attempts });
+  const test = yield* harness({
+    threads: world.threads.threads,
+    attempts: world.store.attempts,
+    planRows: world.plans.planRows,
+  });
   test.respond(world.bridge.respond);
   const paired = yield* ready(test);
   const { session } = test;
@@ -145,3 +150,31 @@ export const holdInstruction = Effect.fn("BusinessSession.holdInstruction")(func
   yield* Effect.addFinalizer(() => Effect.sync(() => resume.resolve()));
   return { entered, release: () => resume.resolve() };
 });
+
+export const holdResponse = Effect.fn("BusinessSession.holdResponse")(function* () {
+  const entered = yield* Deferred.make<void>();
+  const resume = Promise.withResolvers<void>();
+  yield* Effect.addFinalizer(() => Effect.sync(() => resume.resolve()));
+  return {
+    entered,
+    release: () => resume.resolve(),
+    reply: async (response: Response) => {
+      Deferred.doneUnsafe(entered, Effect.void);
+      await resume.promise;
+      return response;
+    },
+  };
+});
+
+export const awaitWrite = <Result>(
+  milestone: Deferred.Deferred<void>,
+  fiber: Fiber.Fiber<Result>,
+) =>
+  Effect.raceFirst(
+    Deferred.await(milestone),
+    Fiber.join(fiber).pipe(
+      Effect.flatMap((result) =>
+        Effect.die(new Error(`Write ended before the bridge milestone: ${JSON.stringify(result)}`)),
+      ),
+    ),
+  );

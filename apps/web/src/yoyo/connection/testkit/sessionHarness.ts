@@ -216,6 +216,11 @@ export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
   let endpointReads = 0;
   let currentService: BridgeService = service;
   let knownContexts = true;
+  let localContexts = contexts;
+  let localFacts: ReturnType<YoyoLocalState["Service"]["facts"]> = Effect.succeed({
+    catalog,
+    runs: [],
+  });
   let respond: (request: Request) => Response | Promise<Response> | undefined = () => undefined;
   const transport = Layer.succeed(YoyoTransport, {
     readEndpoint: Effect.sync(() => {
@@ -253,9 +258,9 @@ export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
   });
   const local = Layer.succeed(YoyoLocalState, {
     locale: Effect.succeed("en" as const),
-    contexts: Effect.succeed(contexts),
+    contexts: Effect.sync(() => localContexts),
     contextChanges: Stream.never,
-    facts: () => Effect.succeed({ catalog, runs: [] }),
+    facts: () => Effect.suspend(() => localFacts),
   });
   const threads = Layer.succeed(
     YoyoThreads,
@@ -325,6 +330,12 @@ export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
     },
     setService: (value: BridgeService) => {
       currentService = value;
+    },
+    setContexts: (value: typeof contexts) => {
+      localContexts = value;
+    },
+    setFacts: (value: typeof localFacts) => {
+      localFacts = value;
     },
     withoutContexts: () => {
       knownContexts = false;

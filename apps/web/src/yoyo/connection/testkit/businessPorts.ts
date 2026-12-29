@@ -3,7 +3,9 @@ import type { AttemptRow, AttemptStore } from "../../delivery/attempts";
 import { AttemptStoreFailed } from "../../delivery/attempts";
 import type { MessageLookup, ThreadGate, YoyoThreads } from "../../delivery/threads";
 
-const environment = "fixture-environment";
+import { PlanRowsFailed, type PlanRows, type PlanRow } from "../../retry/planRows";
+
+export const environment = "fixture-environment";
 type Send = Parameters<YoyoThreads["Service"]["send"]>[0];
 
 export const fakeThreads = () => {
@@ -62,4 +64,23 @@ export const memoryAttempts = () => {
       ),
   };
   return { attempts, rows, faults };
+};
+
+export const memoryPlans = () => {
+  const rows = new Map<string, PlanRow>();
+  const faults = { read: false, write: false };
+  const planRows: PlanRows["Service"] = {
+    all: Effect.suspend(() =>
+      faults.read ? Effect.fail(new PlanRowsFailed({})) : Effect.succeed(new Map(rows)),
+    ),
+    update: (key, change) =>
+      Effect.suspend(() => {
+        if (faults.read || faults.write) return Effect.fail(new PlanRowsFailed({}));
+        const next = change(rows.get(key) ?? null);
+        if (next === null) rows.delete(key);
+        else rows.set(key, structuredClone(next));
+        return Effect.succeed(next);
+      }),
+  };
+  return { rows, faults, planRows };
 };

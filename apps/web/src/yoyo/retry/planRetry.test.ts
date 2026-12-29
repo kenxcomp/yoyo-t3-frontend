@@ -1,0 +1,346 @@
+import { expect, it } from "@effect/vitest";
+import { retryInstruction } from "@t3tools/yoyo-link/retry";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as TestClock from "effect/testing/TestClock";
+
+import { environment } from "../connection/testkit/businessPorts";
+import {
+  awaitWrite,
+  holdResponse,
+  openWindow as openBusinessWindow,
+  wireError,
+  worldOf,
+} from "../connection/testkit/businessSession";
+import { catalog, contexts, service } from "../connection/testkit/fixtures";
+import { retryFixture, retryTarget, threadId } from "../connection/testkit/moduleFixtures";
+import type { RetryWrite } from "../writes/write";
+import type { RetryPlan } from "./planRetry";
+import { planKey } from "./planRows";
+
+const route = { provider: "codex", model: "gpt-5.4", effort: "" };
+const plan = {
+  instanceId: service.instanceId,
+  target: retryTarget,
+  seen: retryFixture,
+  start: { runId: retryFixture.runs.at(-1)!.runId },
+  candidates: [route],
+  blind: false,
+  prompt: "Improve the release notes.\n\nKeep the examples.",
+} satisfies RetryPlan;
+
+const key = planKey(environment, threadId);
+
+const openWindow = Effect.fn("PlanRetryTest.openWindow")(function* (
+  world: ReturnType<typeof worldOf>,
+) {
+  const w = yield* openBusinessWindow(world);
+  w.test.setFacts(
+    Effect.succeed({
+      catalog,
+      runs: retryFixture.runs.map((run) => ({
+        runId: run.runId,
+        ordinal: run.ordinal,
+        status: run.status,
+        providerInstanceId: run.provider ?? "codex",
+        model: run.model ?? "gpt-5.4",
+      })),
+    }),
+  );
+  return w;
+});
+
+it.effect(
+  "YX-04 a closed conversation writes nothing and one later click plans and sends once",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* openWindow(worldOf());
+      w.threads.behavior.gate = () => ({ open: false, reason: "waiting_for_user" });
+      expect(yield* w.session.retryPlans.plan(plan)).toEqual({
+        status: "blocked",
+        gate: "waiting_for_user",
+      });
+      w.threads.behavior.gate = () => ({ open: true, working: false });
+      w.bridge.journal.controls.result = (body, result) =>
+        body.action === "session.plan"
+          ? {
+              ...(typeof result === "object" && result !== null ? result : {}),
+              instruction: {
+                kind: "compose",
+                threadId,
+                link: null,
+                text: "Dispatch this prepared retry verbatim.",
+              },
+            }
+          : result;
+      const result = yield* w.session.retryPlans.plan(plan);
+      expect(result).toMatchObject({ status: "planned", started: { status: "sent" } });
+      expect(w.bridge.journal.posts).toMatchObject([
+        {
+          action: "session.plan",
+          target: { checkoutId: retryTarget.checkoutId, threadId },
+          params: {
+            anchor: { type: "run", runId: plan.start.runId },
+            candidates: [route],
+            mode: "worktree",
+            blind: false,
+            prompt: plan.prompt,
+            originPrompt: "",
+            replacePrompt: true,
+          },
+        },
+      ]);
+      expect(w.bridge.journal.effects).toEqual(w.bridge.journal.posts);
+      expect(w.threads.sends).toMatchObject([
+        { threadId, text: "Dispatch this prepared retry verbatim." },
+      ]);
+    }),
+);
+
+it.effect("YX-04 a refused send leaves a prepared session and Start never plans again", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    w.threads.behavior.send = ({ commandId }) =>
+      Effect.fail(wireError(commandId, "OrchestratorCommandPreviouslyRejectedError"));
+    const result = yield* w.session.retryPlans.plan(plan);
+    expect(result).toMatchObject({ status: "planned" });
+    if (result.status !== "planned") return;
+    const prepared = w.bridge.journal.data.retry.sessions.find(
+      ({ sessionId }) => sessionId === result.sessionId,
+    );
+    expect(prepared?.outcome).toBeNull();
+    expect(prepared?.candidates.every(({ status }) => status === "pending")).toBe(true);
+    const row = [...w.store.rows.values()][0];
+    expect(row?.ended).toBe("not_sent");
+    w.threads.behavior.send = () => Effect.void;
+    expect(
+      yield* w.session.retryPlans.start({
+        instanceId: service.instanceId,
+        target: retryTarget,
+        sessionId: result.sessionId,
+        shownAttempt: row?.attempt ?? 0,
+      }),
+    ).toEqual({ status: "sent" });
+    expect(w.bridge.journal.posts).toHaveLength(1);
+    expect(w.threads.sends.map(({ text }) => text)).toEqual(
+      Array(2).fill(retryInstruction(result.sessionId)),
+    );
+  }),
+);
+
+it.effect("YX-04 reload finds the stored operation even while the bridge does not know it", () =>
+  Effect.gen(function* () {
+    const world = worldOf();
+    const first = yield* openWindow(world);
+    const at = yield* Clock.currentTimeMillis;
+    const operationId = "3ce59d0e-0736-4aaa-92c9-e06993a1b398";
+    yield* world.plans.planRows.update(key, () => ({
+      operationId,
+      instanceId: service.instanceId,
+      checkoutId: retryTarget.checkoutId,
+      threadId,
+      folder: "a".repeat(64),
+      sessionId: null,
+      at,
+    }));
+    yield* first.session.release;
+    const reload = yield* openWindow(world);
+    yield* reload.session.refreshTargets([retryTarget]);
+    expect(yield* SubscriptionRef.get(reload.session.retryPlans.open)).toEqual(new Set([threadId]));
+    expect(yield* reload.session.retryPlans.plan(plan)).toEqual({ status: "busy" });
+    expect(world.bridge.journal.reads.map(({ path }) => path)).toContain(
+      `/v1/operations/${operationId}`,
+    );
+    expect(world.bridge.journal.posts).toHaveLength(0);
+    expect(world.bridge.journal.effects).toHaveLength(0);
+  }),
+);
+
+it.effect("YX-04 a second window taking the row prevents replay of the first POST", () =>
+  Effect.gen(function* () {
+    const world = worldOf();
+    const first = yield* openWindow(world);
+    yield* openWindow(world);
+    const post = yield* holdResponse();
+    world.bridge.journal.controls.afterPost = async (_, response) => {
+      await post.reply(response);
+      return new Response("Lost answer");
+    };
+    const inFlight = yield* first.session.retryPlans
+      .plan(plan)
+      .pipe(Effect.forkScoped({ startImmediately: true }));
+    yield* awaitWrite(post.entered, inFlight);
+    yield* world.plans.planRows.update(
+      key,
+      (row) =>
+        row && {
+          ...row,
+          operationId: "3ce59d0e-0736-4aaa-92c9-e06993a1b398",
+        },
+    );
+    post.release();
+    expect(yield* Fiber.join(inFlight)).toEqual({ status: "unknown" });
+    expect(world.bridge.journal.posts).toHaveLength(1);
+    expect(world.bridge.journal.effects).toHaveLength(1);
+    expect(world.threads.sends).toHaveLength(0);
+  }),
+);
+
+it.effect("YX-04 a folder move after planning stops the retry message", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    w.bridge.journal.controls.afterPost = (_, response) => {
+      w.test.setContexts({
+        ...contexts,
+        threads: contexts.threads.map((thread) =>
+          thread.threadId === threadId
+            ? { ...thread, checkout: "/sample/a-different-worktree" }
+            : thread,
+        ),
+      });
+      return response;
+    };
+    expect(yield* w.session.retryPlans.plan(plan)).toMatchObject({
+      status: "planned",
+      started: { status: "moved" },
+    });
+    expect(w.bridge.journal.effects).toHaveLength(1);
+    expect(w.threads.sends).toHaveLength(0);
+  }),
+);
+
+const snapshot = retryFixture.snapshots[0]!;
+const session = retryFixture.sessions[0]!;
+const rename = {
+  action: "snapshot.rename",
+  params: { snapshotId: snapshot.snapshotId, label: "Keep this moment" },
+} as const;
+const cancel = {
+  action: "session.close",
+  params: { sessionId: session.sessionId, outcome: "cancelled", winnerId: null },
+} as const;
+const combo = { action: "combo.save", params: { name: "Team models", routes: [route] } } as const;
+const save = {
+  action: "snapshot.create",
+  params: { anchor: { type: "run", runId: plan.start.runId }, label: "Old round" },
+} as const;
+
+type RetryData = RetryPlan["seen"];
+type Change = Omit<RetryWrite["change"], "seen">;
+const write = (change: Change, seen: RetryData): RetryWrite => ({
+  module: "retry",
+  target: retryTarget,
+  instanceId: service.instanceId,
+  change: { ...change, seen } as RetryWrite["change"],
+});
+
+const driftCases: ReadonlyArray<{
+  name: string;
+  change: Change;
+  alter: (data: RetryData) => RetryData;
+}> = [
+  {
+    name: "moment label",
+    change: rename,
+    alter: (data) => ({ ...data, snapshots: [{ ...snapshot, label: "Changed elsewhere" }] }),
+  },
+  {
+    name: "combination",
+    change: combo,
+    alter: (data) => ({ ...data, combos: [{ name: "Team models", routes: [route] }] }),
+  },
+  {
+    name: "session candidate",
+    change: cancel,
+    alter: (data) => ({
+      ...data,
+      sessions: [
+        {
+          ...session,
+          candidates: session.candidates.map((candidate) => ({ ...candidate, status: "running" })),
+        },
+      ],
+    }),
+  },
+  {
+    name: "newest round",
+    change: save,
+    alter: (data) => ({
+      ...data,
+      runs: [...data.runs, { ...data.runs.at(-1)!, runId: "new-round", ordinal: 100 }],
+    }),
+  },
+];
+
+it.effect.each(driftCases)("YX-08 rejects a changed $name before sending", ({ change, alter }) =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    const { journal } = w.bridge;
+    journal.data.retry = alter(retryFixture);
+    journal.revisions.retry = "retry-later";
+    expect(yield* w.session.writes.write(write(change, retryFixture))).toEqual({
+      status: "changed",
+    });
+    expect(yield* w.session.writes.write(write(rename, journal.data.retry))).toMatchObject({
+      status: "done",
+    });
+    expect(journal.posts.map(({ action }) => action)).toEqual(["snapshot.rename"]);
+    expect(journal.effects).toEqual(journal.posts);
+  }),
+);
+
+it.effect.each([rename, cancel])(
+  "YX-08 unrelated candidate progress still permits $action",
+  (change) =>
+    Effect.gen(function* () {
+      const w = yield* openWindow(worldOf());
+      const { journal } = w.bridge;
+      const other = { ...session, sessionId: "other-session" };
+      const seen = { ...retryFixture, sessions: [session, other] };
+      journal.data.retry = {
+        ...seen,
+        sessions: [
+          session,
+          {
+            ...other,
+            candidates: other.candidates.map((candidate) => ({ ...candidate, status: "running" })),
+          },
+        ],
+      };
+      journal.revisions.retry = "retry-later";
+      expect(yield* w.session.writes.write(write(change, seen))).toMatchObject({ status: "done" });
+      expect(journal.posts).toMatchObject([{ action: change.action, expected: "retry-later" }]);
+      expect(journal.effects).toEqual(journal.posts);
+    }),
+);
+
+it.effect("YX-08 the twenty-first combination is refused", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    const { journal } = w.bridge;
+    const seen = {
+      ...retryFixture,
+      combos: Array.from({ length: 20 }, (_, i) => ({ name: `Team ${i}`, routes: [route] })),
+    };
+    journal.data.retry = seen;
+    const result = yield* w.session.writes.write(write(combo, seen));
+    expect(result.status).not.toBe("done");
+    expect(yield* w.session.writes.write(write(rename, seen))).toMatchObject({ status: "done" });
+    expect(journal.effects.map(({ action }) => action)).toEqual(["snapshot.rename"]);
+  }),
+);
+
+it.effect("YX-04 a failed plan reservation does not reach the bridge", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    w.plans.faults.write = true;
+    expect(yield* w.session.retryPlans.plan(plan)).toEqual({ status: "not_recordable" });
+    w.plans.faults.write = false;
+    expect(yield* w.session.retryPlans.plan(plan)).toMatchObject({ status: "planned" });
+    yield* TestClock.adjust(0);
+    expect(w.bridge.journal.posts).toHaveLength(1);
+    expect(w.bridge.journal.effects).toHaveLength(1);
+  }),
+);
