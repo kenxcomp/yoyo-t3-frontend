@@ -22,7 +22,7 @@ import { openHubDraft, showMissingProject } from "./openHubDraft";
 import { openThread, showNoConversation } from "./openThread";
 import type { YoyoModule } from "./shell/modules";
 import { type ModuleTarget, type ShownPlace, wantedTargets } from "./target/target";
-import { type TargetConnection, useTargets } from "./target/useTargets";
+import { type TargetActionsOfSession, useTargets } from "./target/useTargets";
 import { useYoyoSupported } from "./useYoyoSupported";
 import { YoyoPage } from "./YoyoPage";
 
@@ -45,7 +45,7 @@ export type YoyoRouteConnection = Pick<ReturnType<typeof useYoyoSession>, "state
     | "lookAtCleanup"
     | "startCleanup"
     | "enableInstruction"
-    | keyof TargetConnection
+    | keyof TargetActionsOfSession
   >;
 };
 
@@ -74,6 +74,7 @@ function useVersionPending(): boolean {
 function useModules(
   { state, actions }: YoyoRouteConnection,
   wanted: ReadonlyArray<ModuleTarget>,
+  postFacts: () => void,
 ): ModuleContext {
   const search = useSearch({ from: "/_chat/yoyo" });
   const router = useRouter();
@@ -120,7 +121,11 @@ function useModules(
       refresh: () => {
         if (search.view === "hub") void actions.refreshHub();
         else if (search.view === "groups") void actions.refreshGroups();
-        else void actions.refreshTargets(wanted);
+        else {
+          void actions.refreshTargets(wanted);
+          // Without the facts a read finds neither the rounds nor the models.
+          postFacts();
+        }
       },
       prepareAnswer: actions.prepareAnswer,
       submit: actions.submit,
@@ -227,9 +232,9 @@ export function YoyoRoute({ connection }: { readonly connection: YoyoRouteConnec
   const startThread = useNewThreadHandler();
   const supported = useYoyoSupported();
   const versionPending = useVersionPending();
-  const targets = useTargets(connection.actions);
+  const { targets, postFacts } = useTargets(connection);
   const wanted = targetsOf(view, targets.shown, part);
-  const modules = useModules(connection, wanted);
+  const modules = useModules(connection, wanted, postFacts);
   useWatchedModule(supported, view, wanted, connection);
   const { state, actions } = connection;
 

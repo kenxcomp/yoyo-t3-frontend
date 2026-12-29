@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { Atom } from "effect/reactivity";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
@@ -32,6 +32,8 @@ import { makeYoyoSession, type YoyoSession } from "./session";
 const PUBLISH_FACTS_EVERY_MS = 45_000;
 /** The page can't show the rounds before the bridge has them. T3 may still load them. */
 const PUBLISH_AGAIN_AFTER_MS = 5_000;
+/** The return to a window can give two events, and a click in it one more. */
+const FACTS_ARE_FRESH_FOR_MS = 5_000;
 
 /** The state of the one session of this window. It never has a secret. */
 const yoyoSessionStateAtom = Atom.make<YoyoSessionState>({ status: "starting" }).pipe(
@@ -196,19 +198,31 @@ export interface YoyoFactsTarget {
   readonly threadId: string;
 }
 
+interface FactsConnection {
+  readonly state: YoyoSessionState;
+  readonly actions: Pick<typeof yoyoActions, "publishFacts">;
+}
+
 const NO_THREAD_ATOM = Atom.make(null).pipe(Atom.withLabel("yoyo-facts-thread:none"));
 
 /**
  * Keeps the facts of one thread fresh in the bridge while a module needs them. The runs are read
- * for every post, and the models of the catalog at most every 4 minutes.
+ * for every post, and the models of the catalog at most every 4 minutes. A window in the background
+ * can miss its timer for longer than the bridge keeps the rounds, so its return posts them too.
  */
-export function useYoyoFacts(target: YoyoFactsTarget | null): FactsState {
+export function useYoyoFacts(
+  { state, actions }: FactsConnection,
+  target: YoyoFactsTarget | null,
+): {
+  readonly facts: FactsState;
+  /** Posts them now, unless a post is under way. */
+  readonly post: () => void;
+} {
   const checkoutId = target?.checkoutId ?? null;
   const threadId = target?.threadId ?? null;
   const environmentId = useAtomValue(localEnvironmentIdAtom);
-  const instanceId = useAtomValue(yoyoSessionStateAtom, (state) =>
-    state.status === "ready" ? state.view.instanceId : null,
-  );
+  const instanceId = state.status === "ready" ? state.view.instanceId : null;
+  const publishFacts = useEffectEvent((facts: YoyoFactsTarget) => actions.publishFacts(facts));
   // Without a reader the thread would be loaded again for every post.
   useAtomMount(
     environmentId === null || threadId === null
@@ -220,26 +234,47 @@ export function useYoyoFacts(target: YoyoFactsTarget | null): FactsState {
     readonly key: string;
     readonly result: PublishedFacts;
   } | null>(null);
+  const poster = useRef<(() => void) | null>(null);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer posts the facts to the bridge while this component is mounted
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer and the return to the window post the facts to the bridge while this component is mounted
   useEffect(() => {
     if (instanceId === null || checkoutId === null || threadId === null) return;
     let isActive = true;
+    let isPosting = false;
+    let postedAt = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const publish = async () => {
-      const result = await yoyoActions.publishFacts({ checkoutId, threadId });
+      if (isPosting) return;
+      isPosting = true;
+      clearTimeout(timer);
+      postedAt = Date.now();
+      const result = await publishFacts({ checkoutId, threadId });
+      isPosting = false;
       if (!isActive) return;
       setLast({ key, result });
       const isMissing = result === "catalog_only" || result === "unavailable";
       const delay = isMissing ? PUBLISH_AGAIN_AFTER_MS : PUBLISH_FACTS_EVERY_MS;
       timer = setTimeout(() => void publish(), delay);
     };
+    const follow = () => {
+      const isFresh = Date.now() - postedAt < FACTS_ARE_FRESH_FOR_MS;
+      if (document.visibilityState === "visible" && !isFresh) void publish();
+    };
     void publish();
+    poster.current = () => void publish();
+    document.addEventListener("visibilitychange", follow);
+    window.addEventListener("focus", follow);
     return () => {
       isActive = false;
+      poster.current = null;
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", follow);
+      window.removeEventListener("focus", follow);
     };
   }, [key, instanceId, checkoutId, threadId]);
 
-  return last?.key === key ? last.result : "pending";
+  return {
+    facts: last?.key === key ? last.result : "pending",
+    post: () => poster.current?.(),
+  };
 }

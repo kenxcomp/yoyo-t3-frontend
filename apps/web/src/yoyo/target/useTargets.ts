@@ -8,7 +8,7 @@ import {
   useSettledRetryPlans,
   useUnansweredRetryPlans,
   useYoyoFacts,
-  useYoyoSession,
+  type useYoyoSession,
   useYoyoWrites,
 } from "../connection/runtime";
 import { isUnreadable } from "../hub/hubView";
@@ -17,8 +17,10 @@ import { shownPlace, targetProjects, type TargetChoice } from "./target";
 import type { TargetContext } from "./targetContext";
 import { useRemembered, windowMemory } from "./windowMemory";
 
-export type TargetConnection = Pick<
-  ReturnType<typeof useYoyoSession>["actions"],
+type Session = ReturnType<typeof useYoyoSession>;
+export type TargetActionsOfSession = Pick<
+  Session["actions"],
+  | "publishFacts"
   | "watchTargets"
   | "refreshTargets"
   | "write"
@@ -34,10 +36,17 @@ export type TargetConnection = Pick<
 const lastChoice = windowMemory<TargetChoice | null>(null);
 
 /** Which project and conversation review, retry and models show, and what they can do there. */
-export function useTargets(actions: TargetConnection): TargetContext {
+export function useTargets(connection: {
+  readonly state: Session["state"];
+  readonly actions: TargetActionsOfSession;
+}): {
+  readonly targets: TargetContext;
+  /** Gives the bridge the facts of the shown conversation again, if the module needs them. */
+  readonly postFacts: () => void;
+} {
   const search = useSearch({ from: "/_chat/yoyo" });
   const navigate = useNavigate();
-  const { state } = useYoyoSession();
+  const { state, actions } = connection;
   const view = "view" in state ? state.view : null;
   const threads = useLocalThreads();
   const [choice, choose] = useRemembered(lastChoice, "");
@@ -71,10 +80,11 @@ export function useTargets(actions: TargetConnection): TargetContext {
 
   const checkoutId = shown?.project.checkoutId ?? null;
   const needsFacts = search.view === "retry" || search.view === "models";
-  const facts = useYoyoFacts(
+  const { facts, post } = useYoyoFacts(
+    connection,
     needsFacts && checkoutId !== null && threadId !== null ? { checkoutId, threadId } : null,
   );
-  return {
+  const targets: TargetContext = {
     projects,
     shown,
     facts,
@@ -101,4 +111,5 @@ export function useTargets(actions: TargetConnection): TargetContext {
       },
     },
   };
+  return { targets, postFacts: post };
 }
