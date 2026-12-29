@@ -137,13 +137,19 @@ const recovers = Effect.fn("SetupFixture.recovers")(function* (
 /** Each cut has a home of its own, so several can run at once. */
 const PARALLEL_CUTS = 4;
 
-it.live.each(modes)("$id recovers $mode after every step", ({ mode }) =>
+/** Two halves, so that a slow machine stays below the time limit of one test. */
+const halves = modes.flatMap((entry) => [
+  { ...entry, half: "odd", start: 1 },
+  { ...entry, half: "even", start: 2 },
+]);
+
+it.live.each(halves)("$id recovers $mode before every $half step", ({ mode, start }) =>
   Effect.gen(function* () {
     const handlers = process.listeners("SIGHUP");
     let cuts = 0;
-    for (let first = 1, isLast = false; !isLast; first += PARALLEL_CUTS) {
+    for (let first = start, isLast = false; !isLast; first += 2 * PARALLEL_CUTS) {
       const results = yield* Effect.forEach(
-        Array.from({ length: PARALLEL_CUTS }, (_, offset) => first + offset),
+        Array.from({ length: PARALLEL_CUTS }, (_, offset) => first + 2 * offset),
         (index) => recovers(mode, index),
         { concurrency: "unbounded" },
       );
