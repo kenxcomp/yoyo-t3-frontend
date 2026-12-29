@@ -5,7 +5,7 @@ import * as Queue from "effect/Queue";
 import { type AttemptRow, AttemptStore } from "./attempts";
 import type { DeliveryPhase } from "./delivery";
 import type { ModuleAccess, ModuleRead } from "./moduleAccess";
-import { endOf } from "./rules";
+import { endOf, hasHubMoved } from "./rules";
 import { findTask, openItems, type Subject, subjectOf } from "./subject";
 import { YoyoThreads } from "./threads";
 import { ownRows, type Track, type Tracks } from "./tracks";
@@ -67,7 +67,8 @@ export const makeFollower = Effect.fnUntraced(function* (tracks: Tracks, modules
         ? null
         : now + (elapsed < OFTEN_FOR_MS ? OFTEN_MS : RARELY_MS);
     // Neither the conversation nor the module shows it, so the user may enter it again.
-    if (phase.status === "unknown" && text === null && !track.proof.found) {
+    const { proof } = track;
+    if (phase.status === "unknown" && text === null && !proof.found && !hasHubMoved(proof)) {
       yield* tracks.setPhase(track, { status: "unknown", canEnterAgain: true });
     }
     if (phase.status === "waiting" && track.nextAt === null) {

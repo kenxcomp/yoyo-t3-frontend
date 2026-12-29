@@ -5,6 +5,7 @@ import { useState } from "react";
 import { isHubFirstUse, type YoyoHubSummary } from "../connection/model";
 import { type Delivery, deliveryKey } from "../delivery/delivery";
 import type { ModuleContext } from "../modulePlace";
+import { NOT_OPEN } from "../states/sendingCopy";
 import { StatePage } from "../states/StatePage";
 import { BackLink } from "../ui/BackLink";
 import { BusLine } from "../ui/BusLine";
@@ -25,7 +26,6 @@ export interface HubModuleProps extends ModuleContext {
   readonly turnOnHub: () => Promise<void>;
 }
 
-const NOT_OPEN = msg("This question is no longer open.");
 const CLOSED_ELSEWHERE = msg("This question was closed elsewhere.");
 
 /** The question on the page. A poll keeps it, also in a newer revision. */
@@ -142,6 +142,7 @@ function goneNotice(
   if (wanted === null || isOpen(wanted)) return null;
   const phase = deliveryOf(wanted)?.phase;
   if (phase?.status === "outdated" && phase.reason === "closed") return CLOSED_ELSEWHERE;
+  if (phase?.status === "no_longer_listed") return NOT_OPEN;
   // Only a complete list proves that a question has gone.
   return place.item !== null && hub.complete && phase?.status !== "recorded" ? NOT_OPEN : null;
 }

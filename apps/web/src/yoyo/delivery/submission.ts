@@ -20,7 +20,7 @@ import type { Follower } from "./follower";
 import { messageIdentity } from "./identity";
 import { prepareReply, prepareSettle, readMessage, refused } from "./instructions";
 import type { ModuleAccess } from "./moduleAccess";
-import { endOf } from "./rules";
+import { endOf, hasHubMoved } from "./rules";
 import { type ClickedRequest, type Subject, subjectOf, taskOf } from "./subject";
 import {
   knownHubTarget,
@@ -36,6 +36,7 @@ import { ownRows, type Track, type Tracks, withEnd } from "./tracks";
 
 /** T3's own limit for a command is shorter. After this one the outcome is unknown. */
 const SEND_LIMIT = "90 seconds";
+const RIVAL_STEPS_BACK_WITHIN = "500 millis";
 const ALREADY: SubmitResult = { status: "already" };
 const SENT: SubmitResult = { status: "sent" };
 
@@ -165,7 +166,8 @@ export const makeSubmission = Effect.fnUntraced(function* (
       Effect.map((sent): DeliveryPhase => {
         if (Option.isNone(sent)) return { status: "unknown", canEnterAgain: false };
         track.proof = { ...track.proof, found: true };
-        return track.subject.kind === "new-request"
+        // Without a text it is still to be read which one T3 has.
+        return track.subject.kind === "new-request" && track.delivery.text !== null
           ? { status: "sent" }
           : { status: "waiting", passedOn: false };
       }),
@@ -249,7 +251,12 @@ export const makeSubmission = Effect.fnUntraced(function* (
     if (cleanup !== null && !isAgain) {
       // A row has its own lock, but the task takes one message whatever its preview was. Every
       // window reserves before it looks, so of two at the same time at least one sees the other.
-      const rival = (yield* otherCleanups(environmentId, key)).find(isOpenRow);
+      let rival = (yield* otherCleanups(environmentId, key)).find(isOpenRow);
+      if (rival !== undefined && key < rival.key) {
+        // Of two that see each other, the other one steps back.
+        yield* Effect.sleep(RIVAL_STEPS_BACK_WITHIN);
+        rival = (yield* otherCleanups(environmentId, key)).find(isOpenRow);
+      }
       if (rival !== undefined) {
         yield* store.update(stored, withEnd(next, "not_sent")).pipe(Effect.ignore);
         return yield* showRow(environmentId, rival.key, rival.row);
@@ -263,7 +270,7 @@ export const makeSubmission = Effect.fnUntraced(function* (
       clickedRequest,
       needsIdleHub: needsIdle,
       cleanup,
-      enteredAgain: isTextKnown ? null : message.text,
+      sentText: message.text,
       row: next,
       text: isTextKnown ? message.text : null,
       phase: { status: "sending" },
@@ -315,7 +322,7 @@ export const makeSubmission = Effect.fnUntraced(function* (
     }
     const { text } = track.delivery;
     if (text === null) {
-      if (isUnknown(track)) {
+      if (isUnknown(track) && !hasHubMoved(track.proof)) {
         yield* tracks.setPhase(track, { status: "unknown", canEnterAgain: true });
       }
       return ALREADY;

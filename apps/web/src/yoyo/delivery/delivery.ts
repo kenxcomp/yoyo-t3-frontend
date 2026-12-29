@@ -114,7 +114,7 @@ export type DeliveryPhase =
   /** The run that shows an item has ended. It is not known whether it was shown. */
   | { readonly status: "show_ended" }
   | { readonly status: "cleaning_up" }
-  /** The request left the hub's lists without a record. */
+  /** The item or the request left the hub's lists without a record. */
   | { readonly status: "no_longer_listed" };
 
 export interface Delivery {
@@ -125,7 +125,7 @@ export interface Delivery {
   readonly threadId: string;
   /** Null if only the conversation has it. */
   readonly text: string | null;
-  /** T3 has, or may have, the text of an earlier entry of this attempt instead of the last one. */
+  /** T3 has, or may have, another text for this attempt than this window has sent. */
   readonly isEarlierText?: boolean;
   readonly phase: DeliveryPhase;
 }

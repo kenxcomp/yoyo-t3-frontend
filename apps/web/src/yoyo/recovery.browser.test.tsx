@@ -222,3 +222,135 @@ it("checking a cleanup again says that its preview has changed", async () => {
   await userEvent.click(button(screen, "Check again").element());
   expect(text(screen, "This changed, so nothing was sent again.").element()).toBeVisible();
 });
+
+const newRequest = (phase: DeliveryPhase, overrides: Partial<Delivery> = {}): Delivery => ({
+  ...answerDelivery(question, phase),
+  key: deliveryKey.newRequest("earlier"),
+  kind: "new-request",
+  about: { newRequest: "earlier" },
+  text: "Earlier request",
+  ...overrides,
+});
+const requestField = (screen: Screen) =>
+  screen.getByRole("textbox", { name: "New request", exact: true });
+
+it("another request can be started while the outcome of the last one is unclear", async () => {
+  const context = moduleContext({
+    deliveries: inMap(newRequest({ status: "unknown", canEnterAgain: false })),
+  });
+  await using screen = await render(<HubModule {...context} hub={hub()} turnOnHub={turnOnHub} />);
+  expect(requestField(screen).query()).toBeNull();
+  await userEvent.click(button(screen, "Start another request").element());
+  expect(text(screen, "It isn't clear whether the message arrived.").element()).toBeVisible();
+  await userEvent.fill(requestField(screen).element(), "Another request");
+  await userEvent.click(button(screen, "Send").element());
+  const sent = context.actions.submit.mock.calls[0]?.[0];
+  expect(sent).toMatchObject({ kind: "new-request", text: "Another request", shownAttempt: 0 });
+  expect(sent).not.toMatchObject({ id: "earlier" });
+});
+
+it("two clicks at once send one new request", async () => {
+  const context = moduleContext();
+  await using screen = await render(<HubModule {...context} hub={hub()} turnOnHub={turnOnHub} />);
+  await userEvent.fill(requestField(screen).element(), "One request");
+  const send = button(screen, "Send").element();
+  if (!(send instanceof HTMLElement)) throw new Error("Expected a button");
+  send.click();
+  send.click();
+  await expect.poll(() => context.actions.submit.mock.settledResults.length).toBe(1);
+  expect(context.actions.submit).toHaveBeenCalledTimes(1);
+});
+
+it("a text that T3 did not take stays in the form", async () => {
+  const context = moduleContext({
+    deliveries: inMap(newRequest({ status: "unknown", canEnterAgain: true }, { text: null })),
+  });
+  await using screen = await render(<HubModule {...context} hub={hub()} turnOnHub={turnOnHub} />);
+  await userEvent.fill(requestField(screen).element(), "Second text");
+  await userEvent.click(button(screen, "Send").element());
+  const kept = newRequest({ status: "sent" }, { text: "First [text](a)", isEarlierText: true });
+  await screen.rerender(
+    <HubModule {...context} deliveries={inMap(kept)} hub={hub()} turnOnHub={turnOnHub} />,
+  );
+  expect(text(screen, "First [text](a)").element()).toBeVisible();
+  expect(requestField(screen).element()).toHaveValue("Second text");
+});
+
+it("the state of an answer to a revised question is not covered by the change", async () => {
+  const context = moduleContext();
+  const advised = item({ recommendation: "Canary" });
+  await using screen = await render(
+    <HubModule {...context} hub={hub(hubData({ active: advised }))} turnOnHub={turnOnHub} />,
+  );
+  const revised = { ...advised, rev: 2, version: "12:2" };
+  await screen.rerender(
+    <HubModule
+      {...context}
+      deliveries={inMap(answerDelivery(revised, { status: "slow" }))}
+      hub={hub(hubData({ active: revised }))}
+      turnOnHub={turnOnHub}
+    />,
+  );
+  expect(text(screen, "Not recorded yet.").element()).toBeVisible();
+});
+
+it("a cleanup that the bridge no longer offers is still on the wrap-up page", async () => {
+  const begun = { ...ready, settle: { available: false, reason: "command_queued" } };
+  const context = moduleContext({
+    place: wrapPlace,
+    deliveries: inMap(cleanup("earlier-digest", { status: "waiting", passedOn: false }, "lead")),
+  });
+  await using screen = await render(
+    <GroupsModule
+      {...context}
+      groups={groups({ groups: [{ ...project, tasks: [begun] }] })}
+      hub={hub()}
+      turnOnHub={turnOnHub}
+    />,
+  );
+  expect(text(screen, "Asked for cleanup").element()).toBeVisible();
+  await userEvent.click(button(screen, "Open conversation").element());
+  expect(context.actions.openConversation).toHaveBeenCalledExactlyOnceWith({ thread: "lead" });
+});
+
+it("the cleanup starts only after every task was checked", async () => {
+  const second = { ...ready, taskId: "catalog" };
+  const context = moduleContext({ place: wrapPlace });
+  const late = Promise.withResolvers<{ status: "ready"; preview: ReturnType<typeof preview> }>();
+  context.actions.lookAtCleanup
+    .mockResolvedValueOnce({ status: "ready", preview: preview() })
+    .mockReturnValueOnce(late.promise);
+  await using screen = await render(
+    <GroupsModule
+      {...context}
+      groups={groups({ groups: [{ ...project, tasks: [ready, second] }] })}
+      hub={hub()}
+      turnOnHub={turnOnHub}
+    />,
+  );
+  expect(text(screen, "Checking…").element()).toBeVisible();
+  expect(button(screen, "Start cleanup").element()).toBeDisabled();
+  late.resolve({ status: "ready", preview: preview({ digest: "second-digest" }) });
+  await expect.element(button(screen, "Start cleanup")).toBeEnabled();
+});
+
+it("the reason of the last check goes away when the cleanup goes on", async () => {
+  const { context, screen } = await renderWrapUp(
+    cleanup(preview().digest, { status: "unknown", canEnterAgain: false }),
+  );
+  await using _ = screen;
+  context.actions.checkAgain.mockResolvedValue({ status: "cleanup_changed", preview: preview() });
+  await userEvent.click(button(screen, "Check again").element());
+  const notice = text(screen, "This changed, so nothing was sent again.");
+  expect(notice.element()).toBeVisible();
+  await screen.rerender(
+    <GroupsModule
+      {...context}
+      deliveries={inMap(cleanup(preview().digest, { status: "cleaning_up" }))}
+      groups={groups({ groups: [project] })}
+      hub={hub()}
+      turnOnHub={turnOnHub}
+    />,
+  );
+  expect(notice.query()).toBeNull();
+});

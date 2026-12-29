@@ -43,10 +43,12 @@ export function TaskDetail(props: {
   readonly row: TaskRow;
   /** The open decision of this task. */
   readonly decision: DecisionRow | null;
+  /** Also while a cleanup is under way, because its page has the state. */
+  readonly canWrapUp: boolean;
   readonly actions: ModuleActions;
 }) {
   const m = useMessages();
-  const { row, decision, actions } = props;
+  const { row, decision, canWrapUp, actions } = props;
   const { name, group, task } = row;
   const { workerThreadId } = task;
   return (
@@ -61,7 +63,7 @@ export function TaskDetail(props: {
         <LargeTaskTrack task={task} />
         <div data-yoyo="actions ways">
           {decision === null ? null : <DecisionButton decision={decision} actions={actions} />}
-          {task.settle.available ? (
+          {canWrapUp ? (
             <YoyoButton
               look={decision === null ? "primary" : "ghost"}
               onClick={() =>

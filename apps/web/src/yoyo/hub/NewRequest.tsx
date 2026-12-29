@@ -13,16 +13,24 @@ import type { useHubMemory } from "./hubMemory";
 import { PhaseText } from "./PhaseText";
 import { useSubmit } from "./useSubmit";
 
-/** The request of this page. After a reload only one with an open outcome still matters. */
-const currentRequest = (
-  deliveries: ReadonlyMap<string, Delivery>,
-  id: string | null,
-): Delivery | undefined =>
-  (id === null ? undefined : deliveries.get(deliveryKey.newRequest(id))) ??
+/** The last request of this window, or an earlier one whose outcome is open. */
+const earlierRequest = (deliveries: ReadonlyMap<string, Delivery>): Delivery | undefined =>
   [...deliveries.values()].findLast(
     ({ kind, text, phase }) =>
       kind === "new-request" && (text !== null || phase.status === "unknown"),
   );
+
+/** The request whose attempt the form enters again. T3 can then tell that it is not a second one. */
+const requestToEnterAgain = (delivery: Delivery | undefined): string | null =>
+  delivery?.phase.status === "unknown" &&
+  delivery.phase.canEnterAgain &&
+  "newRequest" in delivery.about
+    ? delivery.about.newRequest
+    : null;
+
+/** It is not known yet whether T3 has it, or which text it has. */
+const isOpenEnded = ({ phase }: Delivery): boolean =>
+  phase.status === "unknown" || phase.status === "waiting" || phase.status === "slow";
 
 /** The field for a new request, or the state of the one that was sent. One runs at a time. */
 export function NewRequest(props: {
@@ -35,33 +43,41 @@ export function NewRequest(props: {
   const { deliveries, actions } = props;
   const [{ request }, changeMemory] = props.memory;
   const sending = useSubmit(actions);
-  const delivery = currentRequest(deliveries, request.id);
   const own = request.id === null ? undefined : deliveries.get(deliveryKey.newRequest(request.id));
+  const delivery = own ?? earlierRequest(deliveries);
   const status = delivery?.phase.status;
-  // The same request after a reload, so T3 must be able to tell that it is not a second one.
-  const enteredAgain =
-    delivery !== undefined &&
-    "newRequest" in delivery.about &&
-    delivery.phase.status === "unknown" &&
-    delivery.phase.canEnterAgain
-      ? delivery.about.newRequest
-      : null;
+  // The user has begun another request, so the form no longer belongs to the earlier one.
+  const isSeparate = request.id !== null && own === undefined;
+  const enteredAgain = isSeparate ? null : requestToEnterAgain(delivery);
   const isOwnSent = own?.phase.status === "sent";
-  const text = isOwnSent ? "" : request.text;
+  const hasOtherText = own?.isEarlierText === true;
+  const text = isOwnSent && !hasOtherText ? "" : request.text;
   const canType =
     delivery === undefined ||
+    isSeparate ||
     status === "sent" ||
     status === "not_sent" ||
     status === "refused_now" ||
     enteredAgain !== null;
   // The next request has begun, so the state of the last one steps back.
-  const isShown = delivery !== undefined && !(status === "sent" && text !== "");
+  const isShown =
+    delivery !== undefined &&
+    (status !== "sent" || text === "" || (delivery === own && hasOtherText));
 
   const type = (value: string) =>
     changeMemory((memory) => ({
       ...memory,
-      request: { id: isOwnSent ? null : request.id, text: value },
+      request: { id: isOwnSent ? randomUUID() : request.id, text: value },
     }));
+  const startAnother = () => {
+    sending.setProblem(null);
+    changeMemory((memory) => ({
+      ...memory,
+      // Text in an open form is new. Without the form it is what may have arrived already.
+      request: { id: randomUUID(), text: canType ? text : "" },
+    }));
+    keepFocusInModule();
+  };
   const send = async () => {
     if (sending.isBusy || !canSendText(text)) return;
     // A refused message keeps its ID, so that T3 can tell the attempts of one request apart.
@@ -91,6 +107,11 @@ export function NewRequest(props: {
         {isShown ? (
           <div data-yoyo="actions ways">
             <DeliveryWays delivery={delivery} actions={actions} sending={sending} />
+            {!isSeparate && isOpenEnded(delivery) ? (
+              <YoyoButton look="ghost" disabled={sending.isBusy} onClick={startAnother}>
+                <T>Start another request</T>
+              </YoyoButton>
+            ) : null}
           </div>
         ) : null}
         {canType ? (

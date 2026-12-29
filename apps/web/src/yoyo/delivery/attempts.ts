@@ -13,6 +13,8 @@ export const AttemptEnd = Schema.Literals([
   /** The run that shows an item has ended. */
   "shown",
   "outdated",
+  /** It left the hub's lists, and nothing says how it ended. */
+  "unlisted",
 ]);
 export type AttemptEnd = typeof AttemptEnd.Type;
 

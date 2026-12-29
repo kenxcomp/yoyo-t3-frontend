@@ -1,8 +1,8 @@
 import { msg, useMessages } from "gt-react";
 
 import type { Delivery } from "../delivery/delivery";
-import { withoutLinks } from "../ui/links";
 import {
+  NOT_OPEN,
   NOT_RECORDED_YET,
   NOT_SENT,
   NOTHING_SENT,
@@ -66,7 +66,7 @@ function textOf({ kind, phase }: Delivery): string | null {
     case "show_ended":
       return SHOW_ASKED;
     case "no_longer_listed":
-      return UNLISTED;
+      return kind === "answer" ? NOT_OPEN : UNLISTED;
   }
 }
 
@@ -82,9 +82,7 @@ export function PhaseText({ delivery }: { readonly delivery: Delivery }) {
       {delivery.phase.status === "refused_now" ? <p>{delivery.phase.message}</p> : null}
       <p>{m(text)}</p>
       {!isEarlier || earlier === undefined ? null : <p>{m(earlier)}</p>}
-      {!isEarlier || delivery.text === null ? null : (
-        <p data-yoyo="written">{withoutLinks(delivery.text)}</p>
-      )}
+      {!isEarlier || delivery.text === null ? null : <p data-yoyo="written">{delivery.text}</p>}
     </>
   );
 }

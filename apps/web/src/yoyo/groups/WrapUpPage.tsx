@@ -35,6 +35,8 @@ export function WrapUpPage(props: {
   const ready = tasks.flatMap(({ entry, stage }) =>
     stage.is === "ready" ? [{ entry, preview: stage.preview }] : [],
   );
+  // A preview that arrives just before the click would be confirmed without having been seen.
+  const isLooking = tasks.some(({ stage }) => stage.is === "looking");
   const isAsked = tasks.some(({ stage }) => ASKED.has(stage.is));
   const isOver =
     isAsked && tasks.every(({ stage }) => stage.is !== "ready" && stage.is !== "looking");
@@ -82,7 +84,7 @@ export function WrapUpPage(props: {
               )}
               <YoyoButton
                 look="primary"
-                disabled={ready.length === 0 || isStarting}
+                disabled={ready.length === 0 || isLooking || isStarting}
                 onClick={() => void start()}
               >
                 <T>Start cleanup</T>

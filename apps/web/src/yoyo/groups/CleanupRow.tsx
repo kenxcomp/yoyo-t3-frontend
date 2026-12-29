@@ -69,7 +69,8 @@ export function CleanupRow(props: {
     setNotice(whyNotCheckedAgain(result));
     return result;
   };
-  const problem = notice ?? sending.problem?.text ?? null;
+  // Once the message has gone on, the reason of the last check no longer matters.
+  const problem = stage.is === "unclear" ? (notice ?? sending.problem?.text ?? null) : null;
   const lead = group.link ?? group.leadThreadId;
   const state =
     stage.is === "ready" && stage.problem.length > 0 && !stage.problem.includes(UNCLEAR)
@@ -94,7 +95,7 @@ export function CleanupRow(props: {
         {"delivery" in stage &&
         stage.delivery !== null &&
         stage.is !== "settled" &&
-        stage.is !== "asked" ? (
+        stage.delivery.phase.status !== "sending" ? (
           <div data-yoyo="actions">
             {stage.is === "lost" ? (
               <YoyoButton look="ghost" onClick={lookAgain}>

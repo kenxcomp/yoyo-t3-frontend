@@ -32,8 +32,8 @@ export interface Track {
   readonly needsIdleHub: boolean;
   /** Only a cleanup that this window has sent. */
   readonly cleanup: CleanupTask | null;
-  /** The text of the last click, if T3 may have an earlier one for this attempt. */
-  readonly enteredAgain: string | null;
+  /** The text that this window has sent last. T3 can have another one for the same attempt. */
+  readonly sentText: string | null;
   row: AttemptRow;
   delivery: Delivery;
   proof: Proof;
@@ -106,7 +106,7 @@ export const makeTracks = Effect.gen(function* () {
         threadId,
         text,
         phase,
-        ...(start.enteredAgain === null ? {} : { isEarlierText: true }),
+        ...(start.sentText !== null && text === null ? { isEarlierText: true } : {}),
       },
       proof: NO_PROOF,
       nextAt: null,
@@ -170,7 +170,7 @@ export const makeTracks = Effect.gen(function* () {
         track.delivery = {
           ...track.delivery,
           text: lookup.text,
-          isEarlierText: track.enteredAgain !== null && track.enteredAgain !== lookup.text,
+          isEarlierText: track.sentText !== null && track.sentText.trim() !== lookup.text.trim(),
         };
       }
       yield* apply(track, (evidence) => judgeLookup(evidence, lookup, now));
@@ -204,7 +204,7 @@ export const makeTracks = Effect.gen(function* () {
         },
         needsIdleHub: own?.needsIdleHub ?? false,
         cleanup: own?.cleanup ?? null,
-        enteredAgain: own?.enteredAgain ?? null,
+        sentText: own?.sentText ?? null,
         row,
         text: own?.delivery.text ?? null,
         phase:

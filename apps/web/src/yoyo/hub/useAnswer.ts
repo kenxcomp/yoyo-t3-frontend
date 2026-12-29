@@ -66,9 +66,11 @@ export function useAnswer({
     option: isRevised ? null : stored === null ? recommended : stored.option,
   };
   const hadAnswer = stored === null ? recommended !== null : answerOf(stored) !== null;
+  // An answer to this revision, from wherever, says more than the change.
+  const isUntouched = delivery === null && item.pendingReply === null;
   const hasChanged =
-    (isRevised && hadAnswer) ||
-    (stored?.key !== key && delivery === null && isAnswerOutdated(item, deliveries));
+    isUntouched &&
+    ((isRevised && hadAnswer) || (stored?.key !== key && isAnswerOutdated(item, deliveries)));
 
   const isStrictHere =
     strict !== null &&

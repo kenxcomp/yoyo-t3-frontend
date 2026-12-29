@@ -22,6 +22,7 @@ const GATES: Record<ClosedGate, string> = {
 };
 
 export const QUESTION_CHANGED = msg("This question changed. Your answer wasn't used.");
+export const NOT_OPEN = msg("This question is no longer open.");
 const REFUSED_BY_HUB = msg("The hub can't take this answer. Nothing was sent.");
 
 const REFUSALS: Partial<Record<SubmitRefusal, string>> = {

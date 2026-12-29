@@ -7,6 +7,7 @@ import { StateActions } from "../states/StatePage";
 import { TurnOnHubButton } from "../states/TurnOnHubButton";
 import { ModuleFrame, StatusText } from "../ui/ModuleFrame";
 import { YoyoButton } from "../ui/YoyoButton";
+import { hasOpenCleanup } from "./cleanup";
 import { GroupsOverview, UnreadableRecords } from "./GroupsOverview";
 import { decisionsOf, groupsView, type TaskRow } from "./groupsView";
 import { TaskDetail } from "./TaskDetail";
@@ -52,7 +53,12 @@ function GroupsContent(props: GroupsModuleProps) {
     group.groupId === place.group && task.taskId === place.task;
   const overview = <Overview {...props} view={view} isComplete={groups.complete} />;
   if (place.wrap) {
-    const rows = place.task === null ? view.wrapUp : view.wrapUp.filter(isWanted);
+    // The bridge no longer offers a task whose cleanup has begun, but its message is still open.
+    const begun = [...view.finished, ...view.inProgress].filter(
+      (row) => !row.task.settle.available && hasOpenCleanup(row, props.deliveries),
+    );
+    const all = [...view.wrapUp, ...begun];
+    const rows = place.task === null ? all : all.filter(isWanted);
     return (
       <WrapUpPage rows={rows} deliveries={props.deliveries} actions={actions} fallback={overview} />
     );
@@ -80,7 +86,15 @@ function GroupsContent(props: GroupsModuleProps) {
   const name =
     (task.workerThreadId === null ? null : threadTitle(task.workerThreadId)) ?? task.taskId;
   const decision = decisionsOf(wanted, hub, threadTitle).find((row) => row.task === task) ?? null;
-  return <TaskDetail row={{ name, group: wanted, task }} decision={decision} actions={actions} />;
+  const row = { name, group: wanted, task };
+  return (
+    <TaskDetail
+      row={row}
+      decision={decision}
+      canWrapUp={task.settle.available || hasOpenCleanup(row, props.deliveries)}
+      actions={actions}
+    />
+  );
 }
 
 function Overview(

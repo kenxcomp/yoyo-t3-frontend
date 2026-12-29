@@ -132,23 +132,23 @@ const attemptOf = ({ key, attempt }: Delivery): string => `${key} ${attempt}`;
 
 /** The messages about this task, whatever its preview was. */
 const deliveriesOf = (
-  { row }: CleanupEntry,
+  { group, task }: TaskRow,
   deliveries: ReadonlyMap<string, Delivery>,
 ): ReadonlyArray<Delivery> =>
   [...deliveries.values()].filter(
     ({ kind, about }) =>
       kind === "settle" &&
       "taskId" in about &&
-      about.taskId === row.task.taskId &&
-      about.groupId === row.group.groupId,
+      about.taskId === task.taskId &&
+      about.groupId === group.groupId,
   );
 
 const hasSeen = ({ seen }: CleanupEntry, delivery: Delivery) => seen.has(attemptOf(delivery));
 
 export const attemptsOf = (
-  entry: CleanupEntry,
+  { row }: CleanupEntry,
   deliveries: ReadonlyMap<string, Delivery>,
-): ReadonlySet<string> => new Set(deliveriesOf(entry, deliveries).map(attemptOf));
+): ReadonlySet<string> => new Set(deliveriesOf(row, deliveries).map(attemptOf));
 
 /** The message for exactly the preview that is on the page. */
 export const ownDelivery = (
@@ -161,6 +161,9 @@ export const ownDelivery = (
 
 const isOpen = ({ phase }: Delivery) => phase.status !== "refused_now" && endOf(phase) === null;
 
+export const hasOpenCleanup = (row: TaskRow, deliveries: ReadonlyMap<string, Delivery>): boolean =>
+  deliveriesOf(row, deliveries).some(isOpen);
+
 /**
  * The message that speaks for the task. The task takes one at a time, so an open one for an
  * earlier preview comes first: until it ends, no other cleanup starts. It does not depend on a new
@@ -170,7 +173,7 @@ const currentDelivery = (
   entry: CleanupEntry,
   deliveries: ReadonlyMap<string, Delivery>,
 ): Delivery | null => {
-  const all = deliveriesOf(entry, deliveries);
+  const all = deliveriesOf(entry.row, deliveries);
   return (
     all.find(isOpen) ??
     all.find(({ phase }) => phase.status === "recorded") ??

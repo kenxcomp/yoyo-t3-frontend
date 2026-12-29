@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -23,7 +24,8 @@ import {
   wireError,
   worldOf,
 } from "../connection/testkit/businessSession";
-import { type Submission, submissionKey } from "./delivery";
+import { attemptKey } from "./attempts";
+import { deliveryKey, type Submission, submissionKey } from "./delivery";
 
 type Window = Effect.Success<ReturnType<typeof openWindow>>;
 
@@ -156,7 +158,7 @@ it.effect("two windows with different previews of one task send at most one clea
       .submit(submission)
       .pipe(Effect.forkScoped({ startImmediately: true }));
     yield* awaitMilestone(held.entered, first);
-    const preview = previewOf(row, "c".repeat(64));
+    const preview = previewOf(row, "a".repeat(64));
     world.bridge.previews.set(row.taskId, preview);
     yield* fast.accept({ ...submission, preview });
     world.bridge.previews.set(row.taskId, submission.preview);
@@ -201,5 +203,134 @@ it.effect("a message that is found after the page stopped looking is followed ag
     yield* checkAgain(w, answer);
     yield* TestClock.adjust(16_000);
     expect(yield* w.phase(answer)).toEqual({ status: "not_recorded", reason: "run_ended" });
+  }),
+);
+
+const requestWith = (id: string, text: string, shownAttempt = 0): Submission => ({
+  kind: "new-request",
+  id,
+  text,
+  shownAttempt,
+});
+
+it.effect("an unclear new request stays unclear after a takeover and does not stop the next", () =>
+  Effect.gen(function* () {
+    const first = requestWith("first", "First request");
+    const w = yield* openWindow(worldOf());
+    failSends(w);
+    yield* w.accept(first);
+    yield* w.session.release;
+    const { hub } = w.bridge.state;
+    w.bridge.state.hub = {
+      ...hub,
+      registration: { ...hub.registration, threadId: "hub-next", epoch: "0-2" },
+    };
+    const reload = yield* openWindow(w);
+    yield* TestClock.adjust(10_000);
+    yield* checkAgain(reload, first);
+    expect(yield* reload.phase(first)).toEqual({ status: "unknown", canEnterAgain: false });
+    w.threads.behavior.send = () => Effect.void;
+    yield* reload.accept(requestWith("second", "Second request"));
+    expect(w.threads.sends.at(-1)).toMatchObject({ threadId: "hub-next" });
+    expect(w.threads.sends.at(-1)?.commandId).not.toBe(w.threads.sends[0]?.commandId);
+  }),
+);
+
+it.effect("a new request that is entered again waits until T3 shows which text it has", () =>
+  Effect.gen(function* () {
+    const first = requestWith("one", "First text");
+    const w = yield* openWindow(worldOf());
+    failSends(w);
+    yield* w.accept(first);
+    yield* w.session.release;
+    const reload = yield* openWindow(w);
+    yield* TestClock.adjust(2_000);
+    w.threads.behavior.send = () => Effect.void;
+    yield* reload.accept(requestWith("one", "Second text", 1));
+    expect(yield* reload.phase(first)).toMatchObject({ status: "waiting" });
+    const text = w.threads.sends[0]?.text ?? "";
+    w.threads.behavior.find = () => ({ status: "found", text, run: null });
+    yield* TestClock.adjust(2_000);
+    expect(yield* deliveryIn(reload, first)).toMatchObject({
+      phase: { status: "sent" },
+      text,
+      isEarlierText: true,
+    });
+  }),
+);
+
+it.effect.each([
+  { historyComplete: true, phase: { status: "outdated", reason: "closed" } },
+  { historyComplete: false, phase: { status: "no_longer_listed" } },
+])(
+  "an answer that left the lists is closed only if the history covers it: $historyComplete",
+  ({ historyComplete, phase }) =>
+    Effect.gen(function* () {
+      const answer = answerTo(itemOf());
+      const w = yield* openWindow(worldOf());
+      yield* w.accept(answer);
+      w.bridge.state.hub = { ...w.bridge.state.hub, active: null, historyComplete };
+      yield* TestClock.adjust(6_000);
+      expect(yield* w.phase(answer)).toEqual(phase);
+      yield* w.session.release;
+      const reload = yield* openWindow(w);
+      expect(yield* reload.phase(answer)).toEqual(phase);
+    }),
+);
+
+const beforeMidnight = (now: number) => new Date(now).setHours(23, 59, 50, 0);
+
+it.effect("an answer from before midnight is not called closed", () =>
+  Effect.gen(function* () {
+    const answer = answerTo(itemOf());
+    const w = yield* openWindow(worldOf());
+    yield* TestClock.setTime(beforeMidnight(yield* Clock.currentTimeMillis));
+    yield* w.accept(answer);
+    yield* TestClock.adjust(12_000);
+    w.bridge.state.hub = { ...w.bridge.state.hub, active: null };
+    yield* TestClock.adjust(6_000);
+    expect(yield* w.phase(answer)).toEqual({ status: "no_longer_listed" });
+  }),
+);
+
+it.effect.each([
+  { name: "the later one steps back", digest: "c", isEnding: true, result: "sent" },
+  { name: "the later one was faster", digest: "c", isEnding: false, result: "already" },
+  { name: "this is the later one", digest: "a", isEnding: true, result: "already" },
+])("of two cleanups that reserve at once: $name", ({ digest, isEnding, result }) =>
+  Effect.gen(function* () {
+    const { world, row, submission } = cleanupWorld();
+    const rival = deliveryKey.settle(submission.task, previewOf(row, digest.repeat(64)));
+    const { attempts, rows } = world.store;
+    const rivalKey = attemptKey("fixture-environment", rival);
+    const isSeen = yield* Deferred.make<void>();
+    const update: typeof attempts.update = (key, change) =>
+      attempts.update(key, change).pipe(
+        Effect.tap((written) =>
+          Effect.sync(() => {
+            if (written !== null && !rows.has(rivalKey)) rows.set(rivalKey, written);
+          }),
+        ),
+      );
+    const all = attempts.all.pipe(
+      Effect.tap((read) =>
+        Effect.sync(() => {
+          const row = read.get(rivalKey);
+          if (row === undefined) return;
+          if (isEnding) rows.set(rivalKey, { ...row, ended: "not_sent" });
+          Deferred.doneUnsafe(isSeen, Effect.void);
+        }),
+      ),
+    );
+    const w = yield* openWindow({
+      ...world,
+      store: { ...world.store, attempts: { ...attempts, all, update } },
+    });
+    yield* w.session.refreshGroups;
+    const sending = yield* w.submit(submission).pipe(Effect.forkScoped({ startImmediately: true }));
+    yield* Deferred.await(isSeen);
+    yield* TestClock.adjust(1_000);
+    expect(yield* Fiber.join(sending)).toEqual({ status: result });
+    expect(world.threads.sends).toHaveLength(result === "sent" ? 1 : 0);
   }),
 );

@@ -55,6 +55,8 @@ export const NO_PROOF: Proof = {
   absent: 0,
 };
 
+export const hasHubMoved = ({ moved }: Proof): boolean => moved >= PROOF_READS;
+
 export interface Evidence {
   readonly subject: Subject;
   readonly row: AttemptRow;
@@ -79,8 +81,9 @@ export const endOf = (phase: DeliveryPhase): AttemptEnd | null => {
     case "show_ended":
       return "shown";
     case "outdated":
-    case "no_longer_listed":
       return "outdated";
+    case "no_longer_listed":
+      return "unlisted";
     case "sending":
     case "refused_now":
     case "unknown":
@@ -106,6 +109,8 @@ export const phaseOfEnd = (kind: Subject["kind"], end: AttemptEnd): DeliveryPhas
       return { status: "show_ended" };
     case "outdated":
       return { status: "outdated", reason: "closed" };
+    case "unlisted":
+      return { status: "no_longer_listed" };
   }
 };
 
@@ -169,6 +174,7 @@ const findShown = (hub: BridgeHub, about: Subject["about"]): Finding => {
 const findInHub = (hub: BridgeHub, { subject, clickedRequest }: Evidence): Finding => {
   const { about, kind } = subject;
   if (kind === "show") return findShown(hub, about);
+  if (kind === "new-request") return { is: "open", passedOn: false };
   if ("item" in about) return findAnswer(hub, about.item);
   if ("request" in about) return findRequest(hub, about.request, clickedRequest);
   return { is: "unclear" };
@@ -187,6 +193,10 @@ const withoutReply = (phase: DeliveryPhase, proof: Proof, hasText: boolean): Del
     : { status: "unknown", canEnterAgain: !hasText };
 };
 
+/** The hub lists what has ended since its local midnight, and drops the oldest if it is too much. */
+const isInHistory = ({ historyComplete }: BridgeHub, sentAt: number, readAt: number): boolean =>
+  historyComplete && sentAt >= new Date(readAt).setHours(0, 0, 0, 0);
+
 const judgeHub = (evidence: Evidence, hub: BridgeHub, startedAt: number): Judgment => {
   const { row, subject, proof, phase, hasText } = evidence;
   const finding = findInHub(hub, evidence);
@@ -198,9 +208,9 @@ const judgeHub = (evidence: Evidence, hub: BridgeHub, startedAt: number): Judgme
     if (absent < PROOF_READS) return { phase, proof: next };
     return {
       phase:
-        subject.kind === "continue"
-          ? { status: "no_longer_listed" }
-          : { status: "outdated", reason: "closed" },
+        subject.kind === "answer" && isInHistory(hub, row.sentAt, startedAt)
+          ? { status: "outdated", reason: "closed" }
+          : { status: "no_longer_listed" },
       proof: next,
     };
   }
@@ -221,7 +231,17 @@ const judgeHub = (evidence: Evidence, hub: BridgeHub, startedAt: number): Judgme
     moved: isMoved ? proof.moved + 1 : 0,
     unrecorded: isUnrecorded ? proof.unrecorded + 1 : 0,
   };
-  if (next.moved >= PROOF_READS) {
+  if (subject.kind === "new-request") {
+    // Nothing records it, so a new hub proves only that the same attempt can't be entered again.
+    if (hasHubMoved(next)) {
+      if (phase.status === "refused_now") return { phase: { status: "not_sent" }, proof: next };
+      if (phase.status === "unknown") {
+        return { phase: { status: "unknown", canEnterAgain: false }, proof: next };
+      }
+    }
+    return { phase, proof: next };
+  }
+  if (hasHubMoved(next)) {
     return { phase: { status: "not_recorded", reason: "hub_moved" }, proof: next };
   }
   if (next.unrecorded >= PROOF_READS) {
