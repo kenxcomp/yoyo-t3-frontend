@@ -91,15 +91,6 @@ export const makeWriteChecks = (ports: WritePorts) => {
     if (!gate.open || gate.working) return yield* stop("changed");
   });
 
-  /** An adoption changes the code under a conversation that works. A held queue does not run. */
-  const requireNoWork = Effect.fnUntraced(function* (
-    threadId: string,
-  ): Effect.fn.Return<void, Stop> {
-    const gate = yield* threads.gate(threadId);
-    const isIdle = gate.open ? !gate.working : gate.reason === "queue_held";
-    if (!isIdle) return yield* stop("changed");
-  });
-
   /** The bridge reads or changes the code in this checkout, so the conversation must work there. */
   const requirePlace = Effect.fnUntraced(function* (
     target: RetryTarget,
@@ -115,10 +106,12 @@ export const makeWriteChecks = (ports: WritePorts) => {
     target,
     change,
   }: RetryWrite): Effect.fn.Return<void, Stop> {
-    if (change.action === "snapshot.create") yield* requireIdle(target.threadId);
-    else if (change.action !== "adopt.confirm") return;
-    else if (changesCode(change.params.kind)) yield* requireNoWork(target.threadId);
+    if (change.action !== "snapshot.create" && change.action !== "adopt.confirm") return;
+    const needsIdle = change.action === "snapshot.create" || changesCode(change.params.kind);
+    if (needsIdle) yield* requireIdle(target.threadId);
     yield* requirePlace(target);
+    // The place can take seconds, and the conversation can have begun to work.
+    if (needsIdle) yield* requireIdle(target.threadId);
   });
 
   /** Gives the revision that the bridge compares again under its lock. */

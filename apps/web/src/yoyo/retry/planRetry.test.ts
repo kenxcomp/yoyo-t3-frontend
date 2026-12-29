@@ -396,6 +396,20 @@ const movedTo = (checkout: string) => ({
   ),
 });
 const moveTo = (w: Window, checkout: string) => w.test.setContexts(movedTo(checkout));
+/** Another window registers this folder before the page can read what its own message has done. */
+const overtakeWith = (w: Window, checkout: string) => {
+  w.test.registrations.atBridge = (threads) => {
+    w.bridge.register(threads);
+    w.bridge.register([{ ...recent, checkout }]);
+  };
+};
+/** The page shows the conversation in this checkout. */
+const showIn = Effect.fn("PlanRetryTest.showIn")(function* (w: Window, checkoutId: string) {
+  const target = { ...retryTarget, checkoutId };
+  yield* w.session.watchTargets([target]);
+  yield* w.session.refreshTargets([target]);
+  return target;
+});
 
 const homePlace = { checkoutId: retryTarget.checkoutId, path: home };
 const siblingPlace = { checkoutId: "sibling-checkout", path: sibling };
@@ -769,6 +783,26 @@ it.effect(
       expect(yield* w.session.retryPlans.plan({ ...plan, folder: project })).toMatchObject({
         status: "planned",
       });
+
+      // Now the older folder is listed from the first read after the confirmation on.
+      overtakeWith(w, sibling);
+      const inside = `${home}/packages/web`;
+      moveTo(w, inside);
+      const target = yield* showIn(w, siblingPlace.checkoutId);
+      expect(yield* w.session.retryPlans.plan({ ...planNow(w), target, folder: inside })).toEqual(
+        UNPLACED,
+      );
+      expect(w.bridge.journal.posts).toHaveLength(1);
+
+      // The names say nothing about a folder behind a link.
+      const link = "/links/current";
+      w.bridge.state.checkouts = [{ ...homePlace, path: link, name: "real-folder" }, siblingPlace];
+      w.test.registrations.atBridge = w.bridge.register;
+      moveTo(w, link);
+      yield* showIn(w, homePlace.checkoutId);
+      expect(yield* w.session.retryPlans.plan({ ...planNow(w), folder: link })).toMatchObject({
+        status: "planned",
+      });
     }),
 );
 
@@ -788,7 +822,9 @@ const openSibling = Effect.fn("PlanRetryTest.openSibling")(function* (
 const olderPlace = { checkoutId: "older-checkout", path: "/older/sibling-worktree" };
 it.effect.each(
   clicks.flatMap((row) =>
-    ["the same repository", "another repository"].map((where) => ({ ...row, where })),
+    ["the same repository", "the same repository from the first read on", "another repository"].map(
+      (where) => ({ ...row, where }),
+    ),
   ),
 )(
   "YX-04 a $of does not go to an older checkout of the same name in $where",
@@ -799,10 +835,16 @@ it.effect.each(
       );
       const { journal } = w.bridge;
       // Another window still has the older folder. The page then shows what the bridge lists.
-      w.bridge.register([{ ...recent, checkout: olderPlace.path }]);
-      const older = { ...retryTarget, checkoutId: olderPlace.checkoutId };
-      yield* w.session.watchTargets([older]);
-      yield* w.session.refreshTargets([older]);
+      if (where.endsWith("from the first read on")) {
+        overtakeWith(w, olderPlace.path);
+        const { threads } = movedTo(sibling);
+        w.test.setContexts({
+          ...contexts,
+          threads: [...threads, { ...recent, threadId: "thread-new" }],
+        });
+        yield* w.session.setPageOpen(true);
+      } else w.bridge.register([{ ...recent, checkout: olderPlace.path }]);
+      const older = yield* showIn(w, olderPlace.checkoutId);
       expect(yield* click(w, older)).toMatchObject(unplaced);
       expect(journal.posts).toHaveLength(0);
       expect(w.plans.rows.size).toBe(0);
@@ -810,8 +852,15 @@ it.effect.each(
 
       const sent = () => w.paired.socket.sent.filter(({ type }) => type === "contexts").length;
       const before = sent();
-      yield* w.session.watchTargets([siblingTarget]);
-      yield* w.session.refreshTargets([siblingTarget]);
+      yield* showIn(w, siblingTarget.checkoutId);
+      if (where !== "another repository") {
+        // Nothing tells the two folders apart, so the right one is refused too.
+        expect(yield* click(w, siblingTarget)).toMatchObject(unplaced);
+        expect(journal.posts).toHaveLength(0);
+        expect(w.plans.rows.size).toBe(0);
+        expect(w.threads.sends).toHaveLength(0);
+        return;
+      }
       expect(yield* click(w, siblingTarget)).toMatchObject(at[1]!);
       expect(sent()).toBe(before + 1);
       expect(journal.posts.length + w.threads.sends.length).toBeGreaterThan(0);
@@ -825,10 +874,12 @@ it.effect.each(
   clicks
     .filter(({ of }) => ["plan", "saved moment", "confirmed adoption"].includes(of))
     .flatMap((row) =>
-      ["nothing", "a move", ...(row.of === "plan" ? [] : ["work"])].map((since) => ({
-        ...row,
-        since,
-      })),
+      ["nothing", "a move", row.of === "plan" ? "a move while the row is renewed" : "work"].map(
+        (since) => ({
+          ...row,
+          since,
+        }),
+      ),
     ),
 )("YX-04 a lost $of is only repeated where it still fits, after $since", ({ click, at, since }) =>
   Effect.gen(function* () {
@@ -837,6 +888,13 @@ it.effect.each(
     journal.controls.beforePost = () => {
       journal.controls.beforePost = () => {};
       if (since === "a move") moveTo(w, home);
+      if (since === "a move while the row is renewed") {
+        const { planRows } = w.plans;
+        const { update } = planRows;
+        vi.spyOn(planRows, "update").mockImplementationOnce((...step) =>
+          Effect.sync(() => moveTo(w, home)).pipe(Effect.andThen(update(...step))),
+        );
+      }
       if (since === "work") w.threads.behavior.gate = () => ({ open: true, working: true });
       throw new TypeError("Fixture lost the HTTP answer");
     };
@@ -870,6 +928,12 @@ const mainPlace = {
   projects: ["sample-project"],
 };
 const webPlace = { checkoutId: "web-worktree", path: "/worktrees/web" };
+/** A conversation in a worktree brings its project along. */
+const topicPlace = {
+  checkoutId: "topic-worktree",
+  path: "/worktrees/topic",
+  projects: ["sample-project"],
+};
 const webProject = {
   ...contexts,
   projects: contexts.projects.map((project) => ({ ...project, workspaceRoot: "/sample/repo/web" })),
@@ -882,7 +946,7 @@ const worksIn = (checkout: string) => ({
 it.effect("YX-04 the root of a project can have the name of a worktree beside its checkout", () =>
   Effect.gen(function* () {
     const root = "/sample/repo/web";
-    const w = yield* openWindow(worldWith(mainPlace, webPlace), (test) =>
+    const w = yield* openWindow(worldWith(mainPlace, webPlace, topicPlace), (test) =>
       test.setContexts(worksIn(root)),
     );
     expect(yield* w.session.retryPlans.plan({ ...plan, folder: root })).toMatchObject({
@@ -898,10 +962,48 @@ it.effect("YX-04 the root of a project can have the name of a worktree beside it
       UNPLACED,
     );
     expect(w.bridge.journal.posts).toHaveLength(1);
+
+    // T3 is back in the root, and another window registers an older worktree with this project.
+    overtakeWith(w, topicPlace.path);
+    w.test.setContexts(worksIn(root));
+    const target = yield* showIn(w, topicPlace.checkoutId);
+    expect(yield* w.session.retryPlans.plan({ ...planNow(w), target, folder: root })).toEqual(
+      UNPLACED,
+    );
+    expect(w.bridge.journal.posts).toHaveLength(1);
   }),
 );
 
-it.effect("YX-04 a click waits for the word of the bridge about another conversation", () =>
+const adopt = (kind: string, seen: RetryData): RetryWrite => ({
+  ...write(save, seen),
+  change: {
+    action: "adopt.confirm",
+    params: { ...adoption, kind },
+    prepared,
+  } as unknown as RetryWrite["change"],
+});
+const planHere = (w: Window) => w.session.retryPlans.plan(plan);
+it.effect.each<{
+  of: string;
+  next: "rests" | "works";
+  status: string;
+  click: (w: Window) => Effect.Effect<{ readonly status: string }>;
+}>([
+  { of: "plan", next: "rests", status: "planned", click: planHere },
+  { of: "plan", next: "works", status: "working", click: planHere },
+  {
+    of: "saved moment",
+    next: "works",
+    status: "changed",
+    click: (w) => w.session.writes.write(write(save, retryFixture)),
+  },
+  ...["adopt", "resume"].map((kind) => ({
+    of: `confirmed ${kind}`,
+    next: "works" as const,
+    status: "changed",
+    click: (w: Window) => w.session.writes.write(adopt(kind, retryFixture)),
+  })),
+])("YX-04 a $of waits for the word of the bridge, and the conversation $next", (row) =>
   Effect.gen(function* () {
     const w = yield* openWindow(worldOf());
     const gate = yield* Deferred.make<void>();
@@ -911,10 +1013,13 @@ it.effect("YX-04 a click waits for the word of the bridge about another conversa
       ...contexts,
       threads: [{ ...old!, checkout: sibling }, recent, unknown!],
     });
-    const click = yield* beginWaiting(w.session.retryPlans.plan(plan));
+    const click = yield* beginWaiting(row.click(w));
     expect(w.bridge.journal.posts).toHaveLength(0);
+    if (row.next === "works") w.threads.behavior.gate = () => ({ open: true, working: true });
     yield* Deferred.succeed(gate, undefined);
-    expect(yield* Fiber.join(click)).toMatchObject({ status: "planned" });
+    expect(yield* Fiber.join(click)).toMatchObject({ status: row.status });
+    expect(w.bridge.journal.posts).toHaveLength(row.next === "works" ? 0 : 1);
+    expect(w.plans.rows.size).toBe(0);
   }),
 );
 
@@ -1083,19 +1188,13 @@ it.effect.each([
   { kind: "adopt", gate: closed("thread_busy"), status: "changed" },
   { kind: "adopt", gate: closed("offline"), status: "changed" },
   { kind: "adopt", gate: closed("thread_unavailable"), status: "changed" },
-  { kind: "adopt", gate: closed("queue_held"), status: "done" },
+  { kind: "adopt", gate: closed("queue_held"), status: "changed" },
   { kind: "cleanup", gate: { open: true, working: true }, status: "done" },
 ] as const)("YX-06 a confirmed $kind with the gate $gate is $status", ({ kind, gate, status }) =>
   Effect.gen(function* () {
     const w = yield* openWindow(worldOf());
     w.threads.behavior.gate = () => gate;
-    const change = { action: "adopt.confirm", params: { ...adoption, kind }, prepared };
-    expect(
-      yield* w.session.writes.write({
-        ...write(save, retryFixture),
-        change: change as unknown as RetryWrite["change"],
-      }),
-    ).toMatchObject({ status });
+    expect(yield* w.session.writes.write(adopt(kind, retryFixture))).toMatchObject({ status });
     expect(w.bridge.journal.posts).toHaveLength(status === "done" ? 1 : 0);
   }),
 );

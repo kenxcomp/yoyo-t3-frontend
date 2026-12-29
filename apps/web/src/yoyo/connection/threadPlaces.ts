@@ -25,24 +25,29 @@ const hasProject = ({ projects }: BridgeCheckout, id: string) =>
   projects.some(({ projectId }) => projectId === id);
 
 /**
- * Another window can register an older folder later. The bridge then lists the conversation there,
- * although the repository has a checkout with the name of this folder. Every other difference says
- * nothing, because a project can lie inside its checkout or behind a link.
+ * Another window can register an older folder at any time, also between the confirmation and the
+ * read after it. The bridge gives only the last part of the path of a checkout, so the deepest part
+ * of T3's folder with such a name must name the listed checkout and no other one. Without any such
+ * part the folder lies behind a link, and the names say nothing.
  */
-const isListedForOlderFolder = (
+const isListedByName = (
   { checkout, checkouts }: NonNullable<ReturnType<typeof listingOf>>,
   folder: string,
   rootProjectId: string | null,
 ) => {
-  const last = folder.split("/").findLast((part) => part !== "");
-  const named = checkouts.filter(({ name }) => name === last);
-  if (checkout.name === last || named.length === 0) return false;
+  const parts = folder.split("/").filter((part) => part !== "");
+  const deepest = parts.findLastIndex((part) => checkouts.some(({ name }) => name === part));
+  if (deepest === -1) return true;
+  const named = checkouts.filter(({ name }) => name === parts[deepest]);
+  if (named.includes(checkout)) return named.length === 1;
   // The root of a project can lie in a checkout beside a worktree that has its name.
-  const isRootOfListed =
+  return (
     rootProjectId !== null &&
+    deepest === parts.length - 1 &&
+    parts.includes(checkout.name) &&
     hasProject(checkout, rootProjectId) &&
-    !named.some((other) => hasProject(other, rootProjectId));
-  return !isRootOfListed;
+    !named.some((other) => hasProject(other, rootProjectId))
+  );
 };
 
 /** Where the conversations are now. A read of the start of the connection can be hours old. */
@@ -107,7 +112,7 @@ export const makeThreadPlaces = (
     const isProven =
       isListedAsProven &&
       proven.folder === folder &&
-      !isListedForOlderFolder(listing, folder, rootProjectId);
+      isListedByName(listing, folder, rootProjectId);
     const isHere = listing?.checkout.checkoutId === checkoutId;
     const proof: Proof = !isProven ? "unknown" : isHere ? "here" : "elsewhere";
     return { ...(yield* toPlace(seen)), proof };

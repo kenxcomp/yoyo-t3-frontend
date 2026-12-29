@@ -209,6 +209,14 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     Effect.orElseSucceed(() => false),
   );
 
+  const requireFree = Effect.fnUntraced(function* (
+    threadId: string,
+  ): Effect.fn.Return<void, PlanOutcome> {
+    const gate = yield* threads.gate(threadId);
+    if (!gate.open) return yield* Effect.fail({ status: "blocked", gate: gate.reason } as const);
+    if (gate.working) return yield* Effect.fail({ status: "working" } as const);
+  });
+
   const planNow = Effect.fnUntraced(function* (
     plan: RetryPlan,
     write: HeldWrite,
@@ -220,15 +228,15 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     yield* locks.show(write, "sending");
     const environmentId = yield* threads.environmentId;
     if (environmentId === null) return { status: "blocked", gate: "offline" };
-    const gate = yield* threads.gate(threadId);
-    if (!gate.open) return { status: "blocked", gate: gate.reason };
-    if (gate.working) return { status: "working" };
+    yield* requireFree(threadId);
     yield* checks.requireFacts(checkoutId, threadId, "runId" in start ? "both" : "catalog");
     const place = yield* places.placeOfClick(target, plan.folder);
     if (place === null) return { status: "not_now" };
     if (place.proof === "unknown") return { status: "unplaced" };
     const { folder } = place;
     if (place.proof === "elsewhere" || folder === null) return { status: "changed" };
+    // The place can take seconds, and the conversation can have begun to work.
+    yield* requireFree(threadId);
     // The bridge compares this revision with its whole store, so nothing slow may follow.
     const expected = yield* checks.readUnchanged(target, (now) =>
       isSeenStartUnchanged(start, plan.seen, now),
@@ -269,7 +277,9 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
       beforeRepeat: Effect.gen(function* () {
         const now = yield* places.placeOfClick(target, plan.folder);
         if (now?.proof !== "here" || now.folder !== folder) return "look";
-        return (yield* renew(key, operationId)) ? "repeat" : TAKEN;
+        if (!(yield* renew(key, operationId))) return TAKEN;
+        // The conversation can have moved while another window held the row.
+        return (yield* places.folderNow(threadId)) === folder ? "repeat" : "look";
       }),
     });
     if (outcome === TAKEN) {

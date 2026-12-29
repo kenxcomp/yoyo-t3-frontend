@@ -21,6 +21,8 @@ interface Action {
 export interface ListedCheckout {
   readonly checkoutId: string;
   readonly path: string;
+  /** The last part of its real path, if `path` is a link. */
+  readonly name?: string;
   readonly repositoryId?: string;
   /** The IDs of the T3 projects in it. */
   readonly projects?: ReadonlyArray<string>;
@@ -43,9 +45,9 @@ export const fakeBusinessBridge = (initial: BridgeHub = hubOf()) => {
   };
   const listed = (checkouts: ReadonlyArray<ListedCheckout>) => {
     const holds = (path: string, folder: string) => `${folder}/`.startsWith(`${path}/`);
-    return checkouts.map(({ checkoutId, path, projects = [] }) => ({
+    return checkouts.map(({ checkoutId, path, name, projects = [] }) => ({
       checkoutId,
-      name: path.slice(path.lastIndexOf("/") + 1),
+      name: name ?? path.slice(path.lastIndexOf("/") + 1),
       branch: null,
       projects: projects.map((projectId) => ({ projectId, title: null })),
       threads: [...folders].flatMap(([threadId, folder]) =>

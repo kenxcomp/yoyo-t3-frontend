@@ -66,7 +66,7 @@ export interface YoyoSession {
    * An empty list stops it.
    */
   readonly watchTargets: (targets: ReadonlyArray<ModuleTarget>) => Effect.Effect<void>;
-  /** Reads these targets once more, for the page and not only for the caller. */
+  /** Reads these targets once more, for the page, and beside them the list of the conversations. */
   readonly refreshTargets: (targets: ReadonlyArray<ModuleTarget>) => Effect.Effect<void>;
   /** Null without a readable answer. */
   readonly readUses: (
@@ -101,6 +101,7 @@ export const makeYoyoSession: Effect.Effect<
   YoyoTransport | YoyoLocalState | YoyoThreads | AttemptStore | PlanRows | Scope.Scope
 > = Effect.gen(function* () {
   const local = yield* YoyoLocalState;
+  const scope = yield* Effect.scope;
 
   const publish = Effect.fnUntraced(function* (
     { bridge, view }: ReadyConnection,
@@ -214,7 +215,12 @@ export const makeYoyoSession: Effect.Effect<
     deliveries,
     wrapUp,
     watchTargets: reader.watchTargets,
-    refreshTargets: reader.refreshTargets,
+    // The read of the contexts after a registration can have failed. The targets don't wait for it.
+    refreshTargets: (targets) =>
+      connection.contexts.pipe(
+        Effect.forkIn(scope),
+        Effect.andThen(reader.refreshTargets(targets)),
+      ),
     readUses: (target, offset) =>
       whileReady(({ bridge }) => readUses(bridge, target, offset)).pipe(
         Effect.orElseSucceed(() => null),

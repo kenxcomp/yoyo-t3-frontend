@@ -319,8 +319,12 @@ it.effect("YW-06 runs alone save a moment and a slow pending write keeps the con
       },
     } satisfies RetryWrite;
     const post = yield* holdResponse();
+    const repeated = yield* Deferred.make<void>();
     journal.controls.pending = true;
-    journal.controls.afterPost = (_, response) => post.reply(response);
+    journal.controls.afterPost = (_, response) => {
+      if (journal.posts.length === 2) Deferred.doneUnsafe(repeated, Effect.void);
+      return post.reply(response);
+    };
     const start = w.test.calls.length;
     const first = yield* w.session.writes
       .write(request)
@@ -333,6 +337,7 @@ it.effect("YW-06 runs alone save a moment and a slow pending write keeps the con
     expect(JSON.parse(String(facts?.init.body))).not.toHaveProperty("catalog");
     yield* TestClock.adjust("120 seconds");
     expect((yield* SubscriptionRef.get(w.session.state)).status).toBe("ready");
+    yield* awaitWrite(repeated, first);
     post.release();
     yield* TestClock.adjust("1 second");
     const id = journal.posts[0]!.operationId;

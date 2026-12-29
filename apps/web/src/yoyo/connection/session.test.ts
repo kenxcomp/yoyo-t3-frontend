@@ -1,5 +1,6 @@
 import { expect, it, vi } from "@effect/vitest";
 import { generateSigningKey, randomNonce, signPayload } from "@t3tools/yoyo-link/pairing";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -229,6 +230,33 @@ it.effect("YR-04 a conversation made after the connection becomes selectable wit
         ),
     );
     expect(reads()).toHaveLength(2);
+    expect(test.attempts()).toBe(1);
+
+    // The one read after the next registration fails, and Refresh makes up for it.
+    const failed = yield* Deferred.make<void>();
+    test.respond((request) => {
+      if (request.method !== "GET" || request.path !== "/v1/contexts") {
+        return bridge.respond(request);
+      }
+      test.respond(bridge.respond);
+      Deferred.doneUnsafe(failed, Effect.void);
+      return new Response("Lost answer");
+    });
+    test.setContexts({
+      ...contexts,
+      threads: [...contexts.threads, { ...recent, threadId: "thread-newer" }],
+    });
+    yield* test.session.setPageOpen(true);
+    yield* Deferred.await(failed);
+    yield* test.session.refreshTargets([]);
+    yield* test.state(
+      (state) =>
+        state.status === "ready" &&
+        state.view.contexts.repositories.some(({ checkouts }) =>
+          checkouts.some(({ threads }) => threads.includes("thread-newer")),
+        ),
+    );
+    expect(reads()).toHaveLength(4);
     expect(test.attempts()).toBe(1);
   }),
 );
