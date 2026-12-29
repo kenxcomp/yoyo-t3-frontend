@@ -1,6 +1,7 @@
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Fixture paths are shared with OS-level assertions.
 import * as NodePath from "node:path";
@@ -163,19 +164,27 @@ if (!realPackage) {
             Effect.map((file) =>
               NodePath.basename(path) !== "discovery.json"
                 ? file
-                : {
-                    ...file,
-                    readAlloc: (size) =>
-                      file
-                        .readAlloc(size)
-                        .pipe(Effect.tap(() => (successor === undefined ? swap() : Effect.void))),
-                  },
+                : new Proxy(file, {
+                    get: (target, key) => {
+                      if (key !== "readAlloc") return Reflect.get(target, key, target);
+                      return (size: Parameters<typeof target.readAlloc>[0]) =>
+                        target
+                          .readAlloc(size)
+                          .pipe(Effect.tap(() => (successor === undefined ? swap() : Effect.void)));
+                    },
+                  }),
             ),
           ),
       };
       const result = yield* Setup.pipe(
         Effect.flatMap((setup) => setup.uninstall({ load: false })),
-        Effect.provide(env.setup({ bridgeEndLimitMs: 50 }, env.launch, intercepted)),
+        Effect.provide(
+          env.setup(
+            { bridgeEndLimitMs: 10_000 },
+            env.launch,
+            Layer.succeed(FileSystem.FileSystem, intercepted),
+          ),
+        ),
       );
       const after = yield* statusOf(env, t3Home);
       expect(successor).toBeDefined();

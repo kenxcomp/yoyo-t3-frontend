@@ -42,6 +42,8 @@ export const setupFixture = Effect.fn("SetupFixture.make")(function* () {
   yield* put(python, '#!/bin/sh\nprintf "Python 3.11.0\\n"\n', 0o755);
   yield* put(git, '#!/bin/sh\nprintf "git version 2.49.0\\n"\n', 0o755);
   yield* put(xcodeSelect, "#!/bin/sh\nexit 1\n", 0o755);
+  // Setup adds skills to `~/.claude` only if the user has that folder.
+  yield* Effect.promise(() => NodeFSP.mkdir(NodePath.join(env.home, ".claude")));
   const payload = yield* Effect.promise(() => makePayload(env.frontend));
   const host = {
     ...env.host,
@@ -79,14 +81,15 @@ export const setupFixture = Effect.fn("SetupFixture.make")(function* () {
   const setup = (
     overrides: Partial<CompanionHost["Service"]> = {},
     launchControl = launch,
-    fileSystem?: FileSystem.FileSystem,
+    /** Take the place of the real ones. */
+    services?: Layer.Layer<FileSystem.FileSystem>,
   ) =>
     SetupModule.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           hostLayer(overrides),
           Layer.succeed(LaunchControl, launchControl),
-          fileSystem ? Layer.succeed(FileSystem.FileSystem, fileSystem) : Layer.empty,
+          services ?? Layer.empty,
         ),
       ),
     );
@@ -221,12 +224,9 @@ export const installedState = Effect.fn("SetupFixture.installedState")(function*
   }
 });
 
-export const recoverUninstall = Effect.fn("SetupFixture.recoverUninstall")(function* (
-  env: SetupFixture,
-  version: string,
-) {
-  const rootExists = yield* Effect.promise(() =>
-    NodeFSP.lstat(env.paths.root).then(
+const exists = (file: string) =>
+  Effect.promise(() =>
+    NodeFSP.lstat(file).then(
       () => true,
       (error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return false;
@@ -234,27 +234,49 @@ export const recoverUninstall = Effect.fn("SetupFixture.recoverUninstall")(funct
       },
     ),
   );
-  if (!rootExists) return;
-  if (realPackage) {
-    // The release program has direct access to launchd; the test only runs its injected Setup layer.
-    yield* SetupModule.Setup.pipe(
-      Effect.flatMap((setup) => setup.uninstall({ load: false })),
-      Effect.provide(
-        env.setup({
-          bundlePath: NodePath.join(env.paths.versions, version, "companion.mjs"),
-          pid: 90_002,
-          isProcessRunning: () => false,
-        }),
-      ),
-    );
-    return;
+
+/** Finishes an uninstall that was cut, as the user does, and then with the program itself. */
+export const recoverUninstall = Effect.fn("SetupFixture.recoverUninstall")(function* (
+  env: SetupFixture,
+  version: string,
+) {
+  // The release program has direct access to launchd, so then only the injected Setup layer runs.
+  if (!realPackage && (yield* exists(env.paths.setup))) {
+    const result = yield* runCommand({
+      program: "installed setup wrapper",
+      command: "/bin/sh",
+      args: [env.paths.setup, "uninstall", "--no-load"],
+      env: { HOME: env.home, PATH: `${NodePath.dirname(env.host.nodePath)}:/usr/bin:/bin` },
+      timeout: "10 seconds",
+    }).pipe(Effect.provide(env.layer));
+    expect(result.exitCode, "installed setup wrapper can finish uninstall").toBe(0);
   }
-  const result = yield* runCommand({
-    program: "installed setup wrapper",
-    command: "/bin/sh",
-    args: [env.paths.setup, "uninstall", "--no-load"],
-    env: { HOME: env.home, PATH: `${NodePath.dirname(env.host.nodePath)}:/usr/bin:/bin` },
-    timeout: "10 seconds",
-  }).pipe(Effect.provide(env.layer));
-  expect(result.exitCode, "installed setup wrapper can finish uninstall").toBe(0);
+  if (!(yield* exists(env.paths.root))) return;
+  if (!realPackage) {
+    // The wrapper can't remove the last things after its own program. Nothing else may be left.
+    const left = yield* Effect.promise(() => listing(env.paths.root));
+    const known = [
+      env.paths.setup,
+      env.paths.lock,
+      NodePath.join(env.paths.versions, version, "setup"),
+    ];
+    expect(
+      left
+        .filter(({ type, path }) => {
+          const at = NodePath.join(env.paths.root, path);
+          return type !== "dir" && !known.some((file) => at === file || at.startsWith(`${file}.`));
+        })
+        .map(({ path }) => path),
+    ).toEqual([]);
+  }
+  yield* SetupModule.Setup.pipe(
+    Effect.flatMap((setup) => setup.uninstall({ load: false })),
+    Effect.provide(
+      env.setup({
+        bundlePath: NodePath.join(env.paths.versions, version, "companion.mjs"),
+        pid: 90_002,
+        isProcessRunning: () => false,
+      }),
+    ),
+  );
 });

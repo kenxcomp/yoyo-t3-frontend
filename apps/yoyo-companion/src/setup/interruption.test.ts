@@ -3,6 +3,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Inspect real links at the simulated process cut.
 import * as NodeFSP from "node:fs/promises";
@@ -10,7 +11,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { expect } from "vite-plus/test";
 import { listing } from "../../testkit/payload.ts";
-import { cutFileSystem } from "../../testkit/setupCuts.ts";
+import { cutServices } from "../../testkit/setupCuts.ts";
 import {
   absent,
   installedState,
@@ -50,18 +51,15 @@ const invariant = Effect.fn("SetupFixture.invariant")(function* (
     }
   });
   const entries = yield* snapshot(env.home);
-  for (const entry of entries) {
-    if (
-      entry.type === "link" &&
+  const skillLinks = entries.filter(
+    ({ type, path }) =>
+      type === "link" &&
       env.paths.skillFolders.some((folder) =>
-        NodePath.join(env.home, entry.path).startsWith(folder + "/"),
-      )
-    ) {
-      const resolved = yield* Effect.promise(() =>
-        NodeFSP.realpath(NodePath.join(env.home, entry.path)),
-      );
-      yield* check(resolved);
-    }
+        NodePath.join(env.home, path).startsWith(folder + "/"),
+      ),
+  );
+  for (const { path } of skillLinks) {
+    yield* check(yield* Effect.promise(() => NodeFSP.realpath(NodePath.join(env.home, path))));
   }
   const plist = entries.find(({ path }) => NodePath.join(env.home, path) === env.paths.plist);
   if (plist) {
@@ -78,11 +76,7 @@ const invariant = Effect.fn("SetupFixture.invariant")(function* (
   }
   const found = yield* findYoyo.pipe(Effect.provide(env.hostLayer()));
   expect(found.kind).toBe(
-    entries.some(
-      ({ type, content }) => type === "link" && content.startsWith(env.paths.versions + "/"),
-    )
-      ? "own"
-      : "none",
+    skillLinks.some(({ content }) => content.startsWith(env.paths.versions + "/")) ? "own" : "none",
   );
   if (found.kind === "own") yield* check(found.root);
 });
@@ -94,74 +88,72 @@ const modes = [
   { id: "YB-06", mode: "uninstall" },
 ] as const;
 
-it.live.each(modes)("$id recovers $mode after every mutation boundary", ({ mode }) =>
+/** Ends one run before its step number `index` and starts the next one. False if it has fewer. */
+const recovers = Effect.fn("SetupFixture.recovers")(function* (
+  mode: (typeof modes)[number]["mode"],
+  index: number,
+) {
+  const env = yield* setupFixture();
+  if (mode === "update" || mode === "uninstall") yield* env.install();
+  const t3Home = mode === "migration" ? (yield* seedManual(env)).t3Home : env.config.t3Home;
+  const next = mode === "update" ? yield* env.update : env.payload;
+  const host = {
+    bundlePath: next.bundle,
+    pid: 90_001,
+    isProcessRunning: (pid: number) => pid === 90_001,
+  };
+  const paused = yield* Deferred.make<string>();
+  const services = yield* cutServices(index, paused).pipe(Effect.provide(env.layer));
+  const run = Setup.pipe(
+    Effect.flatMap((setup) =>
+      mode === "uninstall"
+        ? setup.uninstall({ load: false }).pipe(Effect.asVoid)
+        : setup.install({ load: false }).pipe(Effect.asVoid),
+    ),
+    Effect.provide(env.setup(host, env.launch, services)),
+  );
+  const pending = yield* Effect.forkDetach(run);
+  const arrived = yield* Effect.raceFirst(
+    Deferred.await(paused).pipe(Effect.as(true)),
+    Fiber.join(pending).pipe(Effect.as(false)),
+  );
+  if (!arrived) {
+    if (mode === "uninstall") yield* absent(env.paths.plist);
+    else yield* installedState(env, next, t3Home);
+    return false;
+  }
+  if (mode !== "uninstall") {
+    yield* invariant(env, [env.payload, next]);
+    yield* env.install({ load: false }, { ...host, pid: 90_002, isProcessRunning: () => false });
+    yield* installedState(env, next, t3Home);
+  } else {
+    yield* recoverUninstall(env, next.id);
+    yield* absent(env.paths.plist);
+    yield* absent(env.paths.root);
+  }
+  return true;
+}, Effect.scoped);
+
+/** Each cut has a home of its own, so several can run at once. */
+const PARALLEL_CUTS = 4;
+
+it.live.each(modes)("$id recovers $mode after every step", ({ mode }) =>
   Effect.gen(function* () {
-    for (const when of ["before", "after"] as const) {
-      let cuts = 0;
-      for (let index = 1; ; index++) {
-        const complete = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const env = yield* setupFixture();
-            const fs = yield* FileSystem.FileSystem.pipe(Effect.provide(env.layer));
-            if (mode === "update" || mode === "uninstall") yield* env.install();
-            const t3Home =
-              mode === "migration" ? (yield* seedManual(env)).t3Home : env.config.t3Home;
-            const next = mode === "update" ? yield* env.update : env.payload;
-            const host = {
-              bundlePath: next.bundle,
-              pid: 90_001,
-              isProcessRunning: (pid: number) => pid === 90_001,
-            };
-            const paused = yield* Deferred.make<string>();
-            const run = Setup.pipe(
-              Effect.flatMap((setup) =>
-                mode === "uninstall"
-                  ? setup.uninstall({ load: false }).pipe(Effect.asVoid)
-                  : setup.install({ load: false }).pipe(Effect.asVoid),
-              ),
-              Effect.provide(
-                env.setup(host, env.launch, cutFileSystem(fs, { index, when }, paused)),
-              ),
-            );
-            // A dead process never runs Effect finalizers at its cut.
-            const handlers = new Set(process.listeners("SIGHUP"));
-            yield* Effect.addFinalizer(() =>
-              Effect.sync(() => {
-                for (const listener of process.listeners("SIGHUP")) {
-                  if (!handlers.has(listener)) process.off("SIGHUP", listener);
-                }
-              }),
-            );
-            const pending = yield* Effect.forkDetach(run);
-            const arrived = yield* Effect.raceFirst(
-              Deferred.await(paused).pipe(Effect.as(true)),
-              Fiber.join(pending).pipe(Effect.as(false)),
-            );
-            if (!arrived) {
-              if (mode === "uninstall") yield* absent(env.paths.plist);
-              else yield* installedState(env, next, t3Home);
-              return true;
-            }
-            if (mode !== "uninstall") {
-              yield* invariant(env, [env.payload, next]);
-              yield* env.install(
-                { load: false },
-                { ...host, pid: 90_002, isProcessRunning: () => false },
-              );
-              yield* installedState(env, next, t3Home);
-            } else {
-              yield* recoverUninstall(env, next.id);
-              yield* absent(env.paths.plist);
-              yield* absent(env.paths.root);
-            }
-            return false;
-          }),
-        );
-        if (complete) break;
-        cuts++;
-      }
-      expect(cuts).toBeGreaterThan(0);
+    const handlers = process.listeners("SIGHUP");
+    let cuts = 0;
+    for (let first = 1, isLast = false; !isLast; first += PARALLEL_CUTS) {
+      const results = yield* Effect.forEach(
+        Array.from({ length: PARALLEL_CUTS }, (_, offset) => first + offset),
+        (index) => recovers(mode, index),
+        { concurrency: "unbounded" },
+      );
+      cuts += results.filter(Boolean).length;
+      isLast = results.includes(false);
+      // A run that ended at its cut never takes away its listener.
+      process.removeAllListeners("SIGHUP");
+      for (const listener of handlers) process.on("SIGHUP", listener);
     }
+    expect(cuts).toBeGreaterThan(0);
   }),
 );
 
@@ -330,7 +322,13 @@ it.live("YB-11 restores the old switch state when replacing the plist fails", ()
         Effect.flatMap((setup) =>
           setup.install({ load: true, t3Home: NodePath.join(env.home, "other-t3") }),
         ),
-        Effect.provide(env.setup({ bundlePath: next.bundle }, env.launch, fs)),
+        Effect.provide(
+          env.setup(
+            { bundlePath: next.bundle },
+            env.launch,
+            Layer.succeed(FileSystem.FileSystem, fs),
+          ),
+        ),
       ),
       "file_error",
       env.paths.plist,

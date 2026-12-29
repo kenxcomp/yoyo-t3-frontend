@@ -77,6 +77,18 @@ it.live("YB-01 installs a complete private version and all three plugins in both
   }),
 );
 
+it.live("YB-01 makes no ~/.claude for a user who has none", () =>
+  Effect.gen(function* () {
+    const env = yield* setupFixture();
+    const claude = NodePath.join(env.home, ".claude");
+    yield* remove(claude);
+    yield* env.install();
+    yield* absent(claude);
+    const [agents] = env.paths.skillFolders;
+    expect(yield* Effect.promise(() => NodeFSP.readdir(agents))).toContain("t3-branch-coordinator");
+  }),
+);
+
 it.live(
   "YB-02 repeats byte-identically and repairs a damaged file, missing link and missing plist",
   () =>

@@ -2,9 +2,10 @@
 import * as NodePath from "node:path";
 import { YOYO_PLUGINS } from "../src/setup/payload.ts";
 
+/** Uses helper programs only where the shell can't do it, because the kill tests run it often. */
 const installer = String.raw`#!/bin/bash
 set -eu
-cd "$(dirname "$0")/../skills"
+cd -P "${"$"}{0%/*}/../skills"
 source="$PWD"
 target="$HOME/.agents/skills"
 mode=install
@@ -17,21 +18,21 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 owned() {
-  [ -L "$1" ] && [ "$(cd "$1" 2>/dev/null && pwd -P)" = "$2" ]
+  [ -L "$1" ] && [ "$1" -ef "$2" ]
 }
 if [ "$mode" = install ]; then
   for src in "$source"/*; do
     [ -f "$src/SKILL.md" ]
-    dst="$target/$(basename "$src")"
+    dst="$target/${"$"}{src##*/}"
     if [ -e "$dst" ] || [ -L "$dst" ]; then
       owned "$dst" "$src"
     fi
   done
-  mkdir -p "$target"
+  [ -d "$target" ] || mkdir -p "$target"
 fi
 for src in "$source"/*; do
   [ -f "$src/SKILL.md" ]
-  dst="$target/$(basename "$src")"
+  dst="$target/${"$"}{src##*/}"
   case "$mode" in
     --check) owned "$dst" "$src" ;;
     --uninstall) if owned "$dst" "$src"; then rm "$dst"; fi ;;

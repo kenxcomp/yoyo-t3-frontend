@@ -54,7 +54,17 @@ it.live.each(["missing", "outdated"] as const)(
       const tools = NodePath.join(env.home, "shell-tools");
       yield* link("/usr/bin/dirname", NodePath.join(tools, "dirname"));
       if (node === "outdated") {
-        yield* put(NodePath.join(tools, "node"), "#!/bin/sh\nprintf '20.0.0\\n'\n", 0o755);
+        // It runs what it is given, as an old Node does, and only names another version.
+        const version = NodePath.join(env.home, "old-version.cjs");
+        yield* put(
+          version,
+          'Object.defineProperty(process, "versions", { value: { ...process.versions, node: "20.0.0" } });\n',
+        );
+        yield* put(
+          NodePath.join(tools, "node"),
+          `#!/bin/sh\nexec '${env.host.nodePath}' -r '${version}' "$@"\n`,
+          0o755,
+        );
       }
       const before = yield* Effect.promise(() => listing(env.home));
       const result = yield* invoke(env, tools).pipe(Effect.provide(env.layer));
