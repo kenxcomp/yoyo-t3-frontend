@@ -84,10 +84,12 @@ const AUTOMATIC = "Auto (";
 const TITLE_LIMIT = 80;
 const SESSION_PART = "session:";
 
+const WEB_LINK = /!?\[([^\]]*)\]\([^)]*\)/g;
+
 const titleOf = (text: string | undefined): string | null => {
   const line = text
     ?.split("\n")
-    .map(withoutLinks)
+    .map((row) => withoutLinks(row).replace(WEB_LINK, "$1").trim())
     .find((row) => row !== "");
   return line === undefined ? null : Array.from(line).slice(0, TITLE_LIMIT).join("");
 };

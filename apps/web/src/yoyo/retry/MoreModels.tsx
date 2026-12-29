@@ -64,6 +64,8 @@ export function MoreModels(props: {
                     disabled={picks.isFull || !isSelectable(choice)}
                     data-yoyo="choice"
                     onClick={() => {
+                      // The first pick ends `isAlone`, and the list must not close under the pointer.
+                      setWanted(true);
                       picks.toggle({ ...choice, label: choice.label || choice.model });
                       // The row goes up to the others, and the user can go on with the next one.
                       field.current?.focus({ preventScroll: true });

@@ -266,10 +266,8 @@ export const wantedTargets = (given: {
       return [{ module, checkoutId, threadId, sessionId: sessionOfPart(part) }];
     case "retry":
       if (threadId === null) return [];
-      return [
-        { module, checkoutId, threadId },
-        ...(part === "pick" ? [modelsTarget(place, "project")] : []),
-      ];
+      // The models give the choice and the names of the candidates.
+      return [{ module, checkoutId, threadId }, modelsTarget(place, "project")];
     case "models":
       return [modelsTarget(place, shownLayer(place, part))];
     default:

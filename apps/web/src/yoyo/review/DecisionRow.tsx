@@ -66,7 +66,7 @@ export function DecisionRow(props: {
     <details>
       <summary data-yoyo="row plain-row">
         <span data-yoyo="decision">
-          {decision.summary}
+          <span>{decision.summary}</span>
           {decision.rationale === "" ? null : <small>{decision.rationale}</small>}
           {decision.riskLevel === "high" ? (
             <small data-yoyo="high-risk">

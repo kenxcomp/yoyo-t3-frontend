@@ -3,7 +3,7 @@ import { Plural, T, useGT, useMessages, Var } from "gt-react";
 
 import { Details } from "../ui/Details";
 import { GlassSlab } from "../ui/GlassSlab";
-import { ModuleTitle, showTitle, StatusText } from "../ui/ModuleFrame";
+import { ModuleTitle, showTitle } from "../ui/ModuleFrame";
 import { Switch } from "../ui/Switch";
 import { YoyoButton } from "../ui/YoyoButton";
 import { DecisionRow } from "./DecisionRow";
@@ -35,14 +35,12 @@ export function CategoryPage(props: CategoryPageProps) {
           <ReviewPlace {...props} />
         </div>
         <Title {...props} />
-      </div>
-      {isActive ? (
-        <StatusText>
-          <p>
+        {isActive ? (
+          <p data-yoyo="lead">
             <T>Autonomous mode is still on, so new decisions can appear.</T>
           </p>
-        </StatusText>
-      ) : null}
+        ) : null}
+      </div>
       {isEmpty ? null : <SeenTally {...props} />}
       {review.shown === null ? null : (
         <Category key={review.shown.category} {...props} category={review.shown} />

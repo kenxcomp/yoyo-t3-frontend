@@ -73,16 +73,18 @@ function Rule(props: RulesPageProps & { readonly row: RuleRow }) {
   return (
     <details>
       <summary data-yoyo="row state-row">
-        <span data-yoyo="row-text">{m(categoryName(rule))}</span>
+        <span data-yoyo="row-text">
+          {m(categoryName(rule))}
+          {rule.hidden ? (
+            <small>
+              <T>Covered by the rule of this project</T>
+            </small>
+          ) : null}
+        </span>
         <span data-yoyo="row-state">{range === null ? null : m(range)}</span>
         <Chevron />
       </summary>
       <div data-yoyo="row-body flush">
-        {rule.hidden ? (
-          <p>
-            <T>Covered by the rule of this project</T>
-          </p>
-        ) : null}
         <Uses {...props} />
         {scope === "unknown" ? null : (
           <div data-yoyo="actions">
