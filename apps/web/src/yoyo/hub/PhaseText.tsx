@@ -12,7 +12,6 @@ import {
 export const PASSED_ON = msg("The hub passed it on. Waiting for the project to accept it.");
 const SENDING = msg("Sending…");
 const WAITING = msg("Sent. Waiting for the hub to record it.");
-const ALREADY_SENT = msg("An answer was already sent. Its text is in the conversation.");
 const REQUEST_SENT = msg("Sent. The hub's conversation has the details.");
 const MOVED = msg("The hub moved to another conversation before it recorded this answer.");
 const CLOSED = msg("This question was closed elsewhere.");
@@ -36,7 +35,7 @@ function textOf({ kind, phase }: Delivery): string | null {
     case "refused_now":
       return NOTHING_SENT;
     case "unknown":
-      return kind === "answer" && phase.canEnterAgain ? ALREADY_SENT : UNCLEAR;
+      return UNCLEAR;
     case "waiting":
       return (kind === "answer" || kind === "continue") && phase.passedOn
         ? PASSED_ON

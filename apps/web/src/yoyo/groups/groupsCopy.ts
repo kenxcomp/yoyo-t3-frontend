@@ -38,5 +38,5 @@ export const STAGE_LABELS: ReadonlyArray<string | Msg> = [
 
 export const RUNNING = msg({ context: "state of a task" })`Running`;
 export const FINISHED = msg({ context: "state of a task" })`Finished`;
-export const NEEDS_YOU = msg("Needs you");
+export const NEEDS_YOU = msg({ context: "state of a task" })`Needs you`;
 export const UNKNOWN = msg("Unknown");

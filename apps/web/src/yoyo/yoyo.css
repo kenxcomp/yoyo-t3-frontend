@@ -42,6 +42,7 @@
   font-size: 13px;
   line-height: 1.5;
   color: var(--yoyo-ink);
+  text-autospace: normal;
   -webkit-font-smoothing: antialiased;
 }
 [data-yoyo~="page"] :focus-visible {

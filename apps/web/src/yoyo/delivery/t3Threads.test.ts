@@ -6,21 +6,37 @@ import * as Effect from "effect/Effect";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { makeT3Threads, type LocalThread, type T3ThreadAccess } from "./t3Threads";
 
+const thread = {
+  runtimeMode: "approval-required",
+  interactionMode: "plan",
+  available: true,
+  waitsForUser: false,
+  busy: false,
+  messages: [],
+  runs: [],
+} satisfies LocalThread;
+
+it.effect("YD-10 reports a request that a closed connection interrupts as not confirmed", () =>
+  Effect.gen(function* () {
+    const port = makeT3Threads({
+      environmentId: () => EnvironmentId.make("interrupted-environment"),
+      canOperate: () => true,
+      readThread: () => Effect.succeed(thread),
+      startTurn: () => Effect.interrupt,
+    });
+    const error = yield* Effect.flip(
+      port.send({ threadId: "hub", commandId: "yoyo-c", messageId: "yoyo-m", text: "Yes." }),
+    );
+    expect(error._tag).toBe("MessageNotConfirmed");
+  }),
+);
+
 it.effect("YD-11 dispatches the full queued turn and preserves the thread's composer draft", () =>
   Effect.gen(function* () {
     const environmentId = EnvironmentId.make("draft-test-environment");
     const threadId = ThreadId.make("draft-test-thread");
     const threadRef = scopeThreadRef(environmentId, threadId);
     const store = useComposerDraftStore.getState();
-    const thread = {
-      runtimeMode: "approval-required",
-      interactionMode: "plan",
-      available: true,
-      waitsForUser: false,
-      busy: false,
-      messages: [],
-      runs: [],
-    } satisfies LocalThread;
     const calls: Array<Parameters<T3ThreadAccess["startTurn"]>[0]> = [];
     const port = makeT3Threads({
       environmentId: () => environmentId,

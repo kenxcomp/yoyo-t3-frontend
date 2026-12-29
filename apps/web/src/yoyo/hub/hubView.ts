@@ -49,9 +49,11 @@ const ANSWERED: ReadonlySet<Delivery["phase"]["status"]> = new Set([
 
 /** An answer is on its way, so the item asks for nothing now. */
 export const isAnswered = (item: HubItem, deliveries: ReadonlyMap<string, Delivery>): boolean => {
-  const delivery = deliveries.get(deliveryKey.answer(item));
+  const phase = deliveries.get(deliveryKey.answer(item))?.phase;
+  // T3 doesn't have the message, or can't say, so the answer can be entered again.
+  const isOffered = phase?.status === "unknown" && phase.canEnterAgain;
   return (
-    item.pendingReply !== null || (delivery !== undefined && ANSWERED.has(delivery.phase.status))
+    item.pendingReply !== null || (phase !== undefined && !isOffered && ANSWERED.has(phase.status))
   );
 };
 

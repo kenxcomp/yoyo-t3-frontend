@@ -7,6 +7,7 @@ import {
   type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 
 import {
@@ -66,7 +67,13 @@ const isOpenRun = ({ state }: LocalThread["runs"][number]) => state !== "ended";
 
 const startTurn = (access: T3ThreadAccess, target: Parameters<T3ThreadAccess["startTurn"]>[0]) =>
   // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- every error of T3 leaves the outcome open, and `sendFailure` reads what it proves
-  Effect.mapError(access.startTurn(target), (cause) => new MessageNotConfirmed({ cause }));
+  access.startTurn(target).pipe(
+    Effect.mapError((cause) => new MessageNotConfirmed({ cause })),
+    // T3 interrupts the request when the connection closes, and that is no answer either.
+    Effect.catchCauseIf(Cause.hasInterruptsOnly, () =>
+      Effect.fail(new MessageNotConfirmed({ cause: { name: "ConnectionClosed" } })),
+    ),
+  );
 
 /** The real port. No other file of the Yoyo page starts a turn. */
 export const makeT3Threads = (access: T3ThreadAccess): YoyoThreads["Service"] => ({
