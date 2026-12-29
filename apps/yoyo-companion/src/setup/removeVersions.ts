@@ -3,9 +3,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
-import { CONFIG_FILE_NAME } from "../CompanionConfig.ts";
+import { CONFIG_FILE_NAME, isOwnSettings } from "../CompanionConfig.ts";
 import { CompanionHost } from "../CompanionHost.ts";
-import { entryAt, TEMPORARY_SUFFIX } from "../files.ts";
+import { entryAt, readOwnFile, TEMPORARY_SUFFIX } from "../files.ts";
 import { installedPaths } from "../installedPaths.ts";
 import { onPath } from "./onPath.ts";
 import { isVersionId } from "./ownPaths.ts";
@@ -16,8 +16,8 @@ import { isRehearsal, removeRehearsedLinks } from "./SkillLinks.ts";
 const PYTHON_CACHE = "__pycache__";
 /** `<module>.<interpreter>.pyc`, and with a number at the end while Python writes it. */
 const CACHED_MODULE = /^([^.]+)\.[\w-]+(?:\.opt-[0-9a-z]+)?\.pyc(?:\.\d+)?$/u;
-/** The third and the fourth byte of each compiled file, whatever the version of Python is. */
-const CACHE_MAGIC = "\r\n";
+/** Magic, flags, and the time and size of the script, with four bytes each. */
+const CACHE_HEADER_BYTES = 16;
 /**
  * Removed at the end, so that an interrupted removal can start again from them: `<root>/setup` looks
  * for the bundle and then starts the setup file, and the manifest proves until the end that the
@@ -27,12 +27,13 @@ const KEPT_LONGEST = [CONFIG_FILE_NAME, BUNDLE_FILE_NAME, SETUP_FILE_NAME, MANIF
 
 interface VersionContent {
   readonly files: Array<string>;
+  readonly compiled: Array<string>;
   /** From the outside to the inside. */
   readonly folders: Array<string>;
   readonly foreign: Array<string>;
 }
 
-/** Whether Python made the file in a cache folder of this version from one of its scripts. */
+/** Whether Python made the file in a cache folder from the script that is beside that folder. */
 const isCompiled = Effect.fnUntraced(function* (
   folder: string,
   files: ReadonlySet<string>,
@@ -43,16 +44,21 @@ const isCompiled = Effect.fnUntraced(function* (
   const cache = path.dirname(relative);
   const module = CACHED_MODULE.exec(path.basename(relative))?.[1];
   if (path.basename(cache) !== PYTHON_CACHE || module === undefined) return false;
-  if (!files.has(path.join(path.dirname(cache), `${module}.py`))) return false;
+  const script = path.join(path.dirname(cache), `${module}.py`);
+  const source = files.has(script) ? yield* entryAt(path.join(folder, script)) : null;
+  if (source === null || Option.isNone(source.mtime)) return false;
   const start = yield* Effect.scoped(
     fileSystem
       .open(path.join(folder, relative), { flag: "r", noFollow: true })
-      .pipe(Effect.flatMap((file) => file.readAlloc(4))),
+      .pipe(Effect.flatMap((file) => file.readAlloc(CACHE_HEADER_BYTES))),
   );
-  return Option.match(start, {
-    onNone: () => true,
-    onSome: (bytes) => new TextDecoder("latin1").decode(bytes.subarray(2)) === CACHE_MAGIC,
-  });
+  if (Option.isNone(start) || start.value.length < CACHE_HEADER_BYTES) return false;
+  const header = new DataView(start.value.buffer, start.value.byteOffset, CACHE_HEADER_BYTES);
+  return (
+    header.getUint32(4, true) === 0 &&
+    header.getUint32(8, true) === Math.floor(source.mtime.value.getTime() / 1000) &&
+    header.getUint32(12, true) === Number(source.size)
+  );
 });
 
 /** Sorts what is in a version folder, without following a link. All paths are relative. */
@@ -63,7 +69,7 @@ const contentOf = Effect.fnUntraced(function* (
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const content: VersionContent = { files: [], folders: [], foreign: [] };
+  const content: VersionContent = { files: [], compiled: [], folders: [], foreign: [] };
   const waiting = [""];
   for (let at = waiting.shift(); at !== undefined; at = waiting.shift()) {
     const isCache = path.basename(at) === PYTHON_CACHE;
@@ -73,11 +79,10 @@ const contentOf = Effect.fnUntraced(function* (
         ? relative.slice(0, -TEMPORARY_SUFFIX.length)
         : relative;
       const isOurFolder = folders.has(relative) || (name === PYTHON_CACHE && !isCache);
-      if (
-        type === "File" &&
-        (files.has(relative) || files.has(written) || (yield* isCompiled(folder, files, relative)))
-      ) {
+      if (type === "File" && (files.has(relative) || files.has(written))) {
         content.files.push(relative);
+      } else if (type === "File" && (yield* isCompiled(folder, files, relative))) {
+        content.compiled.push(relative);
       } else if (type === "Directory" && isOurFolder) {
         content.folders.push(relative);
         waiting.push(relative);
@@ -113,12 +118,20 @@ const removeVersion = Effect.fn("RemoveVersions.one")(function* (folder: string,
     return (yield* removeOwnFolder(folder)).length > 0 ? [folder] : [];
   }
   const { files } = found.manifest;
+  // The one file that the manifest can't list, because it is written later.
+  const settings = yield* readOwnFile(path.join(folder, CONFIG_FILE_NAME), {
+    maxBytes: 64 * 1024,
+  }).pipe(Effect.orElseSucceed(() => null));
+  const written = [MANIFEST_FILE_NAME];
+  if (settings === null || isOwnSettings(settings)) written.push(CONFIG_FILE_NAME);
   const content = yield* contentOf(
     folder,
-    new Set([...files.map((file) => file.path), ...KEPT_LONGEST]),
+    new Set([...files.map((file) => file.path), ...written]),
     new Set(payloadFolders(files)),
   );
   const remove = (relative: string) => fileSystem.remove(path.join(folder, relative));
+  // Before the scripts that prove them.
+  for (const file of content.compiled) yield* remove(file);
   for (const file of content.files) if (!KEPT_LONGEST.includes(file)) yield* remove(file);
   for (const inner of content.folders.toReversed()) {
     if (!content.foreign.some((entry) => entry.startsWith(`${inner}/`))) yield* remove(inner);

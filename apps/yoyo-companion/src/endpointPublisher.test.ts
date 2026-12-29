@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The fixture inspects or creates files directly through the OS.
 import * as NodeFSP from "node:fs/promises";
@@ -22,6 +23,7 @@ import { temporaryHome } from "../testkit/home.ts";
 import { inbox } from "../testkit/inbox.ts";
 import * as DesktopFrontend from "./DesktopFrontend.ts";
 import * as EndpointPublisher from "./EndpointPublisher.ts";
+import { installedPaths } from "./installedPaths.ts";
 
 const read = (path: string) => Effect.promise(() => NodeFSP.readFile(path, "utf8"));
 const absent = (path: string) =>
@@ -110,6 +112,28 @@ it.effect("YC-14 folder moves and retraction preserve the foreign endpoint", () 
     yield* absent(aFile);
     yield* absent(bFile);
     expect(JSON.parse(yield* read(foreignFile))).toEqual(foreignValue);
+
+    // Something else at the place of the endpoint file stays.
+    const publish = EndpointPublisher.EndpointPublisher.pipe(
+      Effect.flatMap((publisher) => publisher.sync(value)),
+      Effect.provide(publisherLayer),
+    );
+    yield* Effect.promise(() => NodeFSP.writeFile(bFile, "my notes"));
+    expect(yield* Effect.exit(publish)).toMatchObject({ _tag: "Failure" });
+    expect(yield* read(bFile)).toBe("my notes");
+
+    // A record that is not ours stops both, so nothing replaces or removes it.
+    const { published } = installedPaths(
+      env.host,
+      yield* Path.Path.pipe(Effect.provide(env.layer)),
+    );
+    const notes = JSON.stringify({ path: `my/${ENDPOINT_FILE_NAME}`, thumbprint: "a".repeat(43) });
+    yield* Effect.promise(() => NodeFSP.writeFile(published, notes));
+    const retract = EndpointPublisher.retractEndpoint.pipe(Effect.provide(env.layer));
+    for (const action of [retract, publish]) {
+      expect(yield* Effect.exit(action)).toMatchObject({ _tag: "Failure" });
+      expect(yield* read(published)).toBe(notes);
+    }
   }),
 );
 

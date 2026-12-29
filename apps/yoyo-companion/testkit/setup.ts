@@ -149,7 +149,12 @@ const encodeManual = Schema.encodeSync(
 );
 const decodeSettings = Schema.decodeUnknownEffect(Schema.fromJsonString(CompanionSettings));
 
-export const MANUAL_BUNDLE = `export const label = "${LAUNCH_AGENT_LABEL}";\n`;
+export const MANUAL_BUNDLE = [
+  "#!/usr/bin/env node",
+  `const label = "${LAUNCH_AGENT_LABEL}";`,
+  `const host = "@t3tools/yoyo-companion/CompanionHost";`,
+  "",
+].join("\n");
 
 export const seedManual = Effect.fn("SetupFixture.seedManual")(function* (
   env: SetupFixture,

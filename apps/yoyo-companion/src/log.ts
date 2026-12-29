@@ -52,13 +52,12 @@ const LOG_LINE = new RegExp(
 );
 const READABLE_LOG = { maxBytes: 16 * LOG_LIMIT_BYTES };
 
-/** Whether each line of the file is one of ours. The last one can be cut. */
+/** Whether the file has only complete lines of ours. */
 export const isOwnLog = Effect.fnUntraced(function* (log: string) {
   const text = yield* readOwnFile(log, READABLE_LOG).pipe(Effect.orElseSucceed(() => null));
   if (text === null) return false;
   const lines = text.split("\n");
-  const rest = lines.pop() ?? "";
-  return lines.every((line) => LOG_LINE.test(line)) && /^[\w:. -]{0,80}$/u.test(rest);
+  return lines.pop() === "" && lines.every((line) => LOG_LINE.test(line));
 });
 
 const cutLog = Effect.fnUntraced(function* (log: string) {

@@ -27,11 +27,20 @@ export class CompanionConfig extends Context.Service<CompanionConfig, CompanionS
 const decodeSettings = Schema.decodeUnknownEffect(Schema.fromJsonString(CompanionSettings));
 export const encodeSettings = Schema.encodeSync(Schema.fromJsonString(CompanionSettings));
 
-const decodeManualSettings = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ ...CompanionSettings.fields, bridge: Schema.String })),
-);
+const AbsolutePath = Schema.String.check(Schema.isStartingWith("/"));
+const OwnSettings = Schema.Struct({ python: AbsolutePath, t3Home: AbsolutePath });
+const isOfKind = <S extends Schema.Decoder<unknown>>(kind: S) => {
+  const decode = Schema.decodeUnknownOption(Schema.fromJsonString(kind));
+  return (text: string) => Option.isSome(decode(text));
+};
+export const isOwnSettings = isOfKind(OwnSettings);
 /** The setup by hand also wrote where its bridge copy is. */
-export const isManualSettings = (text: string) => Option.isSome(decodeManualSettings(text));
+export const isManualSettings = isOfKind(
+  Schema.Struct({
+    ...OwnSettings.fields,
+    bridge: AbsolutePath.check(Schema.isEndingWith("/scripts/t3-native-bridge.py")),
+  }),
+);
 
 export class CompanionConfigError extends Schema.TaggedError<CompanionConfigError>()(
   "CompanionConfigError",

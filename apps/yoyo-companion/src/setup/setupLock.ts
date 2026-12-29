@@ -50,7 +50,11 @@ const acquire = Effect.fn("SetupLock.acquire")(function* () {
   });
   /** Moves the lock away and looks again, because another run can have replaced it meanwhile. */
   const clearStale = Effect.gen(function* () {
-    const found = yield* readLock(lock);
+    const found = yield* readOwnFile(lock, { maxBytes: 1024 });
+    // It can have come after the look of `requireOurs`.
+    if (found !== null && !isLockContent(found)) {
+      return yield* new SetupError({ reason: "foreign_file", subject: lock });
+    }
     if (found !== null && isHeld(found)) return yield* alreadyRunning;
     yield* fileSystem
       .rename(lock, own)

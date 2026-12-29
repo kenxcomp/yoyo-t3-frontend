@@ -1,4 +1,5 @@
 import { it } from "@effect/vitest";
+import { ENDPOINT_FILE_NAME } from "@t3tools/yoyo-link/companion";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -28,6 +29,7 @@ import {
 import { LaunchControl, LaunchControlError } from "../LaunchControl.ts";
 import { findYoyo } from "./findYoyo.ts";
 import { Setup } from "./Setup.ts";
+import { withSetupLock } from "./setupLock.ts";
 
 const snapshot = (path: string) => Effect.promise(() => listing(path));
 
@@ -296,10 +298,20 @@ it.live("YB-13 rejects a parallel setup and takes over a stale lock", () =>
     const shaped = JSON.stringify({ path: "my own", thumbprint: "notes" });
     for (const [file, text] of [
       [env.paths.published, shaped],
+      [NodePath.join(env.frontend, ENDPOINT_FILE_NAME), shaped],
+      [NodePath.join(env.paths.versions, env.payload.id, "config.json"), `{"python":"notes"}`],
       [env.paths.lock, "my own notes\n"],
     ] as const) {
       yield* put(file, text, 0o600);
+      const before = yield* snapshot(env.home);
       yield* refusal(env.install(), "foreign_file", file);
+      expect(yield* snapshot(env.home)).toEqual(before);
+      if (file === env.paths.lock) {
+        // As if it came after the first look.
+        const late = withSetupLock(Effect.void).pipe(Effect.provide(env.hostLayer()));
+        yield* refusal(late, "foreign_file", file);
+        expect(yield* snapshot(env.home)).toEqual(before);
+      }
       yield* remove(file);
     }
     yield* put(env.paths.lock, "90001\n", 0o600);

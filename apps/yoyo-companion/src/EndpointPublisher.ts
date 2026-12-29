@@ -21,6 +21,7 @@ import { CompanionHost } from "./CompanionHost.ts";
 import { DESKTOP_SETTINGS_FILE_NAME, DesktopFrontend, settingsFolder } from "./DesktopFrontend.ts";
 import {
   entryAt,
+  FileRefusedError,
   PRIVATE_FILE,
   PRIVATE_FOLDER,
   readOwnFile,
@@ -58,29 +59,37 @@ const SMALL_FILE = { maxBytes: 64 * 1024 };
 const ENDPOINT_FILE_MODE = 0o644;
 
 const PublishedRecord = Schema.Struct({
-  path: Schema.String.check(Schema.isEndingWith(`/${ENDPOINT_FILE_NAME}`)),
+  path: Schema.String.check(
+    Schema.isStartingWith("/"),
+    Schema.isEndingWith(`/${ENDPOINT_FILE_NAME}`),
+  ),
   /** SHA-256 in Base64url. */
   thumbprint: Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u)),
 });
 type PublishedRecord = typeof PublishedRecord.Type;
-const decodeRecord = Schema.decodeUnknownOption(Schema.fromJsonString(PublishedRecord));
-export const isPublishedRecord = (text: string) => Option.isSome(decodeRecord(text));
+const decodeRecord = Schema.decodeUnknownEffect(Schema.fromJsonString(PublishedRecord));
 const encodeRecord = Schema.encodeSync(Schema.fromJsonString(PublishedRecord));
 const decodeEndpoint = Schema.decodeUnknownOption(Schema.fromJsonString(EndpointFile));
 const encodeEndpoint = Schema.encodeSync(Schema.fromJsonString(EndpointFile));
 const decodeMarker = Schema.decodeUnknownOption(Schema.fromJsonString(FrontendMarker));
 
-const readRecord = Effect.fnUntraced(function* () {
+/** None if there is no file. Fails for one that is not ours, so that nobody replaces it. */
+export const readRecord = Effect.fnUntraced(function* () {
   const host = yield* CompanionHost;
   const path = yield* Path.Path;
   const text = yield* readOwnFile(installedPaths(host, path).published, SMALL_FILE);
-  return text === null ? Option.none() : decodeRecord(text);
+  return text === null ? Option.none() : Option.some(yield* decodeRecord(text));
 });
 
 /** The endpoint file at the path. Null for anything else, such as a link or a damaged file. */
 const readEndpointAt = Effect.fnUntraced(function* (path: string) {
   const text = yield* readOwnFile(path, SMALL_FILE).pipe(Effect.orElseSucceed(() => null));
   return text === null ? null : Option.getOrNull(decodeEndpoint(text));
+});
+
+/** Whether something else than an endpoint file of a helper is at the path. */
+export const isForeignEndpoint = Effect.fnUntraced(function* (path: string) {
+  return (yield* entryAt(path)) !== null && (yield* readEndpointAt(path)) === null;
 });
 
 /** Only a file that names the recorded key is ours. */
@@ -150,6 +159,10 @@ const make = Effect.gen(function* () {
         yield* removeFile(paths.published);
       }
       if (target === null) return;
+      // It stays, and the next run of the setup names it.
+      if (yield* isForeignEndpoint(target)) {
+        return yield* new FileRefusedError({ reason: "not_ours" });
+      }
       if (!isRecorded) {
         // The record comes first, so that a crash between the two writes leaves no unknown file.
         yield* fileSystem.makeDirectory(paths.support, { recursive: true, mode: PRIVATE_FOLDER });

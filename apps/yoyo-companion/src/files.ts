@@ -10,10 +10,10 @@ export const PRIVATE_FILE = 0o600;
 export const TEMPORARY_SUFFIX = ".yoyo-tmp";
 
 export class FileRefusedError extends Schema.TaggedError<FileRefusedError>()("FileRefusedError", {
-  reason: Schema.Literals(["not_a_file", "not_private", "too_large"]),
+  reason: Schema.Literals(["not_a_file", "not_ours", "not_private", "too_large"]),
 }) {
   override get message(): string {
-    return `A file was not read (${this.reason}).`;
+    return `A file was left alone (${this.reason}).`;
   }
 }
 

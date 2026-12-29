@@ -1,10 +1,13 @@
+import { ENDPOINT_FILE_NAME } from "@t3tools/yoyo-link/companion";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
-import { CONFIG_FILE_NAME, isManualSettings } from "../CompanionConfig.ts";
+import { CONFIG_FILE_NAME, isManualSettings, isOwnSettings } from "../CompanionConfig.ts";
 import { CompanionHost } from "../CompanionHost.ts";
-import { isPublishedRecord } from "../EndpointPublisher.ts";
+import { readFrontendSelection } from "../DesktopFrontend.ts";
+import { isForeignEndpoint, isFrontendFolder, readRecord } from "../EndpointPublisher.ts";
 import { entryAt, readOwnFile } from "../files.ts";
 import { installedPaths } from "../installedPaths.ts";
 import { isOurLaunchAgent, launchAgentBundle } from "../launchAgent.ts";
@@ -88,10 +91,15 @@ export const requireOurs = Effect.fn("Ownership.require")(function* () {
   if (setup !== null && !setup.startsWith(SETUP_FILE_START)) return yield* foreign(paths.setup);
   const lock = yield* onPath(paths.lock, readOwnFile(paths.lock, SMALL_FILE));
   if (lock !== null && !isLockContent(lock)) return yield* foreign(paths.lock);
-  const published = yield* onPath(paths.published, readOwnFile(paths.published, SMALL_FILE));
-  if (published !== null && !isPublishedRecord(published)) return yield* foreign(paths.published);
+  yield* readRecord().pipe(Effect.mapError(() => foreign(paths.published)));
   yield* readInstalledAgent();
 });
+
+/** A script that only talks about the helper has none of its internal names. */
+const isOurProgram = (text: string) =>
+  text.startsWith("#!/usr/bin/env node\n") &&
+  text.includes(`"${LAUNCH_AGENT_LABEL}"`) &&
+  text.includes(`"@t3tools/yoyo-companion/CompanionHost"`);
 
 /** The files of the setup by hand that are still what it wrote. */
 export const ownManualFiles = Effect.fn("Ownership.manualFiles")(function* () {
@@ -100,7 +108,7 @@ export const ownManualFiles = Effect.fn("Ownership.manualFiles")(function* () {
   const bundle = yield* read(paths.manualBundle);
   const settings = yield* read(paths.manualConfig);
   return [
-    ...(bundle?.includes(LAUNCH_AGENT_LABEL) ? [paths.manualBundle] : []),
+    ...(bundle !== null && isOurProgram(bundle) ? [paths.manualBundle] : []),
     ...(settings !== null && isManualSettings(settings) ? [paths.manualConfig] : []),
   ];
 });
@@ -123,7 +131,34 @@ export const requireOurVersion = Effect.fn("Ownership.requireVersion")(function*
   }
   const files = [...manifest.files.map((file) => file.path), MANIFEST_FILE_NAME, CONFIG_FILE_NAME];
   for (const name of files) yield* requireType(path.join(folder, name), "File");
+  const config = path.join(folder, CONFIG_FILE_NAME);
+  const settings = yield* onPath(config, readOwnFile(config, SMALL_FILE));
+  if (settings !== null && !isOwnSettings(settings)) return yield* foreign(config);
 });
+
+/** The same for the file that the helper writes into the selected frontend folder. */
+export const requireOurEndpoint = Effect.fn("Ownership.requireEndpoint")(function* (
+  t3Home: string,
+) {
+  const path = yield* Path.Path;
+  const directory = yield* readFrontendSelection(t3Home).pipe(
+    Effect.map((selection) => selection.directory),
+    Effect.orElseSucceed(() => null),
+  );
+  if (directory === null || !(yield* isFrontendFolder(directory))) return;
+  const at = path.join(directory, ENDPOINT_FILE_NAME);
+  if (yield* onPath(at, isForeignEndpoint(at))) return yield* foreign(at);
+});
+
+const Json = Schema.fromJsonString(Schema.Unknown);
+const decodeJson = Schema.decodeEffect(Json);
+const encodeJson = Schema.encodeSync(Json);
+/** JSON can spell a path in several ways. This is the one of `encodeJson`. */
+const respell = (text: string) =>
+  decodeJson(text).pipe(
+    Effect.map(encodeJson),
+    Effect.orElseSucceed(() => text),
+  );
 
 /** Hooks of an agent that run our scripts would fail in each of its sessions without them. */
 export const requireNoHooks = Effect.fn("Ownership.requireNoHooks")(function* () {
@@ -139,7 +174,9 @@ export const requireNoHooks = Effect.fn("Ownership.requireNoHooks")(function* ()
         .readFileString(file)
         .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(""))),
     );
-    if (roots.some((root) => text.includes(`${root}/versions/`))) {
+    const spelled = yield* respell(text);
+    const paths = roots.map((root) => `${root}/versions/`);
+    if (paths.some((at) => text.includes(at) || spelled.includes(encodeJson(at).slice(1, -1)))) {
       return yield* new SetupError({ reason: "hooks_in_use", subject: file });
     }
   }

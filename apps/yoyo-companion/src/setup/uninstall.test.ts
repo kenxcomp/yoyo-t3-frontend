@@ -3,12 +3,17 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The real Python compiles a script of the fixture.
+import * as NodeChildProcess from "node:child_process";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The bytes of a compiled file are changed.
+import * as NodeFSP from "node:fs/promises";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Fixture paths are shared with OS-level assertions.
 import * as NodePath from "node:path";
 import { expect } from "vite-plus/test";
 import { listing, realPackage } from "../../testkit/payload.ts";
 import { pythonStart, scriptAt, statusOf } from "../../testkit/pythonBridge.ts";
 import { absent, installedState, link, put, refusal, setupFixture } from "../../testkit/setup.ts";
+import { LAUNCH_AGENT_LABEL } from "../LaunchControl.ts";
 import * as Log from "../log.ts";
 import { uninstallSummary } from "./summary.ts";
 import { Setup } from "./Setup.ts";
@@ -59,46 +64,74 @@ it.live("YB-06 preserves foreign files, records and indirect links across repeat
   }),
 );
 
-it.live("YB-06 keeps files of others in folders and under names that setup uses itself", () =>
+it.live.each(["keep my notes", "2026-01-01T00:00:00.000Z started\nTODO call", "a\n"])(
+  "YB-06 keeps files of others in folders and under names that setup uses itself, log %j",
+  (log) =>
+    Effect.gen(function* () {
+      const env = yield* setupFixture();
+      yield* env.install();
+      const { versions, support, logs } = env.paths;
+      const scripts = NodePath.dirname(scriptAt(workflow(NodePath.join(versions, env.payload.id))));
+      const own = [
+        NodePath.join(versions, ".new-backup/notes"),
+        NodePath.join(versions, `.new-${env.payload.id}-abc124/manifest.json`),
+        NodePath.join(versions, `.new-${env.payload.id}-abc123/notes`),
+        NodePath.join(versions, ".new-skills-abc123/skills/notes"),
+        NodePath.join(scripts, "__pycache__/notes"),
+        NodePath.join(scripts, "__pycache__/notes.cpython-311.pyc"),
+        NodePath.join(scripts, "__pycache__/t3-native-bridge.cpython-312.pyc"),
+      ];
+      for (const file of own) yield* put(file, "keep me\n", 0o600);
+      // Each one looks like the file of ours that can be at its place.
+      const alike = [
+        [NodePath.join(support, "companion.mjs"), `#!/usr/bin/env node\n"${LAUNCH_AGENT_LABEL}"\n`],
+        [NodePath.join(support, "config.json"), `{"bridge":"a","python":"b","t3Home":"c"}`],
+        [NodePath.join(logs, "companion.log"), log],
+      ] as const;
+      for (const [file, text] of alike) yield* put(file, text, 0o600);
+      own.push(...alike.map(([file]) => file));
+      // Compiled for real, and the same file once more as if it came from another copy of the script.
+      const compiled = NodePath.join(scripts, "__pycache__/t3-native-bridge.cpython-311.pyc");
+      const copied = NodePath.join(scripts, "__pycache__/t3-native-bridge.cpython-310.pyc");
+      yield* Effect.promise(async () => {
+        const source = `${scripts}/t3-native-bridge.py`;
+        const code = "import py_compile, sys; py_compile.compile(sys.argv[1], sys.argv[2])";
+        NodeChildProcess.execFileSync("python3", ["-c", code, source, compiled]);
+        const bytes = await NodeFSP.readFile(compiled);
+        bytes.writeUInt32LE(bytes.readUInt32LE(8) - 1, 8);
+        await NodeFSP.writeFile(copied, bytes);
+      });
+      own.push(copied);
+      const kept = Effect.forEach(own, snapshot);
+      const before = yield* kept;
+      yield* env.install();
+      // What the helper does with its log when it starts.
+      yield* Log.logEvent("started").pipe(
+        Effect.provide(Log.layer.pipe(Layer.provide(env.hostLayer()))),
+      );
+      expect(yield* kept).toEqual(before);
+      const settings = NodePath.join(versions, env.payload.id, "config.json");
+      yield* put(settings, `{"python":"a","t3Home":"b"}`, 0o600);
+      own.push(settings);
+      const last = yield* kept;
+      const report = yield* env.uninstall;
+      expect(yield* kept).toEqual(last);
+      yield* absent(compiled);
+      yield* absent(scriptAt(workflow(NodePath.join(versions, env.payload.id))));
+      for (const file of own) {
+        expect(report.foreignFiles.some((named) => file.startsWith(named))).toBe(true);
+      }
+    }),
+);
+
+it.effect("YB-12 finds a hook whatever way JSON spells its path", () =>
   Effect.gen(function* () {
     const env = yield* setupFixture();
     yield* env.install();
-    const { versions, support, logs } = env.paths;
-    const scripts = NodePath.dirname(scriptAt(workflow(NodePath.join(versions, env.payload.id))));
-    const cached = NodePath.join(scripts, "__pycache__/t3-native-bridge.cpython-311.pyc");
-    const own = [
-      NodePath.join(versions, ".new-backup/notes"),
-      NodePath.join(versions, `.new-${env.payload.id}-abc124/manifest.json`),
-      NodePath.join(versions, `.new-${env.payload.id}-abc123/notes`),
-      NodePath.join(versions, ".new-skills-abc123/skills/notes"),
-      NodePath.join(scripts, "__pycache__/notes"),
-      NodePath.join(scripts, "__pycache__/notes.cpython-311.pyc"),
-      NodePath.join(scripts, "__pycache__/t3-native-bridge.cpython-312.pyc"),
-      NodePath.join(support, "companion.mjs"),
-      NodePath.join(logs, "companion.log"),
-    ];
-    // The second line of the log and the settings beside the program are of the kind that is ours.
-    const started = "2026-01-01T00:00:00.000Z started\n";
-    for (const file of own) yield* put(file, `2026-01-01T00:00:00Z keep me\n${started}`, 0o600);
-    const settings = { bridge: "bridge", python: env.python, t3Home: env.config.t3Home };
-    yield* put(env.paths.manualConfig, JSON.stringify(settings), 0o600);
-    yield* put(cached, "\u000b\u000c\r\nbytecode");
-    const kept = Effect.forEach(own, snapshot);
-    const before = yield* kept;
-    yield* env.install();
-    // What the helper does with its log when it starts.
-    yield* Log.logEvent("started").pipe(
-      Effect.provide(Log.layer.pipe(Layer.provide(env.hostLayer()))),
-    );
-    expect(yield* kept).toEqual(before);
-    const report = yield* env.uninstall;
-    expect(yield* kept).toEqual(before);
-    yield* absent(cached);
-    yield* absent(env.paths.manualConfig);
-    yield* absent(scriptAt(workflow(NodePath.join(versions, env.payload.id))));
-    for (const file of own) {
-      expect(report.foreignFiles.some((named) => file.startsWith(named))).toBe(true);
-    }
+    const file = NodePath.join(env.home, ".claude/settings.json");
+    const script = scriptAt(workflow(NodePath.join(env.paths.versions, env.payload.id)));
+    yield* put(file, JSON.stringify({ hooks: [script] }).replaceAll("/", "\\u002f"));
+    yield* refusal(env.uninstall, "hooks_in_use", file);
   }),
 );
 

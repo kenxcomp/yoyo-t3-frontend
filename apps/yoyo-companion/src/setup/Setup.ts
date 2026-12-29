@@ -19,6 +19,7 @@ import {
   ownManualFiles,
   readInstalledAgent,
   requireNoHooks,
+  requireOurEndpoint,
   requireOurs,
   requireOurVersion,
   versionOfSetupFile,
@@ -117,6 +118,7 @@ const install = Effect.fnUntraced(function* (input: Parameters<Setup["Service"][
       input.t3Home === undefined
         ? yield* configuredT3Home(agent?.version ?? null)
         : path.resolve(input.t3Home);
+    yield* requireOurEndpoint(t3Home);
     const versionFolder = yield* ensureVersion(payload);
     if (foreign === null) yield* rehearseInstallers(versionFolder);
 
