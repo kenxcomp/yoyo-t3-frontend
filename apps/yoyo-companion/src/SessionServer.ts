@@ -1,4 +1,4 @@
-import type { EndpointFile } from "@t3tools/yoyo-link/companion";
+import { type EndpointFile, HELPER_REVISION } from "@t3tools/yoyo-link/companion";
 import { generateSigningKey } from "@t3tools/yoyo-link/pairing";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -67,7 +67,9 @@ const make = Effect.gen(function* () {
     fork(connection.run.pipe(Effect.ensuring(Effect.sync(() => connections.delete(connection)))));
   }).pipe(Effect.mapError((cause) => new SessionServerError({ cause })));
 
-  return SessionServer.of({ endpoint: { schema: 1, port, publicKey: key.publicKey } });
+  return SessionServer.of({
+    endpoint: { schema: 1, port, publicKey: key.publicKey, helper: HELPER_REVISION },
+  });
 });
 
 export const layer: Layer.Layer<

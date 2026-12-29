@@ -5,7 +5,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-/** Every program that the companion starts answers with a few lines at most. */
+/** Nearly every program that the companion starts answers with a few lines at most. */
 const OUTPUT_LIMIT_BYTES = 64 * 1024;
 
 export class CommandError extends Schema.TaggedError<CommandError>()("CommandError", {
@@ -27,6 +27,7 @@ export interface CommandInput {
   readonly stdin?: string;
   readonly env?: Record<string, string>;
   readonly timeout: Duration.Input;
+  readonly maxOutputBytes?: number;
 }
 
 /** Runs one program to its end. An interruption or the time limit kills it. */
@@ -56,7 +57,7 @@ export const runCommand = Effect.fn("Companion.runCommand")(function* (input: Co
         () => ({ parts: [] as Array<Uint8Array>, bytes: 0 }),
         (state, chunk) => {
           const bytes = state.bytes + chunk.byteLength;
-          if (bytes > OUTPUT_LIMIT_BYTES) {
+          if (bytes > (input.maxOutputBytes ?? OUTPUT_LIMIT_BYTES)) {
             return Effect.fail(new CommandError({ program: input.program, stage: "output" }));
           }
           state.parts.push(chunk);

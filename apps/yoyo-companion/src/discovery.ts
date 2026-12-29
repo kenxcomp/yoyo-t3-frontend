@@ -38,12 +38,14 @@ const STATUS_LINE = JSON.stringify({ op: "status", version: 1 });
 /** Decode errors can hold the bearer, so no cause goes along. */
 const invalid = new BridgeUnavailable({ reason: "discovery_invalid" });
 
-const requirePrivateFolder = Effect.fnUntraced(function* (path: string, uid: number) {
+type BridgeHost = Pick<CompanionHost["Service"], "home" | "uid" | "shortSocketRoot">;
+
+const isPrivateFolder = Effect.fnUntraced(function* (path: string, uid: number) {
   const info = yield* entryAt(path).pipe(Effect.orElseSucceed(() => null));
-  if (info?.type !== "Directory" || !isPrivateTo(info, uid)) return yield* invalid;
+  return info?.type === "Directory" && isPrivateTo(info, uid);
 });
 
-const isSameInstance = (
+export const isSameInstance = (
   left: Pick<BridgeService, "instanceId" | "source" | "pid" | "port">,
   right: Pick<BridgeService, "instanceId" | "source" | "pid" | "port">,
 ) =>
@@ -53,47 +55,60 @@ const isSameInstance = (
   left.port === right.port;
 
 /**
- * Checks the private folder, the discovery record and the running service against each other and
- * against the reply of `start`. Only then is the bearer worth something.
+ * The record of the bridge that serves one T3 home. Null if there is none, or if anything about its
+ * private folder, the file or the place of the socket is not as the bridge makes it.
  */
-export const discoverBridge = Effect.fn("BridgeControl.discover")(function* (input: {
-  readonly host: Pick<CompanionHost["Service"], "home" | "uid" | "shortSocketRoot">;
+export const readBridgeRecord = Effect.fn("Discovery.readRecord")(function* (input: {
+  readonly host: BridgeHost;
   /** Canonical path of the T3 home. */
   readonly t3Home: string;
-  readonly started: BridgeService;
 }) {
   const path = yield* Path.Path;
   const { home, uid, shortSocketRoot } = input.host;
   const shortKey = sha256Hex(input.t3Home).slice(0, 16);
   const parent = path.join(home, ".config/t3-workflow/native-bridge");
   const folder = path.join(parent, shortKey);
-  yield* requirePrivateFolder(parent, uid);
-  yield* requirePrivateFolder(folder, uid);
+  if (!(yield* isPrivateFolder(parent, uid)) || !(yield* isPrivateFolder(folder, uid))) return null;
 
   const text = yield* readOwnFile(path.join(folder, "discovery.json"), {
     maxBytes: RECORD_LIMIT_BYTES,
     privateTo: uid,
   }).pipe(Effect.orElseSucceed(() => null));
-  const decoded = text === null ? Option.none() : decodeRecord(text);
-  if (Option.isNone(decoded)) return yield* invalid;
-  const record = decoded.value;
+  const record = text === null ? null : Option.getOrNull(decodeRecord(text));
 
   let expectedSocket = path.join(folder, "c.sock");
   if (Buffer.byteLength(expectedSocket) > SOCKET_PATH_LIMIT_BYTES) {
     const shortFolder = path.join(shortSocketRoot, `yoyo-nb-${uid}`);
-    yield* requirePrivateFolder(shortFolder, uid);
+    if (!(yield* isPrivateFolder(shortFolder, uid))) return null;
     expectedSocket = path.join(shortFolder, `${shortKey}.sock`);
   }
-  if (record.controlSocket !== expectedSocket || !isSameInstance(record, input.started)) {
-    return yield* invalid;
-  }
+  return record?.controlSocket === expectedSocket ? record : null;
+});
 
-  const status = yield* callControlSocket({
-    socketPath: record.controlSocket,
+export const readBridgeStatus = (controlSocket: string) =>
+  callControlSocket({
+    socketPath: controlSocket,
     line: STATUS_LINE,
     reply: StatusReply,
     timeout: "5 seconds",
-  }).pipe(Effect.mapError((cause) => new BridgeUnavailable({ reason: "bridge_failed", cause })));
+  });
+
+/**
+ * Checks the private folder, the discovery record and the running service against each other and
+ * against the reply of `start`. Only then is the bearer worth something.
+ */
+export const discoverBridge = Effect.fn("BridgeControl.discover")(function* (input: {
+  readonly host: BridgeHost;
+  /** Canonical path of the T3 home. */
+  readonly t3Home: string;
+  readonly started: BridgeService;
+}) {
+  const record = yield* readBridgeRecord(input);
+  if (record === null || !isSameInstance(record, input.started)) return yield* invalid;
+
+  const status = yield* readBridgeStatus(record.controlSocket).pipe(
+    Effect.mapError((cause) => new BridgeUnavailable({ reason: "bridge_failed", cause })),
+  );
   if (status.draining) return yield* new BridgeUnavailable({ reason: "bridge_failed" });
   const { service } = status;
   if (

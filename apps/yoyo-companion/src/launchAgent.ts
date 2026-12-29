@@ -48,11 +48,15 @@ export const renderLaunchAgent = (input: {
 };
 
 const LABEL = /<key>Label<\/key>\s*<string>([^<]*)<\/string>/u;
-const PROGRAM = /<key>ProgramArguments<\/key>\s*<array>\s*<string>([^<]*)<\/string>/u;
+const PROGRAM = /<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/u;
 
 export const isOurLaunchAgent = (plist: string) => LABEL.exec(plist)?.[1] === LAUNCH_AGENT_LABEL;
 
-export const launchAgentNode = (plist: string): string | null => {
-  const program = PROGRAM.exec(plist)?.[1];
-  return program === undefined ? null : unescapeXml(program);
+const argumentAt = (plist: string, index: number): string | null => {
+  const program = PROGRAM.exec(plist)?.[1] ?? "";
+  const text = [...program.matchAll(/<string>([^<]*)<\/string>/gu)][index]?.[1];
+  return text === undefined ? null : unescapeXml(text);
 };
+
+export const launchAgentNode = (plist: string) => argumentAt(plist, 0);
+export const launchAgentBundle = (plist: string) => argumentAt(plist, 1);

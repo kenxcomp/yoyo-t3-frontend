@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 import { runCommand } from "./command.ts";
 import { CompanionConfig } from "./CompanionConfig.ts";
 import { CompanionHost } from "./CompanionHost.ts";
-import { findYoyo } from "./setup/findYoyo.ts";
+import { BRIDGE_SCRIPT, findYoyo } from "./setup/findYoyo.ts";
 
 export class BridgeUnavailable extends Schema.TaggedError<BridgeUnavailable>()(
   "BridgeUnavailable",
@@ -22,8 +22,6 @@ export class BridgeUnavailable extends Schema.TaggedError<BridgeUnavailable>()(
     return `The bridge is not available (${this.reason}).`;
   }
 }
-
-const BRIDGE_SCRIPT = "scripts/t3-native-bridge.py";
 
 /** Runs the bridge's own `start` command. */
 export class BridgeStarter extends Context.Service<

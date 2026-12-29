@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 
 export const PRIVATE_FOLDER = 0o700;
 export const PRIVATE_FILE = 0o600;
-const TEMPORARY_SUFFIX = ".tmp";
+export const TEMPORARY_SUFFIX = ".tmp";
 
 export class FileRefusedError extends Schema.TaggedError<FileRefusedError>()("FileRefusedError", {
   reason: Schema.Literals(["not_a_file", "not_private", "too_large"]),
@@ -63,6 +63,24 @@ export const readOwnFile = Effect.fnUntraced(function* (
   return yield* Effect.scoped(read);
 });
 
+/** Writes a new file with exactly this mode, whatever the umask is, and waits until it is on disk. */
+export const writeNewFile = Effect.fnUntraced(function* (
+  path: string,
+  data: Uint8Array,
+  mode: number,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const isExact = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const file = yield* fileSystem.open(path, { flag: "wx", mode });
+      yield* file.writeAll(data);
+      yield* file.sync;
+      return ((yield* file.stat).mode & 0o777) === mode;
+    }),
+  );
+  if (!isExact) yield* fileSystem.chmod(path, mode);
+});
+
 /**
  * Replaces a file in one step, and never writes through a link. The temporary name is fixed, so
  * that the next write or `removeFile` takes away what a crash left.
@@ -75,15 +93,14 @@ export const writeFileAtomically = Effect.fnUntraced(function* (
   const fileSystem = yield* FileSystem.FileSystem;
   const temporary = `${path}${TEMPORARY_SUFFIX}`;
   yield* fileSystem.remove(temporary, { force: true });
-  yield* fileSystem
-    .writeFile(temporary, typeof data === "string" ? new TextEncoder().encode(data) : data, {
-      flag: "wx",
-      mode,
-    })
-    .pipe(
-      Effect.andThen(fileSystem.rename(temporary, path)),
-      Effect.onError(() => fileSystem.remove(temporary, { force: true }).pipe(Effect.ignore)),
-    );
+  yield* writeNewFile(
+    temporary,
+    typeof data === "string" ? new TextEncoder().encode(data) : data,
+    mode,
+  ).pipe(
+    Effect.andThen(fileSystem.rename(temporary, path)),
+    Effect.onError(() => fileSystem.remove(temporary, { force: true }).pipe(Effect.ignore)),
+  );
 });
 
 export const removeFile = Effect.fnUntraced(function* (path: string) {
