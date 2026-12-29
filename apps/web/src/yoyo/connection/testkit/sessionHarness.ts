@@ -25,6 +25,8 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 import { expect, vi } from "@effect/vitest";
 
+import { AttemptStore, AttemptStoreFailed } from "../../delivery/attempts";
+import { YoyoThreads } from "../../delivery/threads";
 import type { YoyoSessionState } from "../model";
 import { makeYoyoSession } from "../session";
 import { CompanionSocketClosed, YoyoLocalState, YoyoTransport } from "../transport";
@@ -254,7 +256,20 @@ export const harness = Effect.fn("SessionHarness.make")(function* () {
     contextChanges: Stream.never,
     facts: () => Effect.succeed({ catalog, runs: [] }),
   });
-  const session = yield* makeYoyoSession.pipe(Effect.provide(Layer.merge(transport, local)));
+  const threads = Layer.succeed(YoyoThreads, {
+    environmentId: Effect.succeed(null),
+    gate: () => Effect.succeed({ open: false, reason: "offline" } as const),
+    send: () => Effect.die("This test sends no message."),
+    find: () => Effect.succeed({ status: "unreadable" } as const),
+  });
+  const attemptStore = Layer.succeed(AttemptStore, {
+    all: Effect.succeed(new Map()),
+    update: () => Effect.fail(new AttemptStoreFailed({})),
+    remove: () => Effect.void,
+  });
+  const session = yield* makeYoyoSession.pipe(
+    Effect.provide(Layer.mergeAll(transport, local, threads, attemptStore)),
+  );
   const snapshots: YoyoSessionState[] = [];
   yield* SubscriptionRef.changes(session.state).pipe(
     Stream.runForEach((state) => Effect.sync(() => void snapshots.push(state))),

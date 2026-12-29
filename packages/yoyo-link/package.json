@@ -11,6 +11,14 @@
       "types": "./src/companion.ts",
       "import": "./src/companion.ts"
     },
+    "./groups": {
+      "types": "./src/groups.ts",
+      "import": "./src/groups.ts"
+    },
+    "./hub": {
+      "types": "./src/hub.ts",
+      "import": "./src/hub.ts"
+    },
     "./pairing": {
       "types": "./src/pairing.ts",
       "import": "./src/pairing.ts"

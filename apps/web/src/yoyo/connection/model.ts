@@ -1,5 +1,7 @@
 import type { BridgeCapability, BridgeContexts, BridgeStatus } from "@t3tools/yoyo-link/bridge";
 import type { UnavailableReason } from "@t3tools/yoyo-link/companion";
+import type { BridgeGroups } from "@t3tools/yoyo-link/groups";
+import type { BridgeHub } from "@t3tools/yoyo-link/hub";
 
 export type ApprovalStep =
   | "queued"
@@ -32,6 +34,20 @@ export interface YoyoHubSummary {
   readonly status: BridgeStatus;
   /** Null if the hub could not be read. */
   readonly registration: "never" | "active" | "retired" | null;
+  /**
+   * All pages as one. Null if they could not be decoded. A damaged hub has data too, with its
+   * `groupDecisions` and the registration `never`, so `status` decides what it means.
+   */
+  readonly data: BridgeHub | null;
+  /** False if a page is missing. A row that is not there then proves nothing. */
+  readonly complete: boolean;
+}
+
+export interface YoyoGroupsSummary {
+  /** The envelope status of `GET /v1/groups`. */
+  readonly status: BridgeStatus;
+  readonly data: BridgeGroups | null;
+  readonly complete: boolean;
 }
 
 export interface YoyoConnectionView {
@@ -39,6 +55,8 @@ export interface YoyoConnectionView {
   readonly capability: BridgeCapability;
   readonly contexts: BridgeContexts;
   readonly hub: YoyoHubSummary;
+  /** Null until they were read once from this bridge instance. */
+  readonly groups: YoyoGroupsSummary | null;
   readonly facts: "pending" | "published" | "unavailable";
 }
 

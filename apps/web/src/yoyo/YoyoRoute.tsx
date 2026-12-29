@@ -14,10 +14,36 @@ import { readProjects, useServerConfigs } from "../state/entities";
 import { localEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { useUiStateStore } from "../uiStateStore";
 import type { YoyoSessionState } from "./connection/model";
+import { MODULE_START, type ModuleContext } from "./modulePlace";
 import { openHubDraft, showMissingProject } from "./openHubDraft";
 import { useYoyoSupported } from "./useYoyoSupported";
 import { YoyoPage } from "./YoyoPage";
 
+const NOT_BUILT = {
+  status: "refused",
+  reason: "no_answer",
+  detail: null,
+  conversation: null,
+} as const;
+/** Stands in until the route connects the modules to the session. */
+const NO_MODULES: ModuleContext = {
+  place: MODULE_START,
+  deliveries: new Map(),
+  hubWorking: false,
+  threadTitle: () => null,
+  repositoryName: () => null,
+  actions: {
+    go: () => {},
+    openConversation: () => {},
+    refresh: () => {},
+    prepareAnswer: async () => NOT_BUILT,
+    submit: async () => NOT_BUILT,
+    checkAgain: async () => NOT_BUILT,
+    lookAgain: () => {},
+    lookAtCleanup: async () => NOT_BUILT,
+    startCleanup: async () => {},
+  },
+};
 const STARTING: YoyoSessionState = { status: "starting" };
 
 export interface YoyoRouteConnection {
@@ -100,6 +126,7 @@ export function YoyoRoute({ connection }: { readonly connection: YoyoRouteConnec
       supported={supported || versionPending}
       state={supported ? connection.state : versionPending ? STARTING : null}
       view={view}
+      modules={NO_MODULES}
       actions={{
         selectView: (next) => void navigate({ to: "/yoyo", search: { view: next } }),
         askAgain: connection.askAgain,

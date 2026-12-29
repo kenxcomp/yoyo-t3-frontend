@@ -1,9 +1,11 @@
-import { isHubFirstUse, type YoyoSessionState } from "./connection/model";
+import type { YoyoSessionState } from "./connection/model";
+import { GroupsModule } from "./groups/GroupsModule";
+import { HubModule } from "./hub/HubModule";
+import type { ModuleContext } from "./modulePlace";
 import type { YoyoModule } from "./shell/modules";
 import { YoyoShell } from "./shell/YoyoShell";
 import { ApprovalState } from "./states/ApprovalState";
 import { ConnectingState, StartingState } from "./states/ConnectingState";
-import { FirstUseState } from "./states/FirstUseState";
 import { ModuleState } from "./states/ModuleState";
 import { OfflineState } from "./states/OfflineState";
 import { OlderT3State } from "./states/OlderT3State";
@@ -15,6 +17,8 @@ export interface YoyoPageProps {
   /** Null while the page is not supported, because no session exists then. */
   readonly state: YoyoSessionState | null;
   readonly view: YoyoModule;
+  /** What the hub and the groups need beside the state of the session. */
+  readonly modules: ModuleContext;
   readonly actions: {
     readonly selectView: (view: YoyoModule) => void;
     readonly askAgain: () => void;
@@ -25,7 +29,7 @@ export interface YoyoPageProps {
 }
 
 /** The whole page from its state. The route connects it to the session. */
-export function YoyoPage({ supported, state, view, actions }: YoyoPageProps) {
+export function YoyoPage({ supported, state, view, modules, actions }: YoyoPageProps) {
   const connected = supported ? state : null;
   return (
     <YoyoShell
@@ -35,7 +39,7 @@ export function YoyoPage({ supported, state, view, actions }: YoyoPageProps) {
       {connected === null ? (
         <OlderT3State backToApp={actions.backToApp} />
       ) : (
-        <SessionState state={connected} view={view} actions={actions} />
+        <SessionState state={connected} view={view} modules={modules} actions={actions} />
       )}
     </YoyoShell>
   );
@@ -44,8 +48,9 @@ export function YoyoPage({ supported, state, view, actions }: YoyoPageProps) {
 function SessionState({
   state,
   view,
+  modules,
   actions,
-}: Pick<YoyoPageProps, "view" | "actions"> & { readonly state: YoyoSessionState }) {
+}: Pick<YoyoPageProps, "view" | "modules" | "actions"> & { readonly state: YoyoSessionState }) {
   switch (state.status) {
     case "starting":
       return <StartingState />;
@@ -71,10 +76,19 @@ function SessionState({
       );
     case "ready":
     case "reconnecting":
-      return view === "hub" && isHubFirstUse(state.view.hub) ? (
-        <FirstUseState turnOnHub={actions.turnOnHub} />
-      ) : (
-        <ModuleState key={view} view={view} hub={state.view.hub} />
-      );
+      if (view === "hub") {
+        return <HubModule {...modules} hub={state.view.hub} turnOnHub={actions.turnOnHub} />;
+      }
+      if (view === "groups") {
+        return (
+          <GroupsModule
+            {...modules}
+            groups={state.view.groups}
+            hub={state.view.hub}
+            turnOnHub={actions.turnOnHub}
+          />
+        );
+      }
+      return <ModuleState key={view} view={view} />;
   }
 }

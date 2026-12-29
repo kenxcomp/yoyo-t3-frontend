@@ -9,6 +9,8 @@ import { useEffect, useState } from "react";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
+import * as BrowserAttempts from "../delivery/browserAttempts";
+import * as T3ThreadAccess from "../delivery/t3ThreadAccess";
 import * as BrowserTransport from "./browserTransport";
 import * as LocalState from "./localState";
 import type { YoyoSessionState } from "./model";
@@ -38,7 +40,17 @@ const keepSession = Effect.gen(function* () {
       Effect.sync(() => appAtomRegistry.set(yoyoSessionStateAtom, state)),
     ),
   );
-}).pipe(Effect.provide(Layer.merge(BrowserTransport.layer, LocalState.layer)), Effect.scoped);
+}).pipe(
+  Effect.provide(
+    Layer.mergeAll(
+      BrowserTransport.layer,
+      LocalState.layer,
+      T3ThreadAccess.layer,
+      BrowserAttempts.layer,
+    ),
+  ),
+  Effect.scoped,
+);
 
 /** Yoyo's first use makes the session. It then lives until the renderer ends. */
 const inSession = <A, E>(run: (session: YoyoSession) => Effect.Effect<A, E>): Promise<A> => {

@@ -5,6 +5,11 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import type * as SubscriptionRef from "effect/SubscriptionRef";
 
+import type { AttemptStore } from "../delivery/attempts";
+import { type Deliveries, makeDeliveries } from "../delivery/deliveries";
+import type { YoyoThreads } from "../delivery/threads";
+import type { WrapUp } from "../groups/wrapUp";
+import type { ConversationTarget } from "../modulePlace";
 import { postFacts, readEnableInstruction, readHub, readOperation } from "./bridgeRoutes";
 import { encodeYoyoFacts } from "./facts";
 import type { YoyoConnectionView, YoyoSessionState } from "./model";
@@ -24,6 +29,16 @@ export interface YoyoSession {
   /** Ends the pairing and all retries, because the window goes away. */
   readonly release: Effect.Effect<void>;
   readonly refreshHub: Effect.Effect<void>;
+  readonly refreshGroups: Effect.Effect<void>;
+  /**
+   * The module that the user sees. It is read at once and then every 15 seconds. Null while the
+   * page is closed or hidden. Only a waiting delivery then still reads.
+   */
+  readonly watchModule: (module: "hub" | "groups" | null) => Effect.Effect<void>;
+  /** The T3 link or thread ID behind a target, from the bridge for an item, a request or the hub. */
+  readonly conversationOf: (target: ConversationTarget) => Effect.Effect<string, YoyoRequestError>;
+  readonly deliveries: Deliveries;
+  readonly wrapUp: WrapUp;
   /** The text that turns the hub on. The bridge changes nothing. */
   readonly enableInstruction: Effect.Effect<string, YoyoRequestError>;
   readonly publishFacts: (target: {
@@ -52,7 +67,7 @@ const lastKnownThread = (view: YoyoConnectionView, sent: YoyoContexts) => {
 export const makeYoyoSession: Effect.Effect<
   YoyoSession,
   never,
-  YoyoTransport | YoyoLocalState | Scope.Scope
+  YoyoTransport | YoyoLocalState | YoyoThreads | AttemptStore | Scope.Scope
 > = Effect.gen(function* () {
   const local = yield* YoyoLocalState;
 
@@ -94,7 +109,23 @@ export const makeYoyoSession: Effect.Effect<
     Effect.forkScoped,
   );
 
+  const deliveries = yield* makeDeliveries;
+
   return {
+    refreshGroups: Effect.void,
+    watchModule: () => Effect.void,
+    conversationOf: () => Effect.fail(new YoyoRequestError({ reason: "not_connected" })),
+    deliveries,
+    wrapUp: {
+      look: () =>
+        Effect.succeed({
+          status: "refused",
+          reason: "no_answer",
+          detail: null,
+          conversation: null,
+        }),
+      start: () => Effect.void,
+    },
     state: connection.state,
     setPageOpen: connection.setPageOpen,
     askAgain: connection.askAgain,

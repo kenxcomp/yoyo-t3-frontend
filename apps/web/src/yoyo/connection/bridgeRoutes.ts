@@ -50,7 +50,12 @@ export const readContexts = Effect.fnUntraced(function* (bridge: BridgeConnectio
 
 /** Only a lost connection is an error here. An unreadable hub is a summary like any other. */
 export const readHub = Effect.fnUntraced(function* (bridge: BridgeConnection) {
-  const unreadable: YoyoHubSummary = { status: "error", registration: null };
+  const unreadable: YoyoHubSummary = {
+    status: "error",
+    registration: null,
+    data: null,
+    complete: false,
+  };
   const envelope = yield* bridge.request({ method: "GET", path: "/v1/hub" }).pipe(
     Effect.catchIf(
       (error) => error.reason === "invalid_response",
@@ -62,7 +67,12 @@ export const readHub = Effect.fnUntraced(function* (bridge: BridgeConnection) {
     Effect.map((data) => data.registration.status),
     Effect.orElseSucceed(() => null),
   );
-  return { status: envelope.status, registration } satisfies YoyoHubSummary;
+  return {
+    status: envelope.status,
+    registration,
+    data: null,
+    complete: false,
+  } satisfies YoyoHubSummary;
 });
 
 export const postFacts = (bridge: BridgeConnection, body: string) =>

@@ -7,6 +7,7 @@ import { act, render } from "../../test/render";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { createNewThreadHandler } from "../hooks/useHandleNewThread";
 import { bridgeContexts, capability, service } from "./connection/testkit/fixtures";
+import { MODULE_START, type ModuleContext } from "./modulePlace";
 import { openHubDraft } from "./openHubDraft";
 import { YoyoPage, type YoyoPageProps } from "./YoyoPage";
 
@@ -20,11 +21,37 @@ function actions(): YoyoPageProps["actions"] {
   };
 }
 
+const refused = {
+  status: "refused",
+  reason: "no_answer",
+  detail: null,
+  conversation: null,
+} as const;
+const modules: ModuleContext = {
+  place: MODULE_START,
+  deliveries: new Map(),
+  hubWorking: false,
+  threadTitle: () => null,
+  repositoryName: () => null,
+  actions: {
+    go: () => {},
+    openConversation: () => {},
+    refresh: () => {},
+    prepareAnswer: async () => refused,
+    submit: async () => refused,
+    checkAgain: async () => refused,
+    lookAgain: () => {},
+    lookAtCleanup: async () => refused,
+    startCleanup: async () => {},
+  },
+};
+
 const readyView = {
   instanceId: service.instanceId,
   capability,
   contexts: bridgeContexts(service.instanceId),
-  hub: { status: "missing", registration: "never" },
+  hub: { status: "missing", registration: "never", data: null, complete: true },
+  groups: null,
   facts: "published",
 } as const;
 
@@ -47,6 +74,7 @@ it("YP-01 puts the first-use instruction in a new draft and leaves the user's dr
     <YoyoPage
       supported
       view="hub"
+      modules={modules}
       state={{ status: "ready", view: readyView }}
       actions={{ ...actions(), turnOnHub: run }}
     />,
@@ -105,6 +133,7 @@ it.each([
     <YoyoPage
       supported
       view="hub"
+      modules={modules}
       state={{ status: "approval", step, code: "Q5M9-8TK3" }}
       actions={handlers}
     />,
@@ -126,6 +155,7 @@ it("YP-01 offers retry and Back after a refused approval", async () => {
     <YoyoPage
       supported
       view="hub"
+      modules={modules}
       state={{ status: "approval", step: "declined", code: null }}
       actions={handlers}
     />,
@@ -145,6 +175,7 @@ it("YP-01 shows disconnected copy and actions without module navigation", async 
     <YoyoPage
       supported
       view="hub"
+      modules={modules}
       state={{ status: "offline", since: 1_800_000_000_000, reason: "companion_missing" }}
       actions={handlers}
     />,
@@ -176,7 +207,7 @@ it("YP-01 shows disconnected copy and actions without module navigation", async 
 it("YP-01 shows the minimum T3 version and Back without module navigation", async () => {
   const handlers = actions();
   await using screen = await render(
-    <YoyoPage supported={false} view="hub" state={null} actions={handlers} />,
+    <YoyoPage supported={false} view="hub" modules={modules} state={null} actions={handlers} />,
   );
   expect(
     screen
@@ -198,7 +229,8 @@ it.each(["damaged", "busy", "error"] as const)(
       <YoyoPage
         supported
         view="hub"
-        state={{ status: "ready", view: { ...readyView, hub: { status, registration: "never" } } }}
+        modules={modules}
+        state={{ status: "ready", view: { ...readyView, hub: { ...readyView.hub, status } } }}
         actions={actions()}
       />,
     );

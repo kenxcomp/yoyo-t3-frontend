@@ -1,0 +1,1758 @@
+{
+  "chat-link": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": null,
+    "data": {
+      "instruction": {
+        "kind": "openThread",
+        "threadId": "lead",
+        "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+        "text": null
+      },
+      "completion": null
+    },
+    "nextCursor": null
+  },
+  "continue-instruction": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": null,
+    "data": {
+      "instruction": {
+        "kind": "compose",
+        "threadId": "mcp:launch:kerrigan",
+        "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:kerrigan)",
+        "text": "Kerrigan #2 r1 [2:1, epoch 0-1] — For my request I choose offer 1."
+      },
+      "completion": {
+        "module": "hub",
+        "version": "2:1",
+        "expects": "request_progress"
+      }
+    },
+    "nextCursor": null
+  },
+  "groups-missing": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "missing",
+    "revision": "sample-revision",
+    "data": {
+      "groups": [],
+      "focus": null,
+      "problems": []
+    },
+    "nextCursor": null
+  },
+  "groups": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": "sample-revision",
+    "data": {
+      "groups": [
+        {
+          "repositoryId": "66666666666666666666666666666666",
+          "repository": "repo",
+          "groupId": "g-sample-7",
+          "project": "project-1",
+          "branch": "main",
+          "stream": "",
+          "status": "active",
+          "leadThreadId": "lead",
+          "link": "lead",
+          "decisions": [
+            {
+              "decisionId": "choose-format",
+              "taskId": "asking",
+              "options": ["First", "Second"],
+              "recommendation": "First",
+              "createdAt": "2026-12-29T03:09:46Z",
+              "hubItem": null
+            }
+          ],
+          "tasks": [
+            {
+              "taskId": "asking",
+              "workerThreadId": "asking-worker",
+              "phase": "unknown",
+              "state": "needs_user",
+              "reason": {
+                "code": "decision_open",
+                "text": "A decision of the user is open."
+              },
+              "steps": [
+                {
+                  "name": "plan",
+                  "state": "unknown"
+                },
+                {
+                  "name": "implement",
+                  "state": "unknown"
+                },
+                {
+                  "name": "review",
+                  "state": "unknown"
+                },
+                {
+                  "name": "deliver",
+                  "state": "unknown"
+                }
+              ],
+              "branch": "feat/task",
+              "commit": null,
+              "runId": null,
+              "pr": {
+                "url": null,
+                "state": "unknown"
+              },
+              "finished": false,
+              "settle": {
+                "available": false,
+                "reason": "task_unfinished"
+              }
+            },
+            {
+              "taskId": "running",
+              "workerThreadId": "running-worker",
+              "phase": "unknown",
+              "state": "waiting",
+              "reason": {
+                "code": "command_held",
+                "text": "A command is on hold."
+              },
+              "steps": [
+                {
+                  "name": "plan",
+                  "state": "unknown"
+                },
+                {
+                  "name": "implement",
+                  "state": "unknown"
+                },
+                {
+                  "name": "review",
+                  "state": "unknown"
+                },
+                {
+                  "name": "deliver",
+                  "state": "unknown"
+                }
+              ],
+              "branch": "feat/task",
+              "commit": null,
+              "runId": null,
+              "pr": {
+                "url": null,
+                "state": "unknown"
+              },
+              "finished": false,
+              "settle": {
+                "available": false,
+                "reason": "task_unfinished"
+              }
+            },
+            {
+              "taskId": "task",
+              "workerThreadId": "worker",
+              "phase": "deliver",
+              "state": "done",
+              "reason": {
+                "code": "finished",
+                "text": "The task is finished."
+              },
+              "steps": [
+                {
+                  "name": "plan",
+                  "state": "done"
+                },
+                {
+                  "name": "implement",
+                  "state": "done"
+                },
+                {
+                  "name": "review",
+                  "state": "done"
+                },
+                {
+                  "name": "deliver",
+                  "state": "done"
+                }
+              ],
+              "branch": "feat/task",
+              "commit": null,
+              "runId": null,
+              "pr": {
+                "url": null,
+                "state": "unknown"
+              },
+              "finished": true,
+              "settle": {
+                "available": true,
+                "reason": null
+              }
+            },
+            {
+              "taskId": "unproven",
+              "workerThreadId": "unproven-worker",
+              "phase": "deliver",
+              "state": "done",
+              "reason": {
+                "code": "finished",
+                "text": "The task is finished."
+              },
+              "steps": [
+                {
+                  "name": "plan",
+                  "state": "done"
+                },
+                {
+                  "name": "implement",
+                  "state": "done"
+                },
+                {
+                  "name": "review",
+                  "state": "done"
+                },
+                {
+                  "name": "deliver",
+                  "state": "done"
+                }
+              ],
+              "branch": "feat/task",
+              "commit": null,
+              "runId": null,
+              "pr": {
+                "url": null,
+                "state": "unknown"
+              },
+              "finished": true,
+              "settle": {
+                "available": true,
+                "reason": null
+              }
+            }
+          ]
+        }
+      ],
+      "focus": {
+        "repositoryId": "66666666666666666666666666666666",
+        "groupId": "g-sample-7",
+        "taskId": "asking",
+        "decisionId": "choose-format"
+      },
+      "problems": []
+    },
+    "nextCursor": null
+  },
+  "hub-applied": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": "sample-revision",
+    "data": {
+      "registration": {
+        "status": "active",
+        "threadId": "mcp:launch:kerrigan",
+        "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:kerrigan)",
+        "epoch": "0-1"
+      },
+      "active": {
+        "label": "#2",
+        "version": "2:1",
+        "rev": 1,
+        "state": "open",
+        "kind": "interview",
+        "event": null,
+        "repository": "repo",
+        "project": "project-a",
+        "groupId": "g-sample-9",
+        "branch": "main",
+        "stream": "",
+        "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+        "summary": "Merge the refund fix?",
+        "options": ["Merge into main", "Not yet"],
+        "recommendation": null,
+        "links": [],
+        "strict": true,
+        "listed": false,
+        "interaction": {
+          "mode": "answer",
+          "reason": null
+        },
+        "pendingReply": null,
+        "createdAt": 1798513797.822448
+      },
+      "historyComplete": true,
+      "bus": [
+        {
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "open": 3
+        }
+      ],
+      "queue": [
+        {
+          "label": "#3",
+          "version": "3:1",
+          "rev": 1,
+          "state": "open",
+          "kind": "interview",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Pick one of the icon sets.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "chat",
+            "reason": "marked"
+          },
+          "pendingReply": null,
+          "createdAt": 1798513798.42339
+        },
+        {
+          "label": "#4",
+          "version": "4:1",
+          "rev": 1,
+          "state": "open",
+          "kind": "blocker",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "The store login has expired.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "chat",
+            "reason": "unclear"
+          },
+          "pendingReply": null,
+          "createdAt": 1798513798.803278
+        }
+      ],
+      "claimed": [],
+      "info": [
+        {
+          "label": "#5",
+          "version": "5:1",
+          "rev": 1,
+          "state": "info",
+          "kind": "notice",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "The dependency update has started.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "answer",
+            "reason": null
+          },
+          "pendingReply": null,
+          "createdAt": 1798513799.178873
+        }
+      ],
+      "requests": [],
+      "today": [
+        {
+          "label": "#1",
+          "kind": "reply",
+          "reason": "applied",
+          "endedAt": 1798513800.062151,
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Use JSON"
+        },
+        {
+          "label": "#1",
+          "kind": "item",
+          "reason": "applied",
+          "endedAt": 1798513800.062148,
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Clear the field after a wrong code?\nMost people mistype one character."
+        }
+      ],
+      "groupDecisions": [],
+      "problems": []
+    },
+    "nextCursor": null
+  },
+  "hub-claimed": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": "sample-revision",
+    "data": {
+      "registration": {
+        "status": "active",
+        "threadId": "mcp:launch:kerrigan",
+        "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:kerrigan)",
+        "epoch": "0-1"
+      },
+      "active": {
+        "label": "#2",
+        "version": "2:1",
+        "rev": 1,
+        "state": "open",
+        "kind": "interview",
+        "event": null,
+        "repository": "repo",
+        "project": "project-a",
+        "groupId": "g-sample-9",
+        "branch": "main",
+        "stream": "",
+        "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+        "summary": "Merge the refund fix?",
+        "options": ["Merge into main", "Not yet"],
+        "recommendation": null,
+        "links": [],
+        "strict": true,
+        "listed": false,
+        "interaction": {
+          "mode": "answer",
+          "reason": null
+        },
+        "pendingReply": null,
+        "createdAt": 1798513797.822448
+      },
+      "historyComplete": true,
+      "bus": [
+        {
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "open": 3
+        }
+      ],
+      "queue": [
+        {
+          "label": "#3",
+          "version": "3:1",
+          "rev": 1,
+          "state": "open",
+          "kind": "interview",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Pick one of the icon sets.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "chat",
+            "reason": "marked"
+          },
+          "pendingReply": null,
+          "createdAt": 1798513798.42339
+        },
+        {
+          "label": "#4",
+          "version": "4:1",
+          "rev": 1,
+          "state": "open",
+          "kind": "blocker",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "The store login has expired.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "chat",
+            "reason": "unclear"
+          },
+          "pendingReply": null,
+          "createdAt": 1798513798.803278
+        }
+      ],
+      "claimed": [
+        {
+          "label": "#1",
+          "version": "1:1",
+          "rev": 1,
+          "state": "claimed",
+          "kind": "interview",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Clear the field after a wrong code?\nMost people mistype one character.",
+          "options": ["Keep the text and mark the error", "Clear it"],
+          "recommendation": "Keep the text and mark the error. It is the quickest to fix.",
+          "links": ["https://example.invalid/replay"],
+          "strict": false,
+          "listed": true,
+          "interaction": {
+            "mode": "answer",
+            "reason": null
+          },
+          "pendingReply": null,
+          "createdAt": 1798513797.146764
+        }
+      ],
+      "info": [
+        {
+          "label": "#5",
+          "version": "5:1",
+          "rev": 1,
+          "state": "info",
+          "kind": "notice",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "The dependency update has started.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "answer",
+            "reason": null
+          },
+          "pendingReply": null,
+          "createdAt": 1798513799.178873
+        }
+      ],
+      "requests": [],
+      "today": [],
+      "groupDecisions": [],
+      "problems": []
+    },
+    "nextCursor": null
+  },
+  "hub-damaged": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "damaged",
+    "revision": null,
+    "data": {
+      "registration": {
+        "status": "never",
+        "threadId": null,
+        "link": null,
+        "epoch": null
+      },
+      "active": null,
+      "historyComplete": true,
+      "bus": [],
+      "queue": [],
+      "claimed": [],
+      "info": [],
+      "requests": [],
+      "today": [],
+      "groupDecisions": [],
+      "problems": []
+    },
+    "nextCursor": null
+  },
+  "hub-empty": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "empty",
+    "revision": "sample-revision",
+    "data": {
+      "registration": {
+        "status": "active",
+        "threadId": "mcp:launch:kerrigan",
+        "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:kerrigan)",
+        "epoch": "0-1"
+      },
+      "active": null,
+      "historyComplete": true,
+      "bus": [],
+      "queue": [],
+      "claimed": [],
+      "info": [],
+      "requests": [],
+      "today": [],
+      "groupDecisions": [],
+      "problems": []
+    },
+    "nextCursor": null
+  },
+  "hub-open": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": "sample-revision",
+    "data": {
+      "registration": {
+        "status": "active",
+        "threadId": "mcp:launch:kerrigan",
+        "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:kerrigan)",
+        "epoch": "0-1"
+      },
+      "active": {
+        "label": "#1",
+        "version": "1:1",
+        "rev": 1,
+        "state": "open",
+        "kind": "interview",
+        "event": null,
+        "repository": "repo",
+        "project": "project-a",
+        "groupId": "g-sample-9",
+        "branch": "main",
+        "stream": "",
+        "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+        "summary": "Clear the field after a wrong code?\nMost people mistype one character.",
+        "options": ["Keep the text and mark the error", "Clear it"],
+        "recommendation": "Keep the text and mark the error. It is the quickest to fix.",
+        "links": ["https://example.invalid/replay"],
+        "strict": false,
+        "listed": false,
+        "interaction": {
+          "mode": "answer",
+          "reason": null
+        },
+        "pendingReply": null,
+        "createdAt": 1798513797.146764
+      },
+      "historyComplete": true,
+      "bus": [
+        {
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "open": 4
+        }
+      ],
+      "queue": [
+        {
+          "label": "#2",
+          "version": "2:1",
+          "rev": 1,
+          "state": "open",
+          "kind": "interview",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Merge the refund fix?",
+          "options": ["Merge into main", "Not yet"],
+          "recommendation": null,
+          "links": [],
+          "strict": true,
+          "listed": false,
+          "interaction": {
+            "mode": "answer",
+            "reason": null
+          },
+          "pendingReply": null,
+          "createdAt": 1798513797.822448
+        },
+        {
+          "label": "#3",
+          "version": "3:1",
+          "rev": 1,
+          "state": "open",
+          "kind": "interview",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Pick one of the icon sets.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "chat",
+            "reason": "marked"
+          },
+          "pendingReply": null,
+          "createdAt": 1798513798.42339
+        },
+        {
+          "label": "#4",
+          "version": "4:1",
+          "rev": 1,
+          "state": "open",
+          "kind": "blocker",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "The store login has expired.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "chat",
+            "reason": "unclear"
+          },
+          "pendingReply": null,
+          "createdAt": 1798513798.803278
+        }
+      ],
+      "claimed": [],
+      "info": [
+        {
+          "label": "#5",
+          "version": "5:1",
+          "rev": 1,
+          "state": "info",
+          "kind": "notice",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "The dependency update has started.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "answer",
+            "reason": null
+          },
+          "pendingReply": null,
+          "createdAt": 1798513799.178873
+        }
+      ],
+      "requests": [],
+      "today": [],
+      "groupDecisions": [],
+      "problems": []
+    },
+    "nextCursor": null
+  },
+  "hub-pending": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": "sample-revision",
+    "data": {
+      "registration": {
+        "status": "active",
+        "threadId": "mcp:launch:kerrigan",
+        "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:kerrigan)",
+        "epoch": "0-1"
+      },
+      "active": {
+        "label": "#2",
+        "version": "2:1",
+        "rev": 1,
+        "state": "open",
+        "kind": "interview",
+        "event": null,
+        "repository": "repo",
+        "project": "project-a",
+        "groupId": "g-sample-9",
+        "branch": "main",
+        "stream": "",
+        "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+        "summary": "Merge the refund fix?",
+        "options": ["Merge into main", "Not yet"],
+        "recommendation": null,
+        "links": [],
+        "strict": true,
+        "listed": false,
+        "interaction": {
+          "mode": "answer",
+          "reason": null
+        },
+        "pendingReply": null,
+        "createdAt": 1798513797.822448
+      },
+      "historyComplete": true,
+      "bus": [
+        {
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "open": 4
+        }
+      ],
+      "queue": [
+        {
+          "label": "#1",
+          "version": "1:1",
+          "rev": 1,
+          "state": "open",
+          "kind": "interview",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Clear the field after a wrong code?\nMost people mistype one character.",
+          "options": ["Keep the text and mark the error", "Clear it"],
+          "recommendation": "Keep the text and mark the error. It is the quickest to fix.",
+          "links": ["https://example.invalid/replay"],
+          "strict": false,
+          "listed": true,
+          "interaction": {
+            "mode": "answer",
+            "reason": null
+          },
+          "pendingReply": {
+            "replyId": "kr-0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e"
+          },
+          "createdAt": 1798513797.146764
+        },
+        {
+          "label": "#3",
+          "version": "3:1",
+          "rev": 1,
+          "state": "open",
+          "kind": "interview",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Pick one of the icon sets.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "chat",
+            "reason": "marked"
+          },
+          "pendingReply": null,
+          "createdAt": 1798513798.42339
+        },
+        {
+          "label": "#4",
+          "version": "4:1",
+          "rev": 1,
+          "state": "open",
+          "kind": "blocker",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "The store login has expired.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "chat",
+            "reason": "unclear"
+          },
+          "pendingReply": null,
+          "createdAt": 1798513798.803278
+        }
+      ],
+      "claimed": [],
+      "info": [
+        {
+          "label": "#5",
+          "version": "5:1",
+          "rev": 1,
+          "state": "info",
+          "kind": "notice",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "The dependency update has started.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "answer",
+            "reason": null
+          },
+          "pendingReply": null,
+          "createdAt": 1798513799.178873
+        }
+      ],
+      "requests": [],
+      "today": [],
+      "groupDecisions": [],
+      "problems": []
+    },
+    "nextCursor": null
+  },
+  "hub-retired": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": "sample-revision",
+    "data": {
+      "registration": {
+        "status": "retired",
+        "threadId": "mcp:launch:kerrigan",
+        "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:kerrigan)",
+        "epoch": "0-1"
+      },
+      "active": {
+        "label": "#2 r2",
+        "version": "2:2",
+        "rev": 2,
+        "state": "open",
+        "kind": "interview",
+        "event": null,
+        "repository": "repo",
+        "project": "project-a",
+        "groupId": "g-sample-9",
+        "branch": "main",
+        "stream": "",
+        "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+        "summary": "Merge the refund fix? One check was added.",
+        "options": ["Merge into main", "Not yet"],
+        "recommendation": null,
+        "links": [],
+        "strict": true,
+        "listed": false,
+        "interaction": {
+          "mode": "answer",
+          "reason": null
+        },
+        "pendingReply": null,
+        "createdAt": 1798513797.822448
+      },
+      "historyComplete": true,
+      "bus": [
+        {
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "open": 3
+        }
+      ],
+      "queue": [
+        {
+          "label": "#3",
+          "version": "3:1",
+          "rev": 1,
+          "state": "open",
+          "kind": "interview",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Pick one of the icon sets.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "chat",
+            "reason": "marked"
+          },
+          "pendingReply": null,
+          "createdAt": 1798513798.42339
+        },
+        {
+          "label": "#4",
+          "version": "4:1",
+          "rev": 1,
+          "state": "open",
+          "kind": "blocker",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "The store login has expired.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "chat",
+            "reason": "unclear"
+          },
+          "pendingReply": null,
+          "createdAt": 1798513798.803278
+        }
+      ],
+      "claimed": [],
+      "info": [
+        {
+          "label": "#5",
+          "version": "5:1",
+          "rev": 1,
+          "state": "info",
+          "kind": "notice",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "The dependency update has started.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "answer",
+            "reason": null
+          },
+          "pendingReply": null,
+          "createdAt": 1798513799.178873
+        }
+      ],
+      "requests": [],
+      "today": [
+        {
+          "label": "#1",
+          "kind": "reply",
+          "reason": "applied",
+          "endedAt": 1798513800.062151,
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Use JSON"
+        },
+        {
+          "label": "#1",
+          "kind": "item",
+          "reason": "applied",
+          "endedAt": 1798513800.062148,
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Clear the field after a wrong code?\nMost people mistype one character."
+        }
+      ],
+      "groupDecisions": [],
+      "problems": []
+    },
+    "nextCursor": null
+  },
+  "hub-revised": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": "sample-revision",
+    "data": {
+      "registration": {
+        "status": "active",
+        "threadId": "mcp:launch:kerrigan",
+        "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:kerrigan)",
+        "epoch": "0-1"
+      },
+      "active": {
+        "label": "#2 r2",
+        "version": "2:2",
+        "rev": 2,
+        "state": "open",
+        "kind": "interview",
+        "event": null,
+        "repository": "repo",
+        "project": "project-a",
+        "groupId": "g-sample-9",
+        "branch": "main",
+        "stream": "",
+        "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+        "summary": "Merge the refund fix? One check was added.",
+        "options": ["Merge into main", "Not yet"],
+        "recommendation": null,
+        "links": [],
+        "strict": true,
+        "listed": false,
+        "interaction": {
+          "mode": "answer",
+          "reason": null
+        },
+        "pendingReply": null,
+        "createdAt": 1798513797.822448
+      },
+      "historyComplete": true,
+      "bus": [
+        {
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "open": 3
+        }
+      ],
+      "queue": [
+        {
+          "label": "#3",
+          "version": "3:1",
+          "rev": 1,
+          "state": "open",
+          "kind": "interview",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Pick one of the icon sets.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "chat",
+            "reason": "marked"
+          },
+          "pendingReply": null,
+          "createdAt": 1798513798.42339
+        },
+        {
+          "label": "#4",
+          "version": "4:1",
+          "rev": 1,
+          "state": "open",
+          "kind": "blocker",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "The store login has expired.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "chat",
+            "reason": "unclear"
+          },
+          "pendingReply": null,
+          "createdAt": 1798513798.803278
+        }
+      ],
+      "claimed": [],
+      "info": [
+        {
+          "label": "#5",
+          "version": "5:1",
+          "rev": 1,
+          "state": "info",
+          "kind": "notice",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "The dependency update has started.",
+          "options": [],
+          "recommendation": null,
+          "links": [],
+          "strict": false,
+          "listed": false,
+          "interaction": {
+            "mode": "answer",
+            "reason": null
+          },
+          "pendingReply": null,
+          "createdAt": 1798513799.178873
+        }
+      ],
+      "requests": [],
+      "today": [
+        {
+          "label": "#1",
+          "kind": "reply",
+          "reason": "applied",
+          "endedAt": 1798513800.062151,
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Use JSON"
+        },
+        {
+          "label": "#1",
+          "kind": "item",
+          "reason": "applied",
+          "endedAt": 1798513800.062148,
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Clear the field after a wrong code?\nMost people mistype one character."
+        }
+      ],
+      "groupDecisions": [],
+      "problems": []
+    },
+    "nextCursor": null
+  },
+  "reply-confirmation-invalid": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "conflict",
+    "revision": null,
+    "data": null,
+    "nextCursor": null,
+    "error": {
+      "code": "confirmation_invalid",
+      "message": "Confirmation invalid."
+    }
+  },
+  "reply-confirmation-required": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "conflict",
+    "revision": null,
+    "data": null,
+    "nextCursor": null,
+    "error": {
+      "code": "confirmation_required",
+      "message": "Confirmation required."
+    }
+  },
+  "reply-instruction-strict": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": null,
+    "data": {
+      "instruction": {
+        "kind": "compose",
+        "threadId": "mcp:launch:kerrigan",
+        "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:kerrigan)",
+        "text": "Kerrigan #2 r1 [2:1, epoch 0-1] — I explicitly confirm option 1."
+      },
+      "completion": {
+        "module": "hub",
+        "version": "2:1",
+        "expects": "reply_accepted"
+      }
+    },
+    "nextCursor": null
+  },
+  "reply-instruction": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": null,
+    "data": {
+      "instruction": {
+        "kind": "compose",
+        "threadId": "mcp:launch:kerrigan",
+        "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:kerrigan)",
+        "text": "Kerrigan #1 r1 [1:1, epoch 0-1] — I choose option 1."
+      },
+      "completion": {
+        "module": "hub",
+        "version": "1:1",
+        "expects": "reply_accepted"
+      }
+    },
+    "nextCursor": null
+  },
+  "reply-prepare": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": null,
+    "data": {
+      "confirmation": {
+        "id": "sample-confirmation",
+        "expiresInSeconds": 60
+      },
+      "expected": "2:1",
+      "preview": {
+        "item": {
+          "label": "#2",
+          "version": "2:1",
+          "rev": 1,
+          "state": "open",
+          "kind": "interview",
+          "event": null,
+          "repository": "repo",
+          "project": "project-a",
+          "groupId": "g-sample-9",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+          "summary": "Merge the refund fix?",
+          "options": ["Merge into main", "Not yet"],
+          "recommendation": null,
+          "links": [],
+          "strict": true,
+          "listed": false,
+          "interaction": {
+            "mode": "answer",
+            "reason": null
+          },
+          "pendingReply": null,
+          "createdAt": 1798513797.822448
+        },
+        "text": "Kerrigan #2 r1 [2:1, epoch 0-1] — I explicitly confirm option 1."
+      }
+    },
+    "nextCursor": null
+  },
+  "reply-state-changed": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "conflict",
+    "revision": null,
+    "data": {
+      "current": {
+        "label": "#2 r2",
+        "version": "2:2",
+        "rev": 2,
+        "state": "open",
+        "kind": "interview",
+        "event": null,
+        "repository": "repo",
+        "project": "project-a",
+        "groupId": "g-sample-9",
+        "branch": "main",
+        "stream": "",
+        "link": "[Sample](t3-thread://v2/env-this-mac/lead)",
+        "summary": "Merge the refund fix? One check was added.",
+        "options": ["Merge into main", "Not yet"],
+        "recommendation": null,
+        "links": [],
+        "strict": true,
+        "listed": false,
+        "interaction": {
+          "mode": "answer",
+          "reason": null
+        },
+        "pendingReply": null,
+        "createdAt": 1798513797.822448
+      }
+    },
+    "nextCursor": null,
+    "error": {
+      "code": "state_changed",
+      "message": "State changed."
+    }
+  },
+  "request-instruction": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": null,
+    "data": {
+      "instruction": {
+        "kind": "compose",
+        "threadId": "mcp:launch:kerrigan",
+        "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:kerrigan)",
+        "text": "Kerrigan — New request: Let checkout-web combine codes"
+      },
+      "completion": {
+        "module": "hub",
+        "version": null,
+        "expects": "request_created"
+      }
+    },
+    "nextCursor": null
+  },
+  "requests-branch": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": "sample-revision",
+    "data": {
+      "registration": {
+        "status": "active",
+        "threadId": "mcp:launch:kerrigan",
+        "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:kerrigan)",
+        "epoch": "0-1"
+      },
+      "active": null,
+      "historyComplete": true,
+      "bus": [],
+      "queue": [],
+      "claimed": [],
+      "info": [],
+      "requests": [
+        {
+          "state": "choosing",
+          "outcome": "local_head_missing",
+          "prompt": "The default branch is not recorded in this checkout. Known names: main. Name the branch that a new coordinator starts from.",
+          "link": null,
+          "label": "#1",
+          "version": "1:1",
+          "offers": [],
+          "target": null,
+          "line": "#1 · not sent yet · Add support for…",
+          "continuation": "branch"
+        }
+      ],
+      "today": [],
+      "groupDecisions": [],
+      "problems": []
+    },
+    "nextCursor": null
+  },
+  "requests-choose": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": "sample-revision",
+    "data": {
+      "registration": {
+        "status": "active",
+        "threadId": "mcp:launch:kerrigan",
+        "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:kerrigan)",
+        "epoch": "0-1"
+      },
+      "active": null,
+      "historyComplete": true,
+      "bus": [],
+      "queue": [],
+      "claimed": [],
+      "info": [],
+      "requests": [
+        {
+          "state": "choosing",
+          "outcome": "local_head_missing",
+          "prompt": "The default branch is not recorded in this checkout. Known names: main. Name the branch that a new coordinator starts from.",
+          "link": null,
+          "label": "#1",
+          "version": "1:1",
+          "offers": [],
+          "target": null,
+          "line": "#1 · not sent yet · Add support for…",
+          "continuation": "branch"
+        },
+        {
+          "state": "choosing",
+          "outcome": "many",
+          "prompt": "Which coordinator gets it?",
+          "link": null,
+          "label": "#2",
+          "version": "2:1",
+          "offers": [
+            "main · [Sample](t3-thread://v2/env-this-mac/mcp:launch:lead-b)",
+            "main / sample-other · [Sample](t3-thread://v2/env-this-mac/mcp:launch:next-hub)"
+          ],
+          "target": null,
+          "line": "#2 · not sent yet · Add another…",
+          "continuation": "choose"
+        }
+      ],
+      "today": [],
+      "groupDecisions": [],
+      "problems": []
+    },
+    "nextCursor": null
+  },
+  "requests-sent": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": "sample-revision",
+    "data": {
+      "registration": {
+        "status": "active",
+        "threadId": "mcp:launch:kerrigan",
+        "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:kerrigan)",
+        "epoch": "0-1"
+      },
+      "active": null,
+      "historyComplete": true,
+      "bus": [
+        {
+          "repository": "repo-b",
+          "project": "project-b",
+          "groupId": "g-sample-20",
+          "branch": "main",
+          "stream": "",
+          "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:lead-b)",
+          "open": 0
+        }
+      ],
+      "queue": [],
+      "claimed": [],
+      "info": [],
+      "requests": [
+        {
+          "state": "choosing",
+          "outcome": "local_head_missing",
+          "prompt": "The default branch is not recorded in this checkout. Known names: main. Name the branch that a new coordinator starts from.",
+          "link": null,
+          "label": "#1",
+          "version": "1:1",
+          "offers": [],
+          "target": null,
+          "line": "#1 · not sent yet · Add support for…",
+          "continuation": "branch"
+        },
+        {
+          "state": "sent",
+          "outcome": "many",
+          "prompt": "Which coordinator gets it?",
+          "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:lead-b)",
+          "label": "#2",
+          "version": "2:1",
+          "offers": [
+            "main · [Sample](t3-thread://v2/env-this-mac/mcp:launch:lead-b)",
+            "main / sample-other · [Sample](t3-thread://v2/env-this-mac/mcp:launch:next-hub)"
+          ],
+          "target": {
+            "repository": "repo-b",
+            "project": "project-b",
+            "groupId": "g-sample-20",
+            "branch": "main",
+            "stream": "",
+            "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:lead-b)"
+          },
+          "line": "#2 · repo-b · main · sent, not confirmed · Add another… · [Sample](t3-thread://v2/env-this-mac/mcp:launch:lead-b)",
+          "continuation": null
+        }
+      ],
+      "today": [],
+      "groupDecisions": [],
+      "problems": []
+    },
+    "nextCursor": null
+  },
+  "settle-instruction": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": null,
+    "data": {
+      "instruction": {
+        "kind": "compose",
+        "threadId": "lead",
+        "link": "lead",
+        "text": "I confirm post-merge task.settle for group g-sample-7, task task, worker worker, at head 1515151515151515151515151515151515151515, preview 1616161616161616161616161616161616161616161616161616161616161616. Recheck the same ownership and merge evidence. Stop if anything changed."
+      },
+      "completion": {
+        "module": "groups",
+        "groupId": "g-sample-7",
+        "taskId": "task",
+        "expects": "settled"
+      }
+    },
+    "nextCursor": null
+  },
+  "settle-prepare-missing-folder": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": null,
+    "data": {
+      "confirmation": {
+        "id": "sample-confirmation",
+        "expiresInSeconds": 60
+      },
+      "expected": "1717171717171717171717171717171717171717171717171717171717171717",
+      "preview": {
+        "digest": "1717171717171717171717171717171717171717171717171717171717171717",
+        "headSha": "1515151515151515151515151515151515151515",
+        "workerThreadId": "worker",
+        "integration": {
+          "proof": "ancestor"
+        },
+        "changes": [],
+        "worktrees": [
+          {
+            "path": "/sample/trees/child",
+            "branch": null,
+            "head": null,
+            "class": "missing",
+            "removable": true,
+            "disposition": "replay-evidence-saved",
+            "changes": []
+          },
+          {
+            "path": "/sample/trees/kept",
+            "branch": "tmp/kept",
+            "head": "1515151515151515151515151515151515151515",
+            "class": "valid",
+            "removable": false,
+            "disposition": "retain",
+            "changes": []
+          }
+        ],
+        "simulators": [],
+        "buildOutputs": []
+      }
+    },
+    "nextCursor": null
+  },
+  "settle-prepare": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": null,
+    "data": {
+      "confirmation": {
+        "id": "sample-confirmation",
+        "expiresInSeconds": 60
+      },
+      "expected": "1616161616161616161616161616161616161616161616161616161616161616",
+      "preview": {
+        "digest": "1616161616161616161616161616161616161616161616161616161616161616",
+        "headSha": "1515151515151515151515151515151515151515",
+        "workerThreadId": "worker",
+        "integration": {
+          "proof": "ancestor"
+        },
+        "changes": [],
+        "worktrees": [
+          {
+            "path": "/sample/trees/child",
+            "branch": "tmp/child",
+            "head": "1515151515151515151515151515151515151515",
+            "class": "valid",
+            "removable": true,
+            "disposition": "replay-evidence-saved",
+            "changes": [["??", "notes.txt"]]
+          },
+          {
+            "path": "/sample/trees/kept",
+            "branch": "tmp/kept",
+            "head": "1515151515151515151515151515151515151515",
+            "class": "valid",
+            "removable": false,
+            "disposition": "retain",
+            "changes": []
+          }
+        ],
+        "simulators": [],
+        "buildOutputs": []
+      }
+    },
+    "nextCursor": null
+  },
+  "settle-refused": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "conflict",
+    "revision": null,
+    "data": {
+      "reason": "task_unfinished",
+      "link": "lead"
+    },
+    "nextCursor": null,
+    "error": {
+      "code": "owner_refused",
+      "message": "Owner refused."
+    }
+  },
+  "settle-unproven": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "conflict",
+    "revision": null,
+    "data": null,
+    "nextCursor": null,
+    "error": {
+      "code": "integration_unproven",
+      "message": "The target branch does not contain this work."
+    }
+  },
+  "show-instruction": {
+    "version": 1,
+    "instanceId": "sample-instance",
+    "status": "ok",
+    "revision": null,
+    "data": {
+      "instruction": {
+        "kind": "compose",
+        "threadId": "mcp:launch:kerrigan",
+        "link": "[Sample](t3-thread://v2/env-this-mac/mcp:launch:kerrigan)",
+        "text": "Kerrigan — Show #1 r1 [1:1, epoch 0-1] in full for my review. This is not an answer."
+      },
+      "completion": {
+        "module": "hub",
+        "version": "1:1",
+        "expects": "item_shown"
+      }
+    },
+    "nextCursor": null
+  }
+}

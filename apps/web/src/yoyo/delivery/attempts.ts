@@ -1,0 +1,54 @@
+import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+export const AttemptEnd = Schema.Literals([
+  "not_sent",
+  "recorded",
+  /** The run ended, and the item is still open without a reply on the way. */
+  "not_recorded",
+  /** The hub moved to another thread or epoch before it recorded the message. */
+  "hub_moved",
+  /** The run that shows an item has ended. */
+  "shown",
+  "outdated",
+]);
+export type AttemptEnd = typeof AttemptEnd.Type;
+
+/** The last attempt of one logical key. It has no text, link, name or credential. */
+export const AttemptRow = Schema.Struct({
+  attempt: Schema.Int,
+  threadId: Schema.String,
+  epoch: Schema.NullOr(Schema.String),
+  commandId: Schema.String,
+  messageId: Schema.String,
+  /** Milliseconds since the epoch. */
+  sentAt: Schema.Number,
+  ended: Schema.NullOr(AttemptEnd),
+});
+export type AttemptRow = typeof AttemptRow.Type;
+
+export class AttemptStoreFailed extends Schema.TaggedError<AttemptStoreFailed>()(
+  "AttemptStoreFailed",
+  { cause: Schema.optional(Schema.Defect()) },
+) {}
+
+/** The rows that all windows of the app share. A key is `attemptKey(environmentId, key)`. */
+export class AttemptStore extends Context.Service<
+  AttemptStore,
+  {
+    readonly all: Effect.Effect<ReadonlyMap<string, AttemptRow>, AttemptStoreFailed>;
+    /**
+     * One step under the lock of this key: `change` gets the row as it is now, and what it
+     * returns is written. Null keeps the row. Gives the row after the step.
+     */
+    readonly update: (
+      key: string,
+      change: (current: AttemptRow | null) => AttemptRow | null,
+    ) => Effect.Effect<AttemptRow | null, AttemptStoreFailed>;
+    readonly remove: (key: string) => Effect.Effect<void, AttemptStoreFailed>;
+  }
+>()("@t3tools/web/yoyo/delivery/attempts/AttemptStore") {}
+
+export const attemptKey = (environmentId: string, key: string): string =>
+  JSON.stringify([environmentId, key]);

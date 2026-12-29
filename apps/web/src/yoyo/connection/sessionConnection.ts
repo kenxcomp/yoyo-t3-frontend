@@ -200,7 +200,13 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     const { instanceId } = held;
     if (view !== null && view.instanceId !== instanceId) {
       // Its handles belong to the instance that is gone.
-      view = { ...view, instanceId, contexts: { repositories: [] }, facts: "pending" };
+      view = {
+        ...view,
+        instanceId,
+        contexts: { repositories: [] },
+        groups: null,
+        facts: "pending",
+      };
       yield* show({ status: "reconnecting", view });
     }
     const next = yield* Effect.all({
@@ -212,7 +218,7 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
       Effect.catch((error) => (bridge === held ? requestEnded(error) : Effect.never)),
     );
     if (bridge !== held) return yield* Effect.never;
-    view = { instanceId, ...next, facts: "pending" };
+    view = { instanceId, ...next, groups: null, facts: "pending" };
     isReady = true;
     offlineSince = null;
     yield* show({ status: "ready", view });
