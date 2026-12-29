@@ -235,14 +235,13 @@ it.each(["damaged", "busy", "error"] as const)(
       />,
     );
     expect(
-      screen.getByRole("heading", { level: 1, name: "Hub", exact: true }).element(),
-    ).toBeVisible();
-    expect(screen.getByText("This part isn't built yet.", { exact: true }).element()).toBeVisible();
-    expect(
-      screen.getByText("The hub can't be read right now.", { exact: true }).element(),
-    ).toBeVisible();
-    expect(
       screen.getByRole("button", { name: "Turn on the hub", exact: true }).elements(),
     ).toHaveLength(0);
+    expect(
+      screen
+        .getByRole("heading", { level: 1, name: "The hub can't be read right now.", exact: true })
+        .element(),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Try again", exact: true }).element()).toBeVisible();
   },
 );
