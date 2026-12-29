@@ -6,6 +6,7 @@ import { type Delivery, deliveryKey, type DeliveryPhase } from "./delivery/deliv
 import { GroupsModule } from "./groups/GroupsModule";
 import { HubModule } from "./hub/HubModule";
 import { MODULE_START } from "./modulePlace";
+import { whatToSay } from "./states/whatToSay";
 import {
   answerDelivery,
   group,
@@ -430,12 +431,6 @@ it("a click that finds the request already recorded keeps the text and says so",
 
 it.each<{ phase: DeliveryPhase; more: Partial<Delivery>; notice: string }>([
   { phase: { status: "sending" }, more: {}, notice: "Sending…" },
-  {
-    phase: { status: "waiting", passedOn: false },
-    more: { text: null, isEarlierText: true },
-    notice: HAS_EARLIER,
-  },
-  { phase: { status: "slow" }, more: { text: null, isEarlierText: true }, notice: HAS_EARLIER },
   { phase: { status: "sent" }, more: { text: null, isEarlierText: true }, notice: HAS_EARLIER },
 ])("an open request is still named after the page was left: $phase.status", async (open) => {
   const later = newRequest(
@@ -582,4 +577,101 @@ it("a list with a record that can't be read does not claim that a task is gone",
   );
   expect(text(screen, "This list is incomplete.").element()).toBeVisible();
   expect(text(screen, "This task is no longer listed.").query()).toBeNull();
+});
+
+const PHASES: ReadonlyArray<DeliveryPhase> = [
+  { status: "sending" },
+  { status: "not_sent" },
+  { status: "refused_now", message: "Limited" },
+  { status: "unknown", canEnterAgain: true },
+  { status: "waiting", passedOn: false },
+  { status: "slow" },
+  { status: "recorded" },
+  { status: "not_recorded", reason: "run_ended" },
+  { status: "outdated", reason: "closed" },
+  { status: "sent" },
+  { status: "show_ended" },
+  { status: "cleaning_up" },
+  { status: "no_longer_listed" },
+];
+
+it("the reason of a click goes away with the offer and hides no message that may have arrived", () => {
+  for (const phase of PHASES) {
+    const isUnclear = phase.status === "unknown";
+    const isNothingSent = phase.status === "not_sent" || phase.status === "refused_now";
+    const say = (canSend: boolean) => whatToSay({ phase, canSend, hasProblem: true });
+    expect(say(false)).toEqual({ showsProblem: isUnclear, showsPhase: true });
+    expect(say(true)).toEqual({ showsProblem: true, showsPhase: !isNothingSent });
+  }
+});
+
+it("a blocked cleanup still says that an earlier one is unclear", async () => {
+  const { context, screen } = await renderWrapUp(
+    cleanup(preview().digest, { status: "unknown", canEnterAgain: true }),
+  );
+  await using _ = screen;
+  context.actions.startCleanup.mockImplementation(async (confirmed, report) => {
+    for (const { task } of confirmed) report(task, { status: "blocked", gate: "thread_busy" });
+  });
+  await userEvent.click(button(screen, "Start cleanup").element());
+  const busy = "This conversation is busy. Try again in a moment. Nothing was sent.";
+  await expect.element(text(screen, busy)).toBeVisible();
+  expect(text(screen, "It isn't clear whether the message arrived.").element()).toBeVisible();
+  expect(text(screen, "Not sent").query()).toBeNull();
+});
+
+it("a failed check goes away when the request is found", async () => {
+  const context = moduleContext();
+  const open = newRequest({ status: "unknown", canEnterAgain: false });
+  await using screen = await render(showRequests(context, open));
+  await userEvent.click(button(screen, "Check again").element());
+  const failed = text(screen, "The local service did not answer. Nothing was sent.");
+  await expect.element(failed).toBeVisible();
+  await screen.rerender(showRequests(context, newRequest({ status: "sent" })));
+  expect(failed.query()).toBeNull();
+  expect(text(screen, "Sent. The hub's conversation has the details.").element()).toBeVisible();
+});
+
+it("a strict answer whose preview changed still says that the last one is unclear", async () => {
+  const strict = item({ strict: true, recommendation: "Canary" });
+  const unclear = answerDelivery(strict, { status: "unknown", canEnterAgain: true });
+  const context = moduleContext({ deliveries: inMap(unclear) });
+  const confirmed = {
+    confirmationId: "confirmation",
+    item: strict,
+    answer: { option: 1 },
+    text: "I confirm Canary.",
+  };
+  context.actions.prepareAnswer.mockResolvedValue({ status: "prepared", preview: confirmed });
+  context.actions.submit.mockResolvedValue({
+    status: "answer_changed",
+    preview: { ...confirmed, text: "I confirm the canary rollout." },
+  });
+  await using screen = await render(
+    <HubModule {...context} hub={hub(hubData({ active: strict }))} turnOnHub={turnOnHub} />,
+  );
+  await userEvent.click(button(screen, "Reply").element());
+  await userEvent.click(button(screen, "Confirm").element());
+  const changed = text(screen, "This question changed. Check it again before you confirm.");
+  await expect.element(changed).toBeVisible();
+  expect(text(screen, "It isn't clear whether the message arrived.").element()).toBeVisible();
+});
+
+it("a refused choice is not spoken of when the request asks for nothing", async () => {
+  const idle = request({ continuation: null, state: "sent" });
+  const refused: Delivery = {
+    ...answerDelivery(question, { status: "not_sent" }),
+    key: deliveryKey.continue(idle),
+    kind: "continue",
+    about: { request: idle.version },
+  };
+  await using screen = await render(
+    <HubModule
+      {...moduleContext({ deliveries: inMap(refused) })}
+      hub={hub(hubData({ requests: [idle] }))}
+      turnOnHub={turnOnHub}
+    />,
+  );
+  expect(text(screen, "T3 Code refused the message. Nothing was sent.").query()).toBeNull();
+  expect(button(screen, "Open conversation").element()).toBeVisible();
 });

@@ -6,7 +6,7 @@ import * as FiberSet from "effect/FiberSet";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { attemptKey, AttemptRow, AttemptStore } from "./attempts";
+import { attemptKey, AttemptRow, AttemptStore, isSameSend } from "./attempts";
 import {
   deliveryKey,
   type DeliveryPhase,
@@ -21,7 +21,7 @@ import { messageIdentity } from "./identity";
 import { prepareReply, prepareSettle, readMessage, refused } from "./instructions";
 import type { ModuleAccess, ModuleName } from "./moduleAccess";
 import { endOf, hasHubMoved } from "./rules";
-import { type ClickedRequest, type Subject, subjectOf, taskOf } from "./subject";
+import { type ClickedRequest, hasNewQuestion, type Subject, subjectOf, taskOf } from "./subject";
 import {
   hasReply,
   knownHubTarget,
@@ -33,7 +33,7 @@ import {
   withCurrentRepository,
 } from "./targets";
 import { YoyoThreads } from "./threads";
-import { ownRows, type Track, type Tracks, withEnd } from "./tracks";
+import { isTextOpen, ownRows, type Track, type Tracks, withEnd } from "./tracks";
 
 /** T3's own limit for a command is shorter. After this one the outcome is unknown. */
 const SEND_LIMIT = "90 seconds";
@@ -43,17 +43,26 @@ const SENT: SubmitResult = { status: "sent" };
 
 const isSameRow = Schema.toEquivalence(Schema.NullOr(AttemptRow));
 
-type KeyedRow = { readonly key: string; readonly row: AttemptRow };
-const isOpenRow = ({ row }: KeyedRow) => row.ended === null;
-/** A row that has ended as recorded since `before` was read. */
-const isNewRecord = (before: ReadonlyArray<KeyedRow>) => (other: KeyedRow) =>
-  other.row.ended === "recorded" &&
-  !before.some(({ key, row }) => key === other.key && isSameRow(row, other.row));
+/** The task has its cleanup, or one is on its way. A cleanup that is done is never asked for again. */
+const rivalOf = <Row extends { readonly row: AttemptRow }>(others: ReadonlyArray<Row>) =>
+  others.find(({ row }) => row.ended === "recorded") ??
+  others.find(({ row }) => row.ended === null);
+
+/**
+ * What has arrived is never sent again, whatever an older page still offers. Only a request can ask
+ * its first question under the version that "Continue" was for.
+ */
+const hasArrived = (submission: Submission, row: AttemptRow | null): boolean =>
+  row?.ended === "recorded" &&
+  !(
+    submission.kind === "continue" &&
+    hasNewQuestion({ state: "choosing", continuation: row.continuation }, submission.request)
+  );
 
 /** Whether the page offers the form again for an attempt that has not ended. */
 const isOffered = ({ row, isEnding, delivery: { phase } }: Track, current: AttemptRow) =>
   !isEnding &&
-  row.attempt === current.attempt &&
+  isSameSend(row, current) &&
   (phase.status === "refused_now" || (phase.status === "unknown" && phase.canEnterAgain));
 
 /** The only code of the page that asks T3 to take a message. */
@@ -170,8 +179,7 @@ export const makeSubmission = Effect.fnUntraced(function* (
       Effect.map((sent): DeliveryPhase => {
         if (Option.isNone(sent)) return { status: "unknown", canEnterAgain: false };
         track.proof = { ...track.proof, found: true };
-        // Without a text it is still to be read which one T3 has.
-        return track.subject.kind === "new-request" && track.delivery.text !== null
+        return track.subject.kind === "new-request"
           ? { status: "sent" }
           : { status: "waiting", passedOn: false };
       }),
@@ -183,7 +191,8 @@ export const makeSubmission = Effect.fnUntraced(function* (
       ),
     );
     yield* tracks.setPhase(track, phase);
-    if (phase.status === "unknown" || phase.status === "waiting") {
+    const { status } = track.delivery.phase;
+    if (status === "unknown" || status === "waiting" || isTextOpen(track)) {
       yield* follower.follow(track, "now");
     }
     return SENT;
@@ -210,9 +219,8 @@ export const makeSubmission = Effect.fnUntraced(function* (
     if ((row?.attempt ?? 0) !== submission.shownAttempt) {
       return yield* showRow(environmentId, key, row);
     }
-    if (submission.kind !== "continue" && row?.ended === "recorded") {
-      // What has arrived is never sent again, whatever an older page still offers. Only a request
-      // can ask the next question under the same version.
+    if (hasArrived(submission, row)) {
+      yield* modules.read(cleanup === null ? "hub" : "groups");
       return yield* showRow(environmentId, key, row);
     }
     const before = tracks.get(key);
@@ -222,10 +230,8 @@ export const makeSubmission = Effect.fnUntraced(function* (
         return yield* showRow(environmentId, key, row);
     }
     const others = yield* otherCleanups(environmentId, key);
-    const openCleanup = others.find(isOpenRow);
-    if (openCleanup !== undefined) {
-      return yield* showRow(environmentId, openCleanup.key, openCleanup.row);
-    }
+    const earlier = rivalOf(others);
+    if (earlier !== undefined) return yield* showRow(environmentId, earlier.key, earlier.row);
 
     const message = yield* readMessage(modules, submission);
     if (message.threadId !== target.threadId) return refused("target_moved");
@@ -264,12 +270,9 @@ export const makeSubmission = Effect.fnUntraced(function* (
     if (cleanup !== null && !isAgain) {
       // A row has its own lock, but the task takes one message whatever its preview was. Every
       // window reserves before it looks, so of two at the same time at least one sees the other.
-      // One that was recorded after the first look has done what this one asks for.
-      const findRival = otherCleanups(environmentId, key).pipe(
-        Effect.map((rows) => rows.find(isNewRecord(others)) ?? rows.find(isOpenRow)),
-      );
+      const findRival = otherCleanups(environmentId, key).pipe(Effect.map(rivalOf));
       let rival = yield* findRival;
-      if (rival !== undefined && isOpenRow(rival) && key < rival.key) {
+      if (rival?.row.ended === null && key < rival.key) {
         // Of two that see each other, the other one steps back.
         yield* Effect.sleep(RIVAL_STEPS_BACK_WITHIN);
         rival = yield* findRival;
@@ -280,7 +283,9 @@ export const makeSubmission = Effect.fnUntraced(function* (
       }
     }
     // After an unknown outcome T3 may have the earlier text of this attempt, so none is claimed.
-    const isTextKnown = !isAgain || before?.delivery.phase.status !== "unknown";
+    const isTextKnown =
+      !isAgain ||
+      (before?.delivery.phase.status === "refused_now" && before.delivery.text !== null);
     const track = tracks.begin({
       environmentId,
       key,
@@ -289,6 +294,7 @@ export const makeSubmission = Effect.fnUntraced(function* (
       cleanup,
       sentText: message.text,
       isWanted: true,
+      isTextRead: false,
       row: next,
       text: isTextKnown ? message.text : null,
       phase: { status: "sending" },

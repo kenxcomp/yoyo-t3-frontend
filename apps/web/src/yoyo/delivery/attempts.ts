@@ -33,6 +33,18 @@ export const AttemptRow = Schema.Struct({
 });
 export type AttemptRow = typeof AttemptRow.Type;
 
+/**
+ * Another window can send the same attempt again. T3 takes it once, so an arrival counts for all of
+ * its sends. That it did not arrive, and which text it had, is known only of one send.
+ */
+export const isSameSend = (
+  left: Pick<AttemptRow, "attempt" | "threadId" | "sentAt">,
+  right: Pick<AttemptRow, "attempt" | "threadId" | "sentAt">,
+): boolean =>
+  left.attempt === right.attempt &&
+  left.threadId === right.threadId &&
+  left.sentAt === right.sentAt;
+
 export class AttemptStoreFailed extends Schema.TaggedError<AttemptStoreFailed>()(
   "AttemptStoreFailed",
   { cause: Schema.optional(Schema.Defect()) },

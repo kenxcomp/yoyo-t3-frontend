@@ -64,6 +64,13 @@ export interface ClickedRequest {
 const asksForChoice = ({ continuation }: Pick<ClickedRequest, "continuation">): boolean =>
   continuation === "choose" || continuation === "branch";
 
+/** The hub waits for something that this page can say. A value of a later bridge is none. */
+export const hasNextStep = ({
+  state,
+  continuation,
+}: Pick<HubRequest, "state" | "continuation">): boolean =>
+  state !== "unknown" && continuation !== null && continuation !== "unknown";
+
 /** "Continue" has led to the first question, which leaves the version and the state as they were. */
 export const hasNewQuestion = (clicked: ClickedRequest, now: HubRequest): boolean =>
   clicked.continuation === "resume" && asksForChoice(now);

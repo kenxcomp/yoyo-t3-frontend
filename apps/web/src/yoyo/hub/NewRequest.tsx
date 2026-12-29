@@ -4,6 +4,7 @@ import { randomUUID } from "../../lib/utils";
 import { type Delivery, deliveryKey } from "../delivery/delivery";
 import type { ModuleActions } from "../modulePlace";
 import { CHECKING } from "../states/sendingCopy";
+import { whatToSay } from "../states/whatToSay";
 import { GlassSlab } from "../ui/GlassSlab";
 import { keepFocusInModule, StatusText } from "../ui/ModuleFrame";
 import { canSendText, TextField } from "../ui/TextField";
@@ -19,10 +20,7 @@ const isUnclear = ({ phase }: Delivery): boolean =>
 
 /** It is not known yet whether T3 has it, or which text it has. */
 const isOpenEnded = (delivery: Delivery): boolean =>
-  isUnclear(delivery) ||
-  delivery.phase.status === "waiting" ||
-  delivery.phase.status === "slow" ||
-  (delivery.isEarlierText === true && delivery.text === null);
+  isUnclear(delivery) || (delivery.isEarlierText === true && delivery.text === null);
 
 /** An earlier request that is still open, otherwise the last one of this window. */
 const earlierRequest = (requests: ReadonlyArray<Delivery>): Delivery | undefined =>
@@ -73,6 +71,13 @@ export function NewRequest(props: {
   // The form is offered, so the page also names every other request that may not have arrived.
   const others = canType ? requests.filter((other) => other !== delivery && isUnclear(other)) : [];
 
+  const { showsProblem, showsPhase } = whatToSay({
+    phase: isShown ? delivery.phase : undefined,
+    canSend: (text !== "" && !isLeftOver) || others.length > 0,
+    hasProblem: sending.problem !== null,
+  });
+  const problem = showsProblem ? sending.problem : null;
+
   // The text belongs to one request from the first letter on. If that one arrives in the meantime,
   // the text can't become a second one without the user.
   const idOfText = (isOwnSent && !isLeftOver ? null : request.id) ?? enteredAgain;
@@ -117,10 +122,10 @@ export function NewRequest(props: {
   return (
     <>
       <StatusText>
-        {sending.problem === null ? null : <p>{m(sending.problem.text)}</p>}
-        {isShown && (sending.problem === null || isLeftOver || isUnclear(delivery)) ? (
+        {problem === null ? null : <p>{m(problem.text)}</p>}
+        {isShown && showsPhase ? (
           <PhaseText delivery={isLeftOver ? { ...delivery, isEarlierText: true } : delivery} />
-        ) : sending.isBusy && sending.problem === null ? (
+        ) : sending.isBusy && problem === null ? (
           <p>{m(CHECKING)}</p>
         ) : null}
       </StatusText>
@@ -128,7 +133,7 @@ export function NewRequest(props: {
         {isShown ? (
           <div data-yoyo="actions ways">
             <DeliveryWays delivery={delivery} actions={actions} sending={sending} />
-            {!isSeparate && ((status !== "sending" && isOpenEnded(delivery)) || isLeftOver) ? (
+            {!isSeparate && (status === "unknown" || isLeftOver) ? (
               <YoyoButton look="ghost" disabled={sending.isBusy} onClick={startAnother}>
                 <T>Start another request</T>
               </YoyoButton>

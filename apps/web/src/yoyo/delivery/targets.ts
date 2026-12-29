@@ -10,6 +10,7 @@ import { isCleanupFree } from "./rules";
 import {
   type ClickedRequest,
   findTask,
+  hasNextStep,
   isChoiceForIdleHub,
   openItems,
   type Subject,
@@ -50,7 +51,8 @@ const isOpenIn = (hub: BridgeHub, { about, kind }: Subject, clicked: ClickedRequ
     return (
       request !== undefined &&
       (kind !== "continue" ||
-        (request.state === clicked.state &&
+        (hasNextStep(request) &&
+          request.state === clicked.state &&
           (clicked.continuation === undefined || request.continuation === clicked.continuation)))
     );
   }

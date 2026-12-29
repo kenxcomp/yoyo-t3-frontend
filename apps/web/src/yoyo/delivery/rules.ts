@@ -21,19 +21,17 @@ const RUN_SETTLES_AFTER_MS = 10_000;
 const CLEANUP_SETTLES_AFTER_MS = 2 * 60_000;
 const SLOW_AFTER_MS = 2 * 60_000;
 
-/** Reasons of a task whose cleanup may still be on its way, or is done. */
-const CLEANUP_BLOCKERS: ReadonlySet<string> = new Set([
-  "command_queued",
-  "command_held",
-  "cleanup_requested",
-  "convergence_pending",
-  "record_damaged",
-  "settled",
+/** The known reasons of a task that has no cleanup on its way. One of a later bridge may be one. */
+const WITHOUT_CLEANUP: ReadonlySet<string> = new Set([
+  "decision_open",
+  "worker_active",
+  "finished",
+  "no_evidence",
 ]);
 export const isCleanupFree = (task: {
   readonly reason: { readonly code: string };
   readonly settle: { readonly available: boolean };
-}): boolean => task.settle.available && !CLEANUP_BLOCKERS.has(task.reason.code);
+}): boolean => task.settle.available && WITHOUT_CLEANUP.has(task.reason.code);
 
 /** What was seen of a message since it was sent. */
 export interface Proof {
@@ -149,11 +147,12 @@ const findRequest = (hub: BridgeHub, version: string, clicked: ClickedRequest): 
   const number = numberOf(version);
   const same = hub.requests.find((request) => request.version === version);
   if (same !== undefined) {
-    // The state of a later bridge has no meaning here.
+    // A value of a later bridge says neither that something has changed nor that nothing has.
     if (same.state === "unknown" || clicked.state === "unknown") return { is: "unclear" };
-    return same.state === clicked.state && !hasNewQuestion(clicked, same)
-      ? { is: "open", passedOn: false }
-      : RECORDED;
+    if (same.state !== clicked.state || hasNewQuestion(clicked, same)) return RECORDED;
+    return same.continuation === "unknown" || clicked.continuation === "unknown"
+      ? { is: "unclear" }
+      : { is: "open", passedOn: false };
   }
   const isRecorded =
     hub.requests.some((request) => numberOf(request.version) === number) ||

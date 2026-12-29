@@ -236,7 +236,7 @@ it.effect("an unclear new request stays unclear after a takeover and does not st
   }),
 );
 
-it.effect("a new request that is entered again waits until T3 shows which text it has", () =>
+it.effect("a new request that is entered again has arrived before its text is known", () =>
   Effect.gen(function* () {
     const first = requestWith("one", "First text");
     const w = yield* openWindow(worldOf());
@@ -247,7 +247,12 @@ it.effect("a new request that is entered again waits until T3 shows which text i
     yield* TestClock.adjust(2_000);
     w.threads.behavior.send = () => Effect.void;
     yield* reload.accept(requestWith("one", "Second text", 1));
-    expect(yield* reload.phase(first)).toMatchObject({ status: "waiting" });
+    expect(yield* deliveryIn(reload, first)).toMatchObject({
+      phase: { status: "sent" },
+      text: null,
+      isEarlierText: true,
+    });
+    expect([...w.store.rows.values()]).toMatchObject([{ ended: "recorded" }]);
     const text = w.threads.sends[0]?.text ?? "";
     w.threads.behavior.find = () => ({ status: "found", text, run: null });
     yield* TestClock.adjust(2_000);
@@ -603,5 +608,196 @@ it.effect("a refused preparation of an answer brings the page up to date", () =>
     expect(yield* SubscriptionRef.get(w.session.state)).toMatchObject({
       view: { hub: { data: { active: { version: "12:2" } } } },
     });
+  }),
+);
+
+it.effect("a check that ends after a later send of another window claims no text", () =>
+  Effect.gen(function* () {
+    const first = requestWith("one", "First text");
+    const world = worldOf();
+    const w = yield* openWindow(world);
+    failSends(w);
+    yield* w.accept(first);
+    const isHeld = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    world.threads.behavior.send = () =>
+      Deferred.succeed(isHeld, undefined).pipe(Effect.andThen(Deferred.await(release)));
+    const checking = yield* checkAgain(w, first).pipe(
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* awaitMilestone(isHeld, checking);
+    for (const [key, row] of w.store.rows) {
+      w.store.rows.set(key, { ...row, sentAt: row.sentAt + 1, ended: "recorded" });
+    }
+    yield* Deferred.succeed(release, undefined);
+    yield* Fiber.join(checking);
+    expect(yield* deliveryIn(w, first)).toMatchObject({
+      phase: { status: "sent" },
+      text: null,
+      isEarlierText: true,
+    });
+    world.threads.behavior.find = () => ({ status: "found", text: "Second text", run: null });
+    yield* TestClock.adjust(2_000);
+    expect(yield* deliveryIn(w, first)).toMatchObject({ text: "Second text", isEarlierText: true });
+  }),
+);
+
+it.effect("a form from before a later send can't send the attempt again", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    failSends(w);
+    yield* w.accept(requestWith("one", "First text"));
+    yield* w.session.release;
+    const reload = yield* openWindow(w);
+    yield* TestClock.adjust(2_000);
+    for (const [key, row] of w.store.rows) {
+      w.store.rows.set(key, { ...row, sentAt: row.sentAt + 1 });
+    }
+    expect(yield* reload.submit(requestWith("one", "Second text", 1))).toEqual({
+      status: "already",
+    });
+    expect(w.threads.sends).toHaveLength(1);
+  }),
+);
+
+it.effect("a refusal here does not end what another window has sent since then", () =>
+  Effect.gen(function* () {
+    const { world, row, submission } = cleanupWorld();
+    const w = yield* openWindow(world);
+    yield* w.session.refreshGroups;
+    world.threads.behavior.send = ({ commandId }) =>
+      Effect.fail(wireError(commandId, "OrchestratorThreadAboveModeLimitError"));
+    yield* w.accept(submission);
+    expect(yield* w.phase(submission)).toMatchObject({ status: "refused_now" });
+    for (const [key, sent] of world.store.rows) {
+      world.store.rows.set(key, { ...sent, sentAt: sent.sentAt + 1 });
+    }
+    world.threads.behavior.send = () => Effect.void;
+    const preview = previewOf(row, "a".repeat(64));
+    world.bridge.previews.set(row.taskId, preview);
+    expect(yield* w.submit({ ...submission, preview })).toEqual({ status: "already" });
+    expect(world.threads.sends).toHaveLength(1);
+    expect([...world.store.rows.values()]).toMatchObject([{ ended: null }]);
+  }),
+);
+
+it.effect("a stored refusal of an earlier send leaves the later one open", () =>
+  Effect.gen(function* () {
+    const answer = answerTo(itemOf());
+    const w = yield* openWindow(worldOf());
+    const { rows } = w.store;
+    w.threads.behavior.send = ({ commandId }) =>
+      Effect.sync(() => {
+        for (const [key, row] of rows) rows.set(key, { ...row, sentAt: row.sentAt + 1 });
+      }).pipe(
+        Effect.andThen(
+          Effect.fail(wireError(commandId, "OrchestratorCommandPreviouslyRejectedError")),
+        ),
+      );
+    yield* w.accept(answer);
+    expect(yield* w.phase(answer)).toMatchObject({ status: "unknown" });
+    expect([...rows.values()]).toMatchObject([{ ended: null }]);
+    w.threads.behavior.find = () => ({ status: "found", text: "Answer", run: null });
+    yield* w.session.refreshHub;
+    yield* TestClock.adjust(2_000);
+    expect(yield* w.phase(answer)).toMatchObject({ status: "waiting" });
+  }),
+);
+
+it.effect("a task whose cleanup is recorded takes no cleanup with another preview", () =>
+  Effect.gen(function* () {
+    const { world, row, submission } = cleanupWorld();
+    const w = yield* openWindow(world);
+    yield* w.session.refreshGroups;
+    yield* w.accept(submission);
+    for (const [key, sent] of world.store.rows) {
+      world.store.rows.set(key, { ...sent, ended: "recorded" });
+    }
+    const stale = yield* openWindow(world);
+    const preview = previewOf(row, "a".repeat(64));
+    world.bridge.previews.set(row.taskId, preview);
+    const asked = world.bridge.actions.length;
+    expect(yield* stale.submit({ ...submission, preview })).toEqual({ status: "already" });
+    expect(world.bridge.actions).toHaveLength(asked);
+    expect(world.threads.sends).toHaveLength(1);
+    expect(yield* stale.phase(submission)).toEqual({ status: "recorded" });
+  }),
+);
+
+it.effect("a choice that is recorded is not sent again for the same question", () =>
+  Effect.gen(function* () {
+    const asking = requestOf(13);
+    const w = yield* openWindow(worldOf(fakeBusinessBridge({ ...hubOf(), requests: [asking] })));
+    const choice = {
+      kind: "continue",
+      request: asking,
+      params: { choose: 1 },
+      shownAttempt: 0,
+    } satisfies Submission;
+    yield* w.accept(choice);
+    for (const [key, row] of w.store.rows) w.store.rows.set(key, { ...row, ended: "recorded" });
+    const stale = yield* openWindow(w);
+    expect(yield* stale.submit({ ...choice, params: { choose: 2 }, shownAttempt: 1 })).toEqual({
+      status: "already",
+    });
+    expect(w.threads.sends).toHaveLength(1);
+  }),
+);
+
+it.effect("a next step that this page does not know ends nothing and takes no choice", () =>
+  Effect.gen(function* () {
+    const stopped = requestOf(13, { continuation: "resume", prompt: null, offers: [] });
+    const w = yield* openWindow(worldOf(fakeBusinessBridge({ ...hubOf(), requests: [stopped] })));
+    const resume = {
+      kind: "continue",
+      request: stopped,
+      params: {},
+      shownAttempt: 0,
+    } satisfies Submission;
+    yield* w.accept(resume);
+    const endedAt = yield* Clock.currentTimeMillis;
+    w.threads.behavior.find = () => ({
+      status: "found",
+      text: "Continue",
+      run: { state: "ended", endedAt },
+    });
+    w.bridge.state.hub = {
+      ...hubOf(),
+      requests: [{ ...stopped, continuation: "unknown" }],
+    };
+    yield* TestClock.adjust(60_000);
+    expect(yield* w.phase(resume)).toMatchObject({ status: "waiting" });
+    const later = { ...requestOf(14), state: "unknown" } as const;
+    w.bridge.state.hub = { ...hubOf(), requests: [later] };
+    const choice = {
+      kind: "continue",
+      request: later,
+      params: { choose: 1 },
+      shownAttempt: 0,
+    } satisfies Submission;
+    expect(yield* w.submit(choice)).toMatchObject({ status: "refused", reason: "state_changed" });
+    expect(w.threads.sends).toHaveLength(1);
+  }),
+);
+
+it.effect("a reason of a task that this page does not know does not end its cleanup", () =>
+  Effect.gen(function* () {
+    const { world, group, row, submission } = cleanupWorld();
+    const w = yield* openWindow(world);
+    yield* w.session.refreshGroups;
+    yield* w.accept(submission);
+    const endedAt = yield* Clock.currentTimeMillis;
+    w.threads.behavior.find = () => ({
+      status: "found",
+      text: "Cleanup",
+      run: { state: "ended", endedAt },
+    });
+    const later = { ...row, reason: { code: "cleanup_delegated", text: "Later" } };
+    w.bridge.state.groups = {
+      ...w.bridge.state.groups,
+      groups: [{ ...group, tasks: [later] }],
+    };
+    yield* TestClock.adjust("5 minutes");
+    expect((yield* w.phase(submission))?.status).not.toBe("not_recorded");
   }),
 );

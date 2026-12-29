@@ -4,6 +4,7 @@ import { msg, T, useMessages } from "gt-react";
 import { deliveryKey } from "../delivery/delivery";
 import type { ModuleContext } from "../modulePlace";
 import { CHECKING, HUB_WORKING, QUESTION_CHANGED } from "../states/sendingCopy";
+import { whatToSay } from "../states/whatToSay";
 import { BusLine, type BusNode } from "../ui/BusLine";
 import { DotGlyph } from "../ui/DotGlyph";
 import { ModuleTitle, StatusText } from "../ui/ModuleFrame";
@@ -62,13 +63,15 @@ export function OpenItem(
   const isMoved =
     delivery?.phase.status === "not_recorded" && delivery.phase.reason === "hub_moved";
   const isUnlisted = canAnswer && delivery === null && !item.listed;
-  // What the hub says now counts more than the reason of an earlier click.
-  const problem =
-    isPassedOn || strict?.hasChanged === true ? null : (sending.problem ?? showing.problem);
   const isFormAgain = canAnswer && delivery?.phase.status === "not_recorded";
-
-  // The problem of a click explains the open form. Everything else is also said beside it.
-  const isAnswerable = canAnswer && !isAlreadySent(delivery);
+  const { showsProblem, showsPhase } = whatToSay({
+    phase: isPassedOn || isFormAgain ? undefined : delivery?.phase,
+    canSend: canAnswer,
+    hasProblem: sending.problem !== null || strict?.hasChanged === true,
+  });
+  const canAskToShow = isUnlisted || (isLost && !isMoved);
+  const problem =
+    (showsProblem ? sending.problem : null) ?? (canAskToShow ? showing.problem : null);
 
   const askToShow = (
     <AskToShow target={{ item }} shown={shown} showing={showing} look={isLost ? "ghost" : "text"} />
@@ -90,14 +93,16 @@ export function OpenItem(
       </div>
       <StatusText>
         {props.notice === null ? null : <p>{m(props.notice)}</p>}
-        {problem === null ? null : <p>{m(problem.text)}</p>}
+        {strict?.hasChanged === true ? (
+          <p>{m(CHECK_AGAIN)}</p>
+        ) : problem !== null ? (
+          <p>{m(problem.text)}</p>
+        ) : answer.hasChanged ? (
+          <p>{m(QUESTION_CHANGED)}</p>
+        ) : null}
         {isPassedOn ? (
           <p>{m(PASSED_ON)}</p>
-        ) : strict?.hasChanged === true ? (
-          <p>{m(CHECK_AGAIN)}</p>
-        ) : problem !== null && isAnswerable ? null : answer.hasChanged ? (
-          <p>{m(QUESTION_CHANGED)}</p>
-        ) : delivery !== null && !isFormAgain ? (
+        ) : delivery !== null && showsPhase ? (
           <PhaseText delivery={delivery} />
         ) : problem === null && (sending.isBusy || showing.isBusy) ? (
           <p>{m(CHECKING)}</p>
@@ -132,7 +137,7 @@ export function OpenItem(
                 <T>Open conversation</T>
               </YoyoButton>
             ) : null}
-            {isLost && !isMoved ? askToShow : null}
+            {canAskToShow ? askToShow : null}
             {isLost ? (
               <YoyoButton look={isMoved ? "primary" : "ghost"} onClick={answer.answerAgain}>
                 <T>Answer again</T>

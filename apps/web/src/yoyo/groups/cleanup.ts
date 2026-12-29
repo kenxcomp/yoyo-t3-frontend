@@ -11,6 +11,7 @@ import {
 } from "../delivery/delivery";
 import { endOf } from "../delivery/rules";
 import { NOT_SENT, NOTHING_SENT, UNCLEAR, whyNotSent } from "../states/sendingCopy";
+import { whatToSay } from "../states/whatToSay";
 import { notSettledText } from "./groupsCopy";
 import type { TaskRow } from "./groupsView";
 
@@ -242,7 +243,19 @@ export const stageOf = (
   const { preview, problem } = state;
   const delivery = ownDelivery(entry, deliveries);
   if (delivery === null && state.isAsked) return { is: "asked", delivery };
-  return { is: "ready", preview, problem: problem === null ? lastProblem(delivery) : [problem] };
+  const { showsProblem, showsPhase } = whatToSay({
+    phase: delivery?.phase,
+    canSend: true,
+    hasProblem: problem !== null,
+  });
+  return {
+    is: "ready",
+    preview,
+    problem: [
+      ...(showsProblem && problem !== null ? [problem] : []),
+      ...(showsPhase ? lastProblem(delivery) : []),
+    ],
+  };
 };
 
 export interface CleanupCounts {

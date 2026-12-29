@@ -3,9 +3,10 @@ import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { type Delivery, deliveryKey } from "../delivery/delivery";
-import { isChoiceForIdleHub } from "../delivery/subject";
+import { hasNextStep, isChoiceForIdleHub } from "../delivery/subject";
 import type { ModuleActions } from "../modulePlace";
 import { CHECKING, HUB_WORKING } from "../states/sendingCopy";
+import { whatToSay } from "../states/whatToSay";
 import { DotGlyph } from "../ui/DotGlyph";
 import { withoutLinks } from "../ui/links";
 import { ListRow } from "../ui/ListRow";
@@ -96,12 +97,8 @@ function OpenRequest(props: {
   const delivery = deliveries.get(deliveryKey.continue(request));
   const shown = deliveries.get(deliveryKey.showRequest(request));
   const status = delivery?.phase.status;
-  // Without a choice that this page can offer, the lost one no longer matters.
-  const isLost =
-    status === "not_recorded" &&
-    again !== delivery?.attempt &&
-    continuation !== null &&
-    continuation !== "unknown";
+  const canGoOn = hasNextStep(request);
+  const isLost = status === "not_recorded" && again !== delivery?.attempt && canGoOn;
   const canChoose =
     delivery === undefined ||
     status === "not_sent" ||
@@ -110,9 +107,18 @@ function OpenRequest(props: {
     status === "recorded" ||
     (delivery.phase.status === "unknown" && delivery.phase.canEnterAgain) ||
     (status === "not_recorded" && !isLost);
-  const stated = isLost || status !== "not_recorded" ? delivery : undefined;
   const isHubBusy = props.hubWorking && canChoose && isChoiceForIdleHub(request);
-  const problem = sending.problem ?? showing.problem;
+  // Without a next step on this page, a choice that did not arrive no longer matters.
+  const isOver =
+    (status === "not_recorded" && !isLost) ||
+    (!canGoOn && (status === "not_sent" || status === "refused_now"));
+  const stated = isOver ? undefined : delivery;
+  const { showsProblem, showsPhase } = whatToSay({
+    phase: stated?.phase,
+    canSend: canChoose && canGoOn,
+    hasProblem: sending.problem !== null,
+  });
+  const problem = (showsProblem ? sending.problem : null) ?? (isLost ? showing.problem : null);
   const choose = (params: HubContinuation) =>
     void sending.submit({
       kind: "continue",
@@ -128,7 +134,7 @@ function OpenRequest(props: {
       {request.prompt === null ? null : <p data-yoyo="written">{withoutLinks(request.prompt)}</p>}
       <div aria-live="polite" data-yoyo="request-state">
         {problem === null ? null : <p>{m(problem.text)}</p>}
-        {stated !== undefined && !(problem !== null && canChoose && status !== "unknown") ? (
+        {stated !== undefined && showsPhase ? (
           <PhaseText delivery={stated} />
         ) : problem === null && (sending.isBusy || showing.isBusy) ? (
           <p>{m(CHECKING)}</p>
@@ -169,7 +175,7 @@ function Continuation(props: {
   readonly open: () => void;
 }) {
   const { request, isBusy, choose } = props;
-  switch (request.continuation) {
+  switch (hasNextStep(request) ? request.continuation : null) {
     case "choose":
       return (
         <>

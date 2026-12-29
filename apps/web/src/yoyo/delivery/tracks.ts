@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import { attemptKey, AttemptStore, type AttemptRow } from "./attempts";
+import { attemptKey, AttemptStore, type AttemptRow, isSameSend } from "./attempts";
 import type { CleanupTask, Delivery, DeliveryPhase } from "./delivery";
 import {
   endOf,
@@ -36,6 +36,8 @@ export interface Track {
   readonly sentText: string | null;
   /** The page has offered this attempt before it ended, so the user wants to know what T3 has. */
   readonly isWanted: boolean;
+  /** The text of the delivery comes from T3, and not only from a send of this window. */
+  isTextRead: boolean;
   row: AttemptRow;
   delivery: Delivery;
   proof: Proof;
@@ -70,16 +72,18 @@ export const ownRows = (environmentId: string, rows: ReadonlyMap<string, Attempt
   });
 
 /**
- * `row` with this end, if it is still the same attempt in the same thread. The first end stays,
- * except that a message that has arrived is never written down as one that has not.
+ * `row` with this end. An arrival counts for every send of the attempt and replaces every other end.
+ * All other ends are only written for the send that they are about, and never over another end.
  */
 export const withEnd =
   (ended: AttemptRow, end: AttemptRow["ended"]) =>
   (current: AttemptRow | null): AttemptRow | null =>
     current !== null &&
-    (current.ended === null || (end === "recorded" && current.ended !== end)) &&
-    current.attempt === ended.attempt &&
-    current.threadId === ended.threadId
+    (end === "recorded"
+      ? current.ended !== end &&
+        current.attempt === ended.attempt &&
+        current.threadId === ended.threadId
+      : current.ended === null && isSameSend(current, ended))
       ? { ...current, ended: end }
       : null;
 
@@ -129,26 +133,40 @@ export const makeTracks = Effect.gen(function* () {
   };
 
   /** An end is written before it is shown. The row then says in every window what has ended. */
-  const setPhase = Effect.fnUntraced(function* (track: Track, phase: DeliveryPhase) {
+  const setPhase = Effect.fnUntraced(function* (
+    track: Track,
+    phase: DeliveryPhase,
+  ): Effect.fn.Return<void> {
     const end = endOf(phase);
     let shown = phase;
     if (end !== null) {
       track.isEnding = true;
-      if (!isSamePhase(track.delivery.phase, phase)) track.nextAt = null;
       const key = attemptKey(track.environmentId, track.delivery.key);
       // Without a readable row the next click writes this end, see `withEnd` in the submission.
-      const written = yield* store
-        .update(key, withEnd(track.row, end))
-        .pipe(Effect.orElseSucceed(() => null));
+      const written =
+        track.row.ended === end
+          ? track.row
+          : yield* store
+              .update(key, withEnd(track.row, end))
+              .pipe(Effect.orElseSucceed(() => null));
+      track.isEnding = false;
+      if (!isCurrent(track)) return;
       if (written !== null && written.attempt === track.row.attempt) {
+        const isLater = !isSameSend(written, track.row);
+        if (isLater && end !== "recorded") {
+          // It says nothing about the later send, which the next read takes over.
+          return yield* setPhase(track, { status: "unknown", canEnterAgain: false });
+        }
+        if (isLater && !track.isTextRead) {
+          track.delivery = { ...track.delivery, text: null, isEarlierText: true };
+        }
         track.row = written;
         // Another window was first, and what is written counts in all of them.
         if (written.ended !== null && written.ended !== end) {
           shown = phaseOfEnd(track.subject.kind, written.ended);
         }
       }
-      track.isEnding = false;
-      if (!isCurrent(track)) return;
+      if (!isSamePhase(track.delivery.phase, shown)) track.nextAt = null;
     }
     if (!isSamePhase(track.delivery.phase, shown)) {
       track.delivery = { ...track.delivery, phase: shown };
@@ -181,16 +199,15 @@ export const makeTracks = Effect.gen(function* () {
       apply(track, (evidence) => judgeRead(evidence, read)),
     judgeLookup: Effect.fnUntraced(function* (track: Track, lookup: MessageLookup) {
       const now = yield* Clock.currentTimeMillis;
-      if (
-        lookup.status === "found" &&
-        track.delivery.text !== lookup.text &&
-        track.delivery.phase.status !== "sending"
-      ) {
-        track.delivery = {
-          ...track.delivery,
-          text: lookup.text,
-          isEarlierText: track.sentText !== null && track.sentText.trim() !== lookup.text.trim(),
-        };
+      if (lookup.status === "found" && track.delivery.phase.status !== "sending") {
+        track.isTextRead = true;
+        if (track.delivery.text !== lookup.text) {
+          track.delivery = {
+            ...track.delivery,
+            text: lookup.text,
+            isEarlierText: track.sentText !== null && track.sentText.trim() !== lookup.text.trim(),
+          };
+        }
       }
       yield* apply(track, (evidence) => judgeLookup(evidence, lookup, now));
     }),
@@ -205,9 +222,7 @@ export const makeTracks = Effect.gen(function* () {
           (row.attempt === known.row.attempt && row.sentAt < known.row.sentAt);
         const end = endOf(known.delivery.phase);
         const isSame =
-          row.attempt === known.row.attempt &&
-          row.sentAt === known.row.sentAt &&
-          row.threadId === known.row.threadId &&
+          isSameSend(row, known.row) &&
           // An end that could not be written yet stays, unless another one was written.
           (row.ended === known.row.ended ||
             (end !== null && (row.ended === null || row.ended === end)));
@@ -216,8 +231,8 @@ export const makeTracks = Effect.gen(function* () {
       const subject = subjectOf(key);
       if (subject === null) return null;
       const own = known?.row.attempt === row.attempt ? known : undefined;
-      // After a later send from another window T3 may have the text of that one.
-      const isOwnText = own?.row.sentAt === row.sentAt || own?.proof.found === true;
+      const isTextRead = own?.isTextRead === true;
+      const isOwnText = isTextRead || (own !== undefined && isSameSend(own.row, row));
       return begin({
         key,
         environmentId,
@@ -230,6 +245,7 @@ export const makeTracks = Effect.gen(function* () {
         cleanup: own?.cleanup ?? null,
         sentText: own?.sentText ?? null,
         isWanted: own !== undefined,
+        isTextRead,
         row,
         text: isOwnText ? (own?.delivery.text ?? null) : null,
         phase:
