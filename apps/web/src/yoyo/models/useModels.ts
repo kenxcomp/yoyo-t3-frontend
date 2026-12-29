@@ -63,7 +63,9 @@ export function useModels(
   const view = data === null ? null : modelsView(data, layer);
   const conversation = shown.conversation?.threadId ?? null;
   const dispatcher = writing.dispatcher ?? (view?.isDispatcher === true ? { link: null } : null);
-  const canWrite = view !== null && conversation !== null && dispatcher === null && !writing.isBusy;
+  const canWrite = view !== null && dispatcher === null && !writing.isBusy;
+  // The catalog comes through a conversation. The design method and a deletion need none.
+  const canChoose = canWrite && conversation !== null && view.hasCatalog;
 
   const send = (
     given: Pick<ModelsWrite, "change" | "expected">,
@@ -89,7 +91,7 @@ export function useModels(
   const isChangingRoles = Object.keys(draft.roles).length > 0;
   const revision = read?.revision ?? null;
   const save = data === null ? null : saveChange(draft, { data, revision, layer });
-  const canSave = canWrite && save !== null && (!isChangingRoles || view?.hasCatalog === true);
+  const canSave = save !== null && (isChangingRoles ? canChoose : canWrite);
 
   return {
     view,
@@ -98,7 +100,7 @@ export function useModels(
     dispatcher,
     canWrite,
     /** The models of the roles can be chosen. */
-    canChoose: canWrite && view?.hasCatalog === true,
+    canChoose,
     /** How much of the shown layer the last click has saved. */
     saved: saved?.key === key ? saved.result : null,
     sizeOf: (of: ModelLayer) => draftSize(entries.get(draftKey(shown, of)) ?? EMPTY_DRAFT),

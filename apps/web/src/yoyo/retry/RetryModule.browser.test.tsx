@@ -25,6 +25,7 @@ import {
   run,
   snapshot,
 } from "../testkit/businessPages";
+import { type Delivery, deliveryKey } from "../delivery/delivery";
 import type { AdoptionParams } from "../writes/write";
 import { RetryModule } from "./RetryModule";
 
@@ -460,4 +461,115 @@ it("YX-03 keeps the thirteenth model out of the selected combination", async () 
       },
     ],
   ]);
+});
+
+const unknownRounds = { ...emptyRetry, facts: { catalog: "ok", runs: "missing" } } as const;
+const localRound = new Map([["run-2", { text: "Rework export", hasAttachments: false }]]);
+
+it.each([
+  [null, "catalog_only"],
+  [null, "unavailable"],
+  ["pick", "catalog_only"],
+] as const)(
+  "YX-02 rounds that can't be read are neither empty nor waited for (%s, %s)",
+  async (part, facts) => {
+    const context = pageContext();
+    const saved = { ...unknownRounds, snapshots: part === null ? [] : [snapshot("run-1")] };
+    const models = modelsRead({
+      ...recordedModels,
+      catalogStatus: "ok",
+      catalog: [choice("alpha")],
+    });
+    await using screen = await render(
+      <RetryModule
+        {...context.props({ retry: retryRead(saved), models }, part, {
+          facts,
+          localRounds: localRound,
+        })}
+      />,
+    );
+    await expect
+      .element(
+        screen.getByRole("heading", {
+          name: "The rounds of this conversation can't be read right now.",
+        }),
+      )
+      .toBeVisible();
+    await click(button(screen, "Try again"));
+    expect(context.actions.refresh).toHaveBeenCalledOnce();
+    // The rounds arrive, and the page for the models begins with the newest one.
+    const data = { ...emptyRetry, runs: [run(1), run(2)], snapshots: saved.snapshots };
+    await screen.rerender(
+      <RetryModule
+        {...context.props({ retry: retryRead(data), models }, part, { localRounds: localRound })}
+      />,
+    );
+    if (part === null) {
+      await expect.element(screen.getByRole("radio", { name: /^Round 2/ })).toBeVisible();
+      return;
+    }
+    const request = screen.getByRole("textbox", { name: "What should be done again" });
+    await expect.element(request).toHaveValue("Rework export");
+    // It stays there when the rounds are lost again.
+    await userEvent.fill(request.element(), "Rework the import");
+    await screen.rerender(
+      <RetryModule
+        {...context.props({ retry: retryRead(saved), models }, part, {
+          facts,
+          localRounds: localRound,
+        })}
+      />,
+    );
+    await expect.element(button(screen, "Try again")).not.toBeInTheDocument();
+  },
+);
+
+it("YX-01 a saved moment can't get a name that the page keeps for automatic copies", async () => {
+  const context = pageContext();
+  const data = { ...emptyRetry, runs: [run(1)] };
+  await using screen = await render(
+    <RetryModule {...context.props({ retry: retryRead(data) }, "new")} />,
+  );
+  await click(button(screen, "Save this moment first"));
+  const name = screen.getByRole("textbox", { name: "Name of this moment" });
+  await userEvent.fill(name.element(), " Auto (mine)");
+  await expect.element(button(screen, "Save")).toBeDisabled();
+  expect(screen.getByText(/are kept for automatic copies/).element()).toBeVisible();
+  await userEvent.fill(name.element(), "Automatic export");
+  await expect.element(button(screen, "Save")).toBeEnabled();
+});
+
+it("YX-04 a message that the look has not found can be sent again", async () => {
+  const context = pageContext();
+  const { sessionId } = retrySession;
+  const waiting = {
+    ...retrySession,
+    candidates: retrySession.candidates.map((row) => ({ ...row, status: "pending" as const })),
+  };
+  const key = deliveryKey.retry({ threadId: retryTarget.threadId, sessionId });
+  const lost = (canEnterAgain: boolean): Delivery => ({
+    key,
+    kind: "retry",
+    about: { retrySession: sessionId },
+    attempt: 1,
+    threadId: retryTarget.threadId,
+    text: null,
+    phase: { status: "unknown", canEnterAgain },
+  });
+  const view = (canEnterAgain: boolean) => (
+    <RetryModule
+      {...context.props(
+        { retry: retryRead({ ...emptyRetry, runs: [run(1)], sessions: [waiting] }) },
+        `session:${sessionId}`,
+        { deliveries: new Map([[key, lost(canEnterAgain)]]) },
+      )}
+    />
+  );
+  await using screen = await render(view(false));
+  await expect.element(button(screen, "Start")).toBeDisabled();
+  await screen.rerender(view(true));
+  await click(button(screen, "Start"));
+  expect(context.targetActions.startRetry).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ sessionId, shownAttempt: 1 }),
+  );
 });

@@ -1,5 +1,6 @@
 import { T } from "gt-react";
 
+import { reviewPart } from "../target/target";
 import { PlaceLine, TargetChooser } from "../target/TargetChooser";
 import { BackLink } from "../ui/BackLink";
 import { useTimes } from "../ui/useTimes";
@@ -28,11 +29,14 @@ export function ReviewPlace(props: ReviewPageProps & { readonly isBelow?: boolea
   );
 }
 
-/** Goes back to the start of the review. */
-export function BackToReview(props: Pick<ReviewPageProps, "shown" | "actions">) {
+/** Goes back to the decisions of the same session. */
+export function BackToReview(props: Pick<ReviewPageProps, "shown" | "place" | "actions">) {
   const thread = props.shown.conversation?.threadId ?? null;
+  const { page, sessionId } = reviewPart(props.place.part);
+  // From an earlier session itself it goes to the one that is shown first.
+  const part = page === null || sessionId === null ? null : `session:${sessionId}`;
   return (
-    <BackLink onClick={() => props.actions.go("review", { thread })}>
+    <BackLink onClick={() => props.actions.go("review", { thread, part })}>
       <T context="the page with the decisions">Review</T>
     </BackLink>
   );

@@ -58,7 +58,9 @@ export const makeWriteChecks = (ports: WritePorts) => {
   ): Effect.fn.Return<void, Stop> {
     if (threadId === null) return yield* stop("facts");
     const published = yield* ports.publishFacts({ checkoutId, threadId });
-    const isThere = published === "published" || (needs === "runs" && published === "runs_only");
+    const isThere =
+      published === "published" ||
+      published === (needs === "runs" ? ("runs_only" as const) : ("catalog_only" as const));
     if (!isThere) return yield* stop("facts");
   });
 

@@ -90,6 +90,7 @@ export const answerOfWrite = (envelope: BridgeEnvelope): Answer => {
 
 /** These refuse a repeat without a word about the first request of the same ID. */
 const SAYS_NOTHING_ABOUT_THE_FIRST: ReadonlySet<string> = new Set([
+  "capacity",
   "internal",
   "operation_expired",
   "records_damaged",

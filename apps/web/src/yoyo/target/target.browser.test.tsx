@@ -10,11 +10,13 @@ import {
   checkoutId,
   modelsFixture,
   modelsTarget,
+  retryFixture,
   reviewTarget,
   threadId,
 } from "../connection/testkit/moduleFixtures";
 import { ModelsModule } from "../models/ModelsModule";
 import { MODULE_START } from "../modulePlace";
+import { RetryModule } from "../retry/RetryModule";
 import { ReviewModule } from "../review/ReviewModule";
 import { hub } from "../testkit/fixtures";
 import { moduleContext } from "../testkit/moduleContext";
@@ -163,4 +165,39 @@ it("YT-02 a Dispatcher can read decisions without confirming them", async () => 
   const seen = screen.getByRole("button", { name: "Seen", exact: true });
   if (seen.query()) await expect.element(seen).toBeDisabled();
   expect(targets.targetActions.write).not.toHaveBeenCalled();
+});
+
+it("YT-02 a refusal in the settings leaves the retry of a Dispatcher open", async () => {
+  const { props, targets } = fixture(false);
+  targets.targetActions.write.mockResolvedValue({ status: "dispatcher", link: null });
+  const settings = await render(<ModelsModule {...props} />);
+  await userEvent.click(settings.getByText("Interface design", { exact: true }));
+  await userEvent.click(settings.getByRole("radio", { name: "Use an external tool" }));
+  await userEvent.click(settings.getByRole("button", { name: "Save", exact: true }));
+  await expect.element(settings.getByText(explanation)).toBeVisible();
+  await settings.unmount();
+  const view: YoyoConnectionView = {
+    ...props.view,
+    targets: {
+      ...NO_TARGET_READS,
+      retry: {
+        target: { module: "retry", checkoutId, threadId },
+        complete: true,
+        status: "ok",
+        revision: "retry-1",
+        data: retryFixture,
+      },
+    },
+  };
+  await using screen = await render(
+    <RetryModule
+      {...props}
+      view={view}
+      place={{ ...MODULE_START, thread: threadId, part: "new" }}
+    />,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "Retry from here", exact: true }))
+    .toBeEnabled();
+  expect(screen.getByText(explanation).query()).toBeNull();
 });

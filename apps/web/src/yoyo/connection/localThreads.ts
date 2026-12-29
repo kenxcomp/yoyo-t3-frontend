@@ -85,7 +85,7 @@ const isRequest = (message: OrchestrationV2ConversationMessage) =>
 const NO_ROUNDS: ReadonlyMap<string, LocalRound> = new Map();
 export const NO_ROUNDS_ATOM = Atom.make(NO_ROUNDS).pipe(Atom.withLabel("yoyo-local-rounds:none"));
 
-/** The finished rounds of one conversation. Its atom already holds through streamed text. */
+/** The completed rounds of one conversation. Its atom already holds through streamed text. */
 export const localRoundsAtom = Atom.family((threadId: string) =>
   Atom.make((get): ReadonlyMap<string, LocalRound> => {
     const environmentId = get(localEnvironmentIdAtom);
@@ -97,7 +97,7 @@ export const localRoundsAtom = Atom.family((threadId: string) =>
     );
     return new Map(
       projection.runs.flatMap((run) => {
-        const message = OPEN_RUNS.has(run.status) ? undefined : requests.get(run.userMessageId);
+        const message = run.status === "completed" ? requests.get(run.userMessageId) : undefined;
         return message === undefined ? [] : [[run.id, roundOf(message)]];
       }),
     );

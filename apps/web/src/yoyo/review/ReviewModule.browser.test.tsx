@@ -20,6 +20,8 @@ import {
   reviewTarget,
   threadId,
 } from "../testkit/businessPages";
+import { parseYoyoSearch } from "../modulePlaceSearch";
+import { wantedTargets } from "../target/target";
 import type { ReviewWrite, WriteOutcome } from "../writes/write";
 import { ReviewModule } from "./ReviewModule";
 
@@ -294,4 +296,28 @@ it("YA-04 copies the complete recorded correction prompt without a write", async
   await click(button(screen, "I disagree, copy a correction prompt").first());
   expect(clipboard.mock.calls).toEqual([[decision.correctionPrompt]]);
   expect(context.targetActions.write).not.toHaveBeenCalled();
+});
+
+it("YA-01 what belongs to an earlier session is opened for that session", async () => {
+  const context = pageContext();
+  const { sessionId } = auditSession;
+  const patrol = { ...audit, patrols: [{ ...audit.patrols[0]!, sessionId }] };
+  const review = { ...reviewRead(patrol), target: { ...reviewTarget, sessionId } };
+  const view = (part: string) => <ReviewModule {...context.props({ review }, part)} />;
+  await using screen = await render(view(`session:${sessionId}`));
+  await click(button(screen, /Night patrol/));
+  const part = `patrol:${sessionId}`;
+  expect(context.actions.go).toHaveBeenLastCalledWith("review", { thread: threadId, part });
+  expect(parseYoyoSearch({ view: "review", thread: threadId, part })).toMatchObject({ part });
+  const place = context.props({}).shown!;
+  expect(wantedTargets({ module: "review", place, part })).toEqual([
+    { ...reviewTarget, sessionId },
+  ]);
+  await screen.rerender(view(part));
+  expect(screen.getByRole("heading", { level: 1 }).element()).toHaveTextContent("Checked once");
+  await click(button(screen, "Review"));
+  expect(context.actions.go).toHaveBeenLastCalledWith("review", {
+    thread: threadId,
+    part: `session:${sessionId}`,
+  });
 });

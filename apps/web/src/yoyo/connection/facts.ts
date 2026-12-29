@@ -233,19 +233,21 @@ export function encodeYoyoFacts(input: {
   readonly checkoutId: string;
   readonly threadId: string;
   readonly catalog: BridgeCatalog | null;
-  readonly runs: ReadonlyArray<BridgeRun>;
+  /** Null if they are not known. */
+  readonly runs: ReadonlyArray<BridgeRun> | null;
 }): string | null {
   const { instanceId, checkoutId, threadId, catalog } = input;
-  if (catalog === null && input.runs.length === 0) return null;
+  const known = input.runs ?? [];
+  if (catalog === null && known.length === 0) return null;
   const body = (runs: ReadonlyArray<BridgeRun>) => ({
     version: BRIDGE_CONTRACT_VERSION,
     instanceId,
     checkoutId,
     threadId,
     ...(catalog === null ? {} : { catalog }),
-    runs,
+    ...(input.runs === null ? {} : { runs }),
   });
-  const oldestFirst = newestFirst(input.runs).slice(0, BRIDGE_RUNS_LIMIT).toReversed();
+  const oldestFirst = newestFirst(known).slice(0, BRIDGE_RUNS_LIMIT).toReversed();
   const excess = jsonBytes(body(oldestFirst)) - BRIDGE_BODY_LIMIT_BYTES;
   const fitting = body(oldestFirst.slice(oldestRowsOver(oldestFirst, excess)).toReversed());
   return jsonBytes(fitting) > BRIDGE_BODY_LIMIT_BYTES ? null : JSON.stringify(fitting);

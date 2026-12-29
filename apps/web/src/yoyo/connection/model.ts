@@ -95,7 +95,7 @@ export interface TargetReads {
 export const NO_TARGET_READS: TargetReads = { review: null, retry: null, models: null };
 
 /** `runs_only`: T3 has no model to run, but the bridge knows the rounds. */
-export type PublishedFacts = "published" | "runs_only" | "unavailable";
+export type PublishedFacts = "published" | "runs_only" | "catalog_only" | "unavailable";
 export type FactsState = "pending" | PublishedFacts;
 
 export interface YoyoConnectionView {

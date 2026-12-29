@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import type { ReviewSummary } from "../connection/model";
 import { StateActions } from "../states/StatePage";
+import { reviewPart } from "../target/target";
 import { shownRead, placeKey } from "../target/shownRead";
 import { TargetChooser } from "../target/TargetChooser";
 import type { TargetModuleProps } from "../target/targetContext";
@@ -113,9 +114,10 @@ function ReviewContentPage(
     readonly addUses: (offset: number, items: Uses) => void;
   },
 ) {
-  const { review, place, target, targetActions, addUses } = props;
+  const { review, target, targetActions, addUses } = props;
+  const { page } = reviewPart(props.place.part);
   if (review.page === "unreadable") return <Unreadable {...props} />;
-  if (place.part === "rules" && review.rulesState !== "off") {
+  if (page === "rules" && review.rulesState !== "off") {
     const from = review.moreUsesFrom;
     const loadMore = async () => {
       if (from === null) return;
@@ -124,8 +126,8 @@ function ReviewContentPage(
     };
     return <RulesPage {...props} loadMore={loadMore} />;
   }
-  if (place.part === "patrol" && review.patrols.length > 0) return <PatrolPage {...props} />;
-  if (place.part === "mine" && review.mine.length > 0) return <MinePage {...props} />;
+  if (page === "patrol" && review.patrols.length > 0) return <PatrolPage {...props} />;
+  if (page === "mine" && review.mine.length > 0) return <MinePage {...props} />;
   return <CategoryPage {...props} />;
 }
 

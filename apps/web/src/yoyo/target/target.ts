@@ -263,7 +263,7 @@ export const wantedTargets = (given: {
   const threadId = place.conversation?.threadId ?? null;
   switch (module) {
     case "review":
-      return [{ module, checkoutId, threadId, sessionId: sessionOfPart(part) }];
+      return [{ module, checkoutId, threadId, sessionId: reviewPart(part).sessionId }];
     case "retry":
       if (threadId === null) return [];
       // The models give the choice and the names of the candidates.
@@ -275,9 +275,16 @@ export const wantedTargets = (given: {
   }
 };
 
-const SESSION_PART = "session:";
-const sessionOfPart = (part: string | null) =>
-  part?.startsWith(SESSION_PART) === true ? part.slice(SESSION_PART.length) || null : null;
+/**
+ * A part of the review: `page:sessionId`, where the page `session` is the start. Without an ID it
+ * is about the session that is shown first.
+ */
+export const reviewPart = (
+  part: string | null,
+): { readonly page: string | null; readonly sessionId: string | null } => {
+  const [page = "", ...id] = (part ?? "").split(":");
+  return { page: page === "session" ? null : page || null, sessionId: id.join(":") || null };
+};
 
 /** The place of a task when its page was made. */
 export interface TaskPlace {

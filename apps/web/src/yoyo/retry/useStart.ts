@@ -35,7 +35,10 @@ export function useStart(props: SessionPageProps) {
   const delivery = deliveries.get(deliveryKey.retry({ threadId, sessionId })) ?? null;
   const [result, keep] = useStartResult(sessionId);
   const [isBusy, setBusy] = useState(false);
-  const status = delivery?.phase.status ?? null;
+  const phase = delivery?.phase ?? null;
+  const status = phase?.status ?? null;
+  /** The look found no message and no text, so the same attempt can be sent again. */
+  const canEnterAgain = phase?.status === "unknown" && phase.canEnterAgain;
 
   const run = (ask: () => Promise<StartResult>) => {
     if (isBusy) return;
@@ -58,10 +61,12 @@ export function useStart(props: SessionPageProps) {
     canStart:
       !isBusy &&
       (status === null ||
+        canEnterAgain ||
         status === "not_sent" ||
         status === "refused_now" ||
         status === "not_recorded" ||
         status === "partly"),
+    canEnterAgain,
     /** The message is on its way, or the conversation has it and begins. */
     isStarting: status === "sending" || status === "waiting" || status === "slow",
     /** The conversation can still begin with the models of this message. */
@@ -69,7 +74,7 @@ export function useStart(props: SessionPageProps) {
       status === "sending" ||
       status === "waiting" ||
       status === "slow" ||
-      status === "unknown" ||
+      (status === "unknown" && !canEnterAgain) ||
       status === "partly",
     start: () =>
       run(() =>

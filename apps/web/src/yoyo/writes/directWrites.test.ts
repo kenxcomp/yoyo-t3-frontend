@@ -12,13 +12,14 @@ import {
   openWindowOn,
   worldOf,
 } from "../connection/testkit/businessSession";
-import { service } from "../connection/testkit/fixtures";
+import { catalog, service } from "../connection/testkit/fixtures";
 import {
   modelsTarget,
   retryTarget,
   reviewTarget,
   threadId,
 } from "../connection/testkit/moduleFixtures";
+import { envelope } from "../connection/testkit/sessionHarness";
 import type { ModelsWrite, ReviewWrite, RetryWrite } from "./write";
 
 const review = {
@@ -340,5 +341,68 @@ it.effect("YW-06 runs alone save a moment and a slow pending write keeps the con
     expect(yield* Fiber.join(first)).toMatchObject({ status: "done" });
     expect(journal.reads.some(({ path }) => path === `/v1/operations/${id}`)).toBe(true);
     expect(journal.effects).toEqual([journal.posts[0]]);
+  }),
+);
+
+it.effect("YW-06 runs that T3 has not loaded yet are not posted as an empty conversation", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindowOn(worldOf(), retryTarget);
+    w.test.setFacts(Effect.succeed({ catalog, runs: null }));
+    const start = w.test.calls.length;
+    const { checkoutId, threadId } = retryTarget;
+    expect(yield* w.session.publishFacts({ checkoutId, threadId })).toBe("catalog_only");
+    const post = w.test.calls.slice(start).find(({ method }) => method === "POST");
+    const body = JSON.parse(String(post?.init.body));
+    expect(body).toMatchObject({ catalog });
+    expect(body).not.toHaveProperty("runs");
+  }),
+);
+
+it.effect("YW-02 a repeat that finds no room looks up the first request", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindowOn(worldOf(), reviewTarget);
+    const { journal } = w.bridge;
+    journal.controls.afterPost = () => {
+      journal.controls.afterPost = () =>
+        envelope(
+          service.instanceId,
+          null,
+          { status: "error", error: { code: "capacity", message: "Fixture is full" } },
+          503,
+        );
+      throw networkFailure();
+    };
+    const reconnect = yield* answerReconnect(w, () => service.instanceId);
+    expect(yield* w.session.writes.write(review)).toMatchObject({ status: "done" });
+    const id = journal.posts[0]?.operationId;
+    expect(journal.reads.some(({ path }) => path === `/v1/operations/${id}`)).toBe(true);
+    expect(journal.effects).toHaveLength(1);
+    yield* Fiber.interrupt(reconnect);
+  }),
+);
+
+it.effect("YX-02 the pages of one read name each combination once", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindowOn(worldOf(), retryTarget);
+    const { journal } = w.bridge;
+    const { retry } = journal.data;
+    const combos = [{ name: "Two models", routes: [] }];
+    journal.controls.afterRead = ({ url }, response) => {
+      const isSecond = new URL(url).searchParams.has("cursor");
+      const page = isSecond
+        ? { ...retry, combos, runs: [], snapshots: [], sessions: [] }
+        : { ...retry, combos };
+      return new URL(url).pathname === "/v1/retry"
+        ? envelope(service.instanceId, page, {
+            revision: journal.revisions.retry,
+            nextCursor: isSecond ? null : "second",
+          })
+        : response;
+    };
+    yield* w.session.refreshTargets([retryTarget]);
+    const state = yield* SubscriptionRef.get(w.session.state);
+    const read = state.status === "ready" ? state.view.targets.retry : null;
+    expect(read?.data?.combos).toEqual(combos);
+    expect(read?.data?.runs).toHaveLength(retry.runs.length);
   }),
 );

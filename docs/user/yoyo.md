@@ -70,7 +70,7 @@ The cleanup continues if you leave the page.
 
 ## Choose a conversation
 
-**Review**, **Retry** and **Models** are about one project and one conversation at a time. Its name is above the title. Choose it to switch to another one, or to look at a project without a conversation. You can read review and models that way, but every change needs a conversation.
+**Review**, **Retry** and **Models** are about one project and one conversation at a time. Its name is above the title. Choose it to switch to another one, or to look at a project without a conversation. You can read review and models that way, choose the design method and delete a preset. Every other change needs a conversation.
 
 Some conversations only schedule work in the background. Their settings and reviews belong to the main conversation, and the page leads you there.
 

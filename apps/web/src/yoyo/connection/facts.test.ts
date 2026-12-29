@@ -285,6 +285,8 @@ it("YR-08 fits UTF-8 facts to the body limit by removing the oldest runs", () =>
   expect(JSON.parse(runsOnly ?? "null")).toMatchObject({ runs: sent });
   expect(JSON.parse(runsOnly ?? "null")).not.toHaveProperty("catalog");
   expect(encodeYoyoFacts({ ...input, catalog: null, runs: [] })).toBeNull();
+  const catalogOnly = encodeYoyoFacts({ ...input, runs: null });
+  expect(JSON.parse(catalogOnly ?? "null")).toEqual(rest);
   expect(
     encodeYoyoFacts({
       ...input,

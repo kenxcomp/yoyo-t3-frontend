@@ -138,10 +138,10 @@ export const readRetry = Effect.fnUntraced(function* (
     head === undefined
       ? null
       : {
+          // `combos` has no pages, so every page has all of them.
           ...head,
           runs: pages.flatMap((page) => page.runs),
           snapshots: pages.flatMap((page) => page.snapshots),
-          combos: pages.flatMap((page) => page.combos),
           sessions: pages.flatMap((page) => page.sessions),
         };
   return { target, ...headOf(first, data), data, complete: end === "complete" };

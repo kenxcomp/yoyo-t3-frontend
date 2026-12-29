@@ -24,7 +24,11 @@ export function RunningPage(props: SessionPageProps) {
   const isPartly = waiting > 0 && phase === "partly";
   const canGoOn =
     isPartly ||
-    (waiting > 0 && (phase === "not_sent" || phase === "refused_now" || phase === "not_recorded"));
+    (waiting > 0 &&
+      (starting.canEnterAgain ||
+        phase === "not_sent" ||
+        phase === "refused_now" ||
+        phase === "not_recorded"));
   const hasStopped = !conversation.isWorking && !starting.isUnderWay && !starting.isBusy;
   return (
     <>

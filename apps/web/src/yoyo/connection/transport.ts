@@ -49,7 +49,8 @@ export class YoyoTransport extends Context.Service<
 export interface YoyoFacts {
   /** Null if no provider can run a model there. */
   readonly catalog: BridgeCatalog | null;
-  readonly runs: ReadonlyArray<BridgeRun>;
+  /** Null if T3 could not load the conversation in time. */
+  readonly runs: ReadonlyArray<BridgeRun> | null;
 }
 
 /** What the session needs to know from T3. */

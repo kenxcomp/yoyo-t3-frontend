@@ -7,7 +7,7 @@ import { keepFocusInModule } from "../ui/ModuleFrame";
 import { YoyoButton } from "../ui/YoyoButton";
 import type { RetryPageProps } from "./RetryModule";
 import { useRetryForm } from "./retryMemory";
-import { type Moment, MOMENT_NAME_LIMIT } from "./retryView";
+import { isReservedName, type Moment, MOMENT_NAME_LIMIT } from "./retryView";
 
 interface MomentProps extends RetryPageProps {
   readonly moment: Moment;
@@ -113,15 +113,17 @@ function MomentName(props: MomentProps & { readonly text: string }) {
   const { snapshot, round } = moment;
   const [form, change] = useRetryForm(conversation.threadId);
   const name = text.trim();
+  const isReserved = isReservedName(name);
   const n = round?.ordinal ?? 0;
   const close = () => {
     change({ naming: null });
     keepFocusInModule();
   };
   const canSave =
-    snapshot === null
+    !isReserved &&
+    (snapshot === null
       ? moment.canSave && writes.canPlan && !conversation.isWorking
-      : writes.canWrite && name !== "" && name !== snapshot.label;
+      : writes.canWrite && name !== "" && name !== snapshot.label);
   const save = () => {
     if (!canSave) return;
     const after = ({ status }: { readonly status: string }) => {
@@ -173,6 +175,11 @@ function MomentName(props: MomentProps & { readonly text: string }) {
           </YoyoButton>
         </form>
       </GlassSlab>
+      {isReserved ? (
+        <p data-yoyo="slab-below" role="status">
+          <T>Names that begin with “Auto (” are kept for automatic copies. Choose another one.</T>
+        </p>
+      ) : null}
       {snapshot === null && !moment.canSave ? (
         <p data-yoyo="slab-below">
           <T>This round can't be saved any more. Only the newest one has its code.</T>

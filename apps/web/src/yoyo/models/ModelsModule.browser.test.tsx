@@ -319,3 +319,37 @@ it("YM-02 designers cannot select the other designer's model", async () => {
   expect(page.getByText("Used by the other designer", { exact: true }).element()).toBeVisible();
   expect(context.targetActions.write).not.toHaveBeenCalled();
 });
+
+it("YM-03 a project without a conversation can change its design method and delete a preset", async () => {
+  const context = pageContext();
+  const unknown = { ...data, catalogStatus: "missing" as const, catalog: [] };
+  const alone = { ...context.props({}).shown!, conversation: null };
+  await using _ = await render(
+    <ModelsModule
+      {...context.props({ models: modelsRead(unknown) }, "project", { shown: alone })}
+    />,
+  );
+  await changeDesign();
+  await click(button("Save"));
+  await click(button("Apply a preset"));
+  await click(button("Delete preset Export preset"));
+  await click(button("Delete"));
+  expect(context.targetActions.write.mock.calls).toEqual([
+    [
+      {
+        ...base,
+        conversation: null,
+        expected: "policy-revision",
+        change: { action: "uiDesign.save", params: { scope: "project", ...design } },
+      },
+    ],
+    [
+      {
+        ...base,
+        conversation: null,
+        expected: "models-revision",
+        change: { action: "preset.delete", params: { name: "Export preset" } },
+      },
+    ],
+  ]);
+});

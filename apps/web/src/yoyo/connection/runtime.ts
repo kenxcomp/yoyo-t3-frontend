@@ -29,6 +29,8 @@ import type { FactsState, PublishedFacts, YoyoSessionState } from "./model";
 import { makeYoyoSession, type YoyoSession } from "./session";
 
 const PUBLISH_FACTS_EVERY_MS = 45_000;
+/** The page can't show the rounds before the bridge has them. T3 may still load them. */
+const PUBLISH_AGAIN_AFTER_MS = 5_000;
 
 /** The state of the one session of this window. It never has a secret. */
 const yoyoSessionStateAtom = Atom.make<YoyoSessionState>({ status: "starting" }).pipe(
@@ -205,7 +207,9 @@ export function useYoyoFacts(target: YoyoFactsTarget | null): FactsState {
       const result = await yoyoActions.publishFacts({ checkoutId, threadId });
       if (!isActive) return;
       setLast({ key, result });
-      timer = setTimeout(() => void publish(), PUBLISH_FACTS_EVERY_MS);
+      const hasRuns = result === "published" || result === "runs_only";
+      const delay = hasRuns ? PUBLISH_FACTS_EVERY_MS : PUBLISH_AGAIN_AFTER_MS;
+      timer = setTimeout(() => void publish(), delay);
     };
     void publish();
     return () => {

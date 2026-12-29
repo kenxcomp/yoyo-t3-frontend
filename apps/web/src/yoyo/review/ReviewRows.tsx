@@ -2,6 +2,7 @@ import type { AuditCategory } from "@t3tools/yoyo-link/audit";
 import { Plural, T, useGT, useMessages, Var } from "gt-react";
 import type { ReactNode } from "react";
 
+import { reviewPart } from "../target/target";
 import { DotGlyph } from "../ui/DotGlyph";
 import { ListRow } from "../ui/ListRow";
 import { showTitle } from "../ui/ModuleFrame";
@@ -53,9 +54,11 @@ export function ReviewRows(props: ReviewPageProps & { readonly open: (category: 
 }
 
 function moreRows(props: ReviewPageProps): ReadonlyArray<ReactNode> {
-  const { review, shown, actions } = props;
+  const { review, shown, place, actions } = props;
   const thread = shown.conversation?.threadId ?? null;
-  const go = (part: string) => () => actions.go("review", { thread, part });
+  const { sessionId } = reviewPart(place.part);
+  const go = (page: string) => () =>
+    actions.go("review", { thread, part: sessionId === null ? page : `${page}:${sessionId}` });
   const mine = review.mine.length;
   const rules = new Set(review.rules.map(({ rule }) => rule.category)).size;
   const patrols = review.patrols.length;

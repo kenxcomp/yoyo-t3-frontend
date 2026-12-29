@@ -79,9 +79,10 @@ const contextChanges = Stream.callback<void>(
 export const localThreadAtom = (environmentId: EnvironmentId, threadId: string) =>
   environmentThreadDetails.quietThreadAtom({ environmentId, threadId: ThreadId.make(threadId) });
 
+/** Null if T3 has not loaded the conversation in time. An empty list says that it has no run. */
 const readRuns = Effect.fnUntraced(function* (environmentId: EnvironmentId, threadId: string) {
   return yield* Effect.promise(async () => {
-    let runs: ReturnType<typeof buildYoyoRuns> = [];
+    let runs: ReturnType<typeof buildYoyoRuns> | null = null;
     await waitForAtomValue({
       registry: appAtomRegistry,
       atom: localThreadAtom(environmentId, threadId),
@@ -175,7 +176,7 @@ const make = Effect.gen(function* () {
     contextChanges,
     facts: Effect.fnUntraced(function* ({ checkout, threadId }) {
       const environmentId = appAtomRegistry.get(localEnvironmentIdAtom);
-      if (environmentId === null) return { catalog: null, runs: [] };
+      if (environmentId === null) return { catalog: null, runs: null };
       return yield* Effect.all(
         {
           catalog: readCatalog(environmentId, checkout, threadId),

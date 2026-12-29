@@ -80,6 +80,8 @@ export interface RetryView {
 
 /** The retry makes these by itself for a round that was not saved. */
 const AUTOMATIC = "Auto (";
+/** The page would take a moment with this name for one that was not saved by the user. */
+export const isReservedName = (name: string): boolean => name.startsWith(AUTOMATIC);
 const TITLE_LIMIT = 80;
 const SESSION_PART = "session:";
 
@@ -257,7 +259,8 @@ export const requestOf = (
   const next =
     snapshot === null || round === null
       ? undefined
-      : view.rounds.find(({ ordinal }) => ordinal > round.ordinal);
+      : // A round that the retry page has started itself has no request of the user.
+        view.rounds.find(({ ordinal, runId }) => ordinal > round.ordinal && local.has(runId));
   const repeated = next ?? round;
   const known = repeated === null ? undefined : local.get(repeated.runId);
   return known ?? { text: "", hasAttachments: false };

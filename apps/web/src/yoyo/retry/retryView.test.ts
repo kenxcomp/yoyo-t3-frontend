@@ -143,6 +143,12 @@ it("YX-03 repeats the visible request for the round after a saved moment and joi
   expect(request).toEqual(local.get("run-2"));
   expect(requestOf(view, momentOf(view, { runId: "run-1" })!, local)).toEqual(local.get("run-1"));
   expect(requestOf(view, saved, new Map())).toEqual({ text: "", hasAttachments: false });
+  // The page itself has started round 2, so round 3 has the next request of the user.
+  const known = new Map([["run-3", { text: "Fix the import", hasAttachments: false }]]);
+  const later = show({ ...emptyRetry, runs: [run(1), run(2), run(3)], snapshots: [first] }, "pick");
+  expect(requestOf(later, momentOf(later, { snapshotId: first.snapshotId })!, known)).toEqual(
+    known.get("run-3"),
+  );
   expect(promptOf(request.text, "  Keep headers  ")).toBe("Fix the export\n\nKeep headers");
   expect(promptOf(request.text, " ")).toBe("Fix the export");
 });

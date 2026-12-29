@@ -18,6 +18,7 @@ import { PickPage } from "./PickPage";
 import { PreparedPage } from "./PreparedPage";
 import { QuietLanes } from "./QuietLanes";
 import { ResultsPage } from "./ResultsPage";
+import { useRetryForm } from "./retryMemory";
 import { isHidden, retryView, type RetryView } from "./retryView";
 import { RunningPage } from "./RunningPage";
 import { SessionLists } from "./SessionLists";
@@ -54,7 +55,9 @@ function RetryContent(props: TargetModuleProps & Pick<RetryPageProps, "shown">) 
   const read = shownRead("retry", view, shown, place);
   const writes = useRetryWrites(props, read);
   const [kept, setKept] = useState<string | null>(null);
+  const [isPicking, setPicking] = useState(false);
   const { conversation } = shown;
+  const [{ start }] = useRetryForm(conversation?.threadId ?? "");
   const chooser = (
     <TargetChooser projects={props.projects} shown={shown} choose={targetActions.choose} />
   );
@@ -78,11 +81,15 @@ function RetryContent(props: TargetModuleProps & Pick<RetryPageProps, "shown">) 
   // A retry that ends here goes on to its result, although it is not an open one any more.
   const part = place.part ?? (kept === null ? null : `session:${kept}`);
   const retry = read === null ? null : retryView({ retry: read, local: localRounds, part });
-  // Without the rounds of T3 the bridge answers as for a conversation that has none.
-  const isWaiting =
-    retry?.page === "empty" &&
+  // Without the rounds of T3 the bridge answers as for a conversation that has none. The page for
+  // the models takes its first round only once, so it needs them too.
+  const needsRounds =
     read?.data?.facts.runs !== "ok" &&
-    (props.facts === "pending" || localRounds.size > 0);
+    (retry?.page === "empty" || (retry?.page === "pick" && start === null && !isPicking));
+  const isUnread =
+    needsRounds &&
+    (props.facts === "catalog_only" || (props.facts === "unavailable" && localRounds.size > 0));
+  const isWaiting = needsRounds && !isUnread && (props.facts === "pending" || localRounds.size > 0);
   if (read === null || retry === null || isWaiting) {
     return (
       <div data-yoyo="state">
@@ -95,14 +102,20 @@ function RetryContent(props: TargetModuleProps & Pick<RetryPageProps, "shown">) 
   const shownId = place.part === null ? (retry.session?.sessionId ?? null) : null;
   if (shownId !== null && shownId !== kept) setKept(shownId);
   const { data } = read;
-  if (data === null || retry.page === "damaged" || retry.page === "unreadable") {
+  const showsModels = retry.page === "pick" && !isUnread;
+  if (showsModels !== isPicking) setPicking(showsModels);
+  if (data === null || isUnread || retry.page === "damaged" || retry.page === "unreadable") {
     return (
       <>
         <div data-yoyo="state">
           <QuietLanes />
           <div data-yoyo="state-place">{chooser}</div>
           <ModuleTitle>
-            <T>The records of the retries can't be read.</T>
+            {isUnread ? (
+              <T>The rounds of this conversation can't be read right now.</T>
+            ) : (
+              <T>The records of the retries can't be read.</T>
+            )}
           </ModuleTitle>
           {retry.page === "damaged" ? (
             <p data-yoyo="lead">
@@ -120,6 +133,7 @@ function RetryContent(props: TargetModuleProps & Pick<RetryPageProps, "shown">) 
     );
   }
   const page = { ...props, conversation, data, retry, retryWrites: writes };
+  const hasModels = props.facts === "published" || props.facts === "catalog_only";
   return (
     <>
       {retry.page === "empty" ? (
@@ -133,7 +147,7 @@ function RetryContent(props: TargetModuleProps & Pick<RetryPageProps, "shown">) 
       {notices}
       <WriteStatus
         writing={writes.writing}
-        facts={place.part === "pick" && props.facts !== "published" ? NO_MODELS : NO_ROUNDS}
+        facts={place.part === "pick" && !hasModels ? NO_MODELS : NO_ROUNDS}
         hidesReason={retry.session !== null && isHidden(retry.session)}
       />
     </>

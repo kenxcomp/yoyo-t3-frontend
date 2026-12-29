@@ -18,7 +18,7 @@ const ITEM_VERSION = /^(?:\d+-)?\d+:\d+$/;
 
 /** The parts of these modules. A value that is not here shows the start of the module. */
 const PARTS: Partial<Record<YoyoModule, RegExp>> = {
-  review: /^(?:rules|patrol|mine|session:.+)$/,
+  review: /^(?:(?:rules|patrol|mine)(?::.+)?|session:.+)$/,
   retry: /^(?:new|pick|session:.+)$/,
   models: /^(?:global|project|thread|task)$/,
 };

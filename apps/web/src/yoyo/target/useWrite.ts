@@ -33,7 +33,9 @@ export function useWrite(
   const [outcome, setOutcome] = useState<WriteOutcome | null>(null);
   const [pending, keep] = useRemembered(unsettled, module);
   const conversation = context.shown?.conversation?.threadId ?? "";
-  const [dispatcher, setDispatcher] = useRemembered(dispatchers, conversation);
+  // A Dispatcher may retry, so what the other modules were told says nothing about a retry.
+  const asker = JSON.stringify([module === "retry", conversation]);
+  const [dispatcher, setDispatcher] = useRemembered(dispatchers, asker);
 
   /** Runs one request of the page. A second one in that time does nothing. */
   const run = async <Result>(ask: () => Promise<Result>): Promise<Result | null> => {

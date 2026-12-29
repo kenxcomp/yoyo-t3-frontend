@@ -113,7 +113,13 @@ export const makeYoyoSession: Effect.Effect<
     const body = encodeYoyoFacts({ instanceId, checkoutId, threadId, ...facts });
     if (body === null) return "unavailable";
     return yield* postFacts(bridge, body).pipe(
-      Effect.as(facts.catalog === null ? ("runs_only" as const) : ("published" as const)),
+      Effect.as(
+        facts.catalog === null
+          ? ("runs_only" as const)
+          : facts.runs === null
+            ? ("catalog_only" as const)
+            : ("published" as const),
+      ),
       Effect.orElseSucceed(() => "unavailable" as const),
     );
   });
