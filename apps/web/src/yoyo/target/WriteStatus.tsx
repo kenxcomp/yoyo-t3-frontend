@@ -18,7 +18,7 @@ const INTERRUPTED = msg("The service stopped in the middle, so this was not fini
 const NO_RECORD = msg(
   "No record of this change was found. This is what is saved now. Try again if you need to.",
 );
-const UNKNOWN = msg("It isn't clear whether this took effect.");
+export const UNKNOWN = msg("It isn't clear whether this took effect.");
 const CHECKING = msg("Checking the result…");
 const PENDING = msg("Still working…");
 
@@ -48,6 +48,13 @@ function textOf(outcome: WriteOutcome, facts: string): string | null {
       return null;
   }
 }
+
+/** Whether the module says by itself how its last click has ended. */
+export const isSaid = (outcome: WriteOutcome | null): boolean =>
+  outcome !== null &&
+  (outcome.status === "unknown" ||
+    outcome.status === "dispatcher" ||
+    textOf(outcome, NO_MODELS) !== null);
 
 /** How the last click has ended, or how far it is. */
 export function WriteStatus(props: {

@@ -17,6 +17,7 @@ import type { CleanupTask, Delivery, Submission } from "../delivery/delivery";
 import * as T3ThreadAccess from "../delivery/t3ThreadAccess";
 import type { ConversationTarget } from "../modulePlace";
 import * as BrowserPlanRows from "../retry/browserPlanRows";
+import type { PlanEnd } from "../retry/planOpen";
 import type { RetryPlan, StartRequest } from "../retry/planRetry";
 import type { LocalRound } from "../retry/retryView";
 import type { LocalThread, ModuleTarget, ReviewTarget } from "../target/target";
@@ -55,6 +56,12 @@ const yoyoUnansweredPlansAtom = Atom.make(NO_PLANS).pipe(
   Atom.withLabel("yoyo-unanswered-plans"),
 );
 
+const NO_ENDS: ReadonlyMap<string, PlanEnd> = new Map();
+const yoyoSettledPlansAtom = Atom.make(NO_ENDS).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("yoyo-settled-plans"),
+);
+
 /** Shows a state of the session to React. */
 const mirror = <A>(from: SubscriptionRef.SubscriptionRef<A>, to: Atom.Writable<A>) =>
   SubscriptionRef.changes(from).pipe(
@@ -76,6 +83,7 @@ const keepSession = Effect.gen(function* () {
   yield* Effect.forkScoped(mirror(session.writes.state, yoyoWritesAtom));
   yield* Effect.forkScoped(mirror(session.retryPlans.open, yoyoPlansAtom));
   yield* Effect.forkScoped(mirror(session.retryPlans.unanswered, yoyoUnansweredPlansAtom));
+  yield* Effect.forkScoped(mirror(session.retryPlans.settled, yoyoSettledPlansAtom));
   yield* mirror(session.state, yoyoSessionStateAtom);
 }).pipe(
   Effect.provide(
@@ -154,6 +162,10 @@ export const useOpenRetryPlans = (): ReadonlySet<string> => useAtomValue(yoyoPla
 /** Those of them whose look has ended without an answer. */
 export const useUnansweredRetryPlans = (): ReadonlySet<string> =>
   useAtomValue(yoyoUnansweredPlansAtom);
+
+/** How the last plan of a conversation has been settled in this window. */
+export const useSettledRetryPlans = (): ReadonlyMap<string, PlanEnd> =>
+  useAtomValue(yoyoSettledPlansAtom);
 
 /** The conversations of this machine, as T3 lists them. */
 export const useLocalThreads = (): ReadonlyArray<LocalThread> => useAtomValue(localThreadsAtom);

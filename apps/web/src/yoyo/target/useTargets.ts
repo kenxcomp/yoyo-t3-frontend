@@ -5,6 +5,7 @@ import {
   useLocalRounds,
   useLocalThreads,
   useOpenRetryPlans,
+  useSettledRetryPlans,
   useUnansweredRetryPlans,
   useYoyoFacts,
   useYoyoSession,
@@ -80,6 +81,7 @@ export function useTargets(actions: TargetConnection): TargetContext {
     writes: useYoyoWrites(),
     openPlans: useOpenRetryPlans(),
     unansweredPlans: useUnansweredRetryPlans(),
+    settledPlans: useSettledRetryPlans(),
     localRounds: useLocalRounds(search.view === "retry" ? threadId : null),
     targetActions: {
       write: actions.write,

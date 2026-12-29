@@ -24,6 +24,31 @@ const decodePlanned = Schema.decodeUnknownOption(PlannedSession);
 export const plannedSession = (outcome: WriteOutcome): PlannedSession | null =>
   outcome.status === "done" ? Option.getOrNull(decodePlanned(outcome.result)) : null;
 
+/** What the record of an operation says about the session of a plan. */
+export type PlanEnd =
+  | { readonly is: "session"; readonly sessionId: string }
+  | { readonly is: "no_record" }
+  /** The plan has ended, but its record names no session. */
+  | { readonly is: "unnamed" }
+  /** Nothing was planned. */
+  | { readonly is: "ended"; readonly outcome: WriteOutcome };
+
+const endOf = (outcome: WriteOutcome): PlanEnd => {
+  switch (outcome.status) {
+    case "done": {
+      const sessionId = plannedSession(outcome)?.sessionId;
+      return sessionId === undefined ? { is: "unnamed" } : { is: "session", sessionId };
+    }
+    case "unconfirmed":
+    case "open":
+      return { is: "unnamed" };
+    case "no_record":
+      return { is: "no_record" };
+    default:
+      return { is: "ended", outcome };
+  }
+};
+
 const isSameSet = (left: ReadonlySet<string>, right: ReadonlySet<string>) =>
   left.size === right.size && [...left].every((value) => right.has(value));
 
@@ -39,6 +64,7 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
   const runFork = yield* FiberSet.makeRuntime<never>();
   const open = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set());
   const unanswered = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set());
+  const settled = yield* SubscriptionRef.make<ReadonlyMap<string, PlanEnd>>(new Map());
   /** The connection that was asked last. One that has not said it in time is not asked again. */
   const asked = new Map<string, BridgeConnection>();
   const running = new Set<string>();
@@ -49,6 +75,15 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
   const updateOpen = (key: string, operationId: string, change: (row: PlanRow) => PlanRow | null) =>
     rows.update(key, (row) =>
       row !== null && row.operationId === operationId ? change(row) : row,
+    );
+
+  const note = (threadId: string, end: PlanEnd) =>
+    SubscriptionRef.update(settled, (ends) => new Map(ends).set(threadId, end));
+
+  const forget = (threadId: string) =>
+    SubscriptionRef.update(
+      settled,
+      (ends) => new Map([...ends].filter(([noted]) => noted !== threadId)),
     );
 
   /**
@@ -63,7 +98,9 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
         const own = sessionKey(environmentId, threadId, sessionId);
         yield* rows.update(own, () => ({ ...row, sessionId }));
       }
-      yield* updateOpen(planKey(environmentId, threadId), operationId, () => null);
+      const left = yield* updateOpen(planKey(environmentId, threadId), operationId, () => null);
+      // A later plan of another window has this row now, and this one is not the last any more.
+      if (left === null) yield* note(threadId, endOf(outcome));
       return true;
     },
     Effect.orElseSucceed(() => false),
@@ -79,9 +116,13 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
     if (look.answer.is !== "unknown_operation" || look.instanceId === null) return false;
     const now = yield* Clock.currentTimeMillis;
     // The other window writes `at` before each of its requests, so the row is read again here.
-    const left = yield* updateOpen(planKey(environmentId, threadId), operationId, (current) =>
-      look.instanceId !== instanceId || now - current.at >= ARRIVES_WITHIN_MS ? null : current,
-    ).pipe(Effect.option);
+    let isDropped = false;
+    const left = yield* updateOpen(planKey(environmentId, threadId), operationId, (current) => {
+      isDropped = look.instanceId !== instanceId || now - current.at >= ARRIVES_WITHIN_MS;
+      return isDropped ? null : current;
+    }).pipe(Effect.option);
+    // Another window that has removed the row can have found the session.
+    if (isDropped && Option.isSome(left)) yield* note(threadId, { is: "no_record" });
     return Option.isSome(left) && left.value?.operationId !== operationId;
   });
 
@@ -174,6 +215,8 @@ export const makeOpenPlans = Effect.fnUntraced(function* (
   return {
     open,
     unanswered,
+    settled,
+    forget,
     sync,
     lookAgain,
     sessionOf,

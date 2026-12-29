@@ -22,6 +22,7 @@ export function targetContext(overrides: Partial<Omit<TargetContext, "targetActi
     writes: new Map(),
     openPlans: new Set<string>(),
     unansweredPlans: new Set<string>(),
+    settledPlans: new Map(),
     localRounds: new Map(),
     ...overrides,
     targetActions,

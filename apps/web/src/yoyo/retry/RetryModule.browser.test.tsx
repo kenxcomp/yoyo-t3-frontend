@@ -26,6 +26,7 @@ import {
   snapshot,
 } from "../testkit/businessPages";
 import { type Delivery, deliveryKey } from "../delivery/delivery";
+import type { TargetModuleProps } from "../target/targetContext";
 import type { AdoptionParams } from "../writes/write";
 import { RetryModule } from "./RetryModule";
 
@@ -750,4 +751,81 @@ it("YX-02 a chosen round is not called gone while the rounds are not known", asy
   expect(says(screen, goneText).query()).toBeNull();
   await screen.rerender(view({ ...known, runs: [run(2)] }, "pick"));
   await expect.element(says(screen, goneText)).toBeVisible();
+});
+
+const lostPlan = () => {
+  const context = pageContext();
+  const { threadId } = retryTarget;
+  const models = modelsRead({ ...recordedModels, catalogStatus: "ok", catalog: [choice("alpha")] });
+  const data = { ...emptyRetry, runs: [run(1)] };
+  const foreign = { ...retrySession, sessionId: "a-foreign-session", outcome: null };
+  context.targetActions.planRetry.mockResolvedValue({ status: "unknown" });
+  const view = (overrides: Partial<TargetModuleProps>, sessions = [foreign]) => (
+    <RetryModule
+      {...context.props({ retry: retryRead({ ...data, sessions }), models }, "pick", {
+        localRounds: new Map([["run-1", { text: "Export the report", hasAttachments: false }]]),
+        ...overrides,
+      })}
+    />
+  );
+  return { context, threadId, view };
+};
+const unclearText = "It isn't clear whether this took effect.";
+const noRecordText = "No record of this retry was found. Try again if you need to.";
+const preparedText = "The retry was prepared after all.";
+
+it("YX-04 a lost plan leads only to the session of its own record", async () => {
+  const { context, threadId, view } = lostPlan();
+  await using screen = await render(view({}, []));
+  await click(screen.getByRole("checkbox", { name: /alpha/ }));
+  await click(button(screen, "Retry with 1 model"));
+  // Another retry of this conversation comes from the chat, and one of another is settled.
+  const elsewhere = ["another-conversation", { is: "session", sessionId: "elsewhere" }] as const;
+  await screen.rerender(view({ settledPlans: new Map([elsewhere]) }));
+  await expect.element(says(screen, unclearText)).toBeVisible();
+  expect(button(screen, "Go to this retry").query()).toBeNull();
+  await screen.rerender(view({ settledPlans: new Map([[threadId, { is: "no_record" }]]) }));
+  await expect.element(says(screen, noRecordText)).toBeVisible();
+  expect(button(screen, "Go to this retry").query()).toBeNull();
+  await screen.rerender(
+    view({ settledPlans: new Map([[threadId, { is: "session", sessionId: "own-session" }]]) }),
+  );
+  await expect.element(says(screen, preparedText)).toBeVisible();
+  await click(button(screen, "Go to this retry"));
+  expect(context.actions.go).toHaveBeenCalledExactlyOnceWith("retry", {
+    thread: threadId,
+    part: "session:own-session",
+  });
+});
+
+it("YX-04 a look that finds a refusal is the only one to say how the plan ended", async () => {
+  const { context, threadId, view } = lostPlan();
+  const outcome = { status: "refused", reason: null } as const;
+  context.targetActions.lookAtWrite.mockResolvedValue(outcome);
+  await using screen = await render(view({}));
+  await click(screen.getByRole("checkbox", { name: /alpha/ }));
+  await click(button(screen, "Retry with 1 model"));
+  await screen.rerender(
+    view({ writes: new Map([["retry", { action: "session.plan", phase: "unknown" }]]) }),
+  );
+  await click(button(screen, "Look again"));
+  await screen.rerender(view({ settledPlans: new Map([[threadId, { is: "ended", outcome }]]) }));
+  const refusal = says(screen, "This isn't possible. Nothing was changed.");
+  await expect.element(refusal).toBeVisible();
+  expect(refusal.elements()).toHaveLength(1);
+  for (const text of [noRecordText, preparedText, unclearText]) {
+    expect(says(screen, text).query()).toBeNull();
+  }
+});
+
+it("YX-04 a refusal that no click has asked for is said by the page", async () => {
+  const { threadId, view } = lostPlan();
+  await using screen = await render(view({}));
+  await click(screen.getByRole("checkbox", { name: /alpha/ }));
+  await click(button(screen, "Retry with 1 model"));
+  await expect.element(says(screen, unclearText)).toBeVisible();
+  const outcome = { status: "refused", reason: null } as const;
+  await screen.rerender(view({ settledPlans: new Map([[threadId, { is: "ended", outcome }]]) }));
+  await expect.element(says(screen, "This isn't possible. Nothing was changed.")).toBeVisible();
+  expect(says(screen, unclearText).query()).toBeNull();
 });

@@ -8,7 +8,8 @@ type Refusal = Extract<PlanOutcome, { readonly status: "blocked" | "working" | "
 
 /** One click makes one session, and then the page goes to it. */
 export function usePlan(props: RetryPageProps) {
-  const { data, view, conversation, retryWrites, targetActions, actions, shown } = props;
+  const { data, view, conversation, retryWrites, targetActions, actions, shown, settledPlans } =
+    props;
   const { writing } = retryWrites;
   const { threadId } = conversation;
   const [form, change] = useRetryForm(threadId);
@@ -39,17 +40,16 @@ export function usePlan(props: RetryPageProps) {
       checkoutId: shown.project.checkoutId,
       threadId,
     } as const;
-    const known = data.sessions.map(({ sessionId }) => sessionId);
     void writing.run(async () => {
       setRunning(true);
       setRefusal(null);
-      change({ awaited: null });
+      change({ awaited: false });
       const outcome = await targetActions
         .planRetry({ instanceId, target, folder: conversation.folder, seen: data, ...wanted })
         .catch(() => null);
       setRunning(false);
       if (outcome === null || outcome.status === "unknown") {
-        change({ awaited: known });
+        change({ awaited: true });
         return;
       }
       switch (outcome.status) {
@@ -72,18 +72,14 @@ export function usePlan(props: RetryPageProps) {
     });
   };
 
-  const { awaited } = form;
   return {
     plan,
     isRunning,
     /** Why nothing was planned, if no other module can say it. */
     refusal,
-    /** After a lost answer: the session that has appeared, or null. */
-    found:
-      awaited === null
-        ? null
-        : (data.sessions.find(({ sessionId }) => !awaited.includes(sessionId))?.sessionId ?? null),
-    isAwaited: awaited !== null,
+    isAwaited: form.awaited,
+    /** After a lost answer: what the record of this plan says. Null if this window can't tell. */
+    end: settledPlans.get(threadId) ?? null,
     open,
   };
 }

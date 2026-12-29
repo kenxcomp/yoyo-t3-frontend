@@ -3,6 +3,7 @@ import type { RetryFile } from "@t3tools/yoyo-link/retry";
 
 import type { FactsState, YoyoConnectionView } from "../connection/model";
 import type { ModuleContext } from "../modulePlace";
+import type { PlanEnd } from "../retry/planOpen";
 import type { PlanOutcome, RetryPlan, StartRequest, StartResult } from "../retry/planRetry";
 import type { LocalRound } from "../retry/retryView";
 import type {
@@ -54,6 +55,8 @@ export interface TargetContext {
   readonly openPlans: ReadonlySet<string>;
   /** Those of them whose look has ended without an answer. */
   readonly unansweredPlans: ReadonlySet<string>;
+  /** How the last plan of a conversation has been settled in this window. */
+  readonly settledPlans: ReadonlyMap<string, PlanEnd>;
   /** T3's own copy of the shown conversation, by run ID. */
   readonly localRounds: ReadonlyMap<string, LocalRound>;
   readonly targetActions: TargetActions;

@@ -494,6 +494,9 @@ it.effect("YX-04 a stored plan without an answer stays locked until a look by ha
     yield* retryPlans.lookAgain(threadId);
     expect(yield* SubscriptionRef.get(retryPlans.unanswered)).toEqual(new Set(["thread-old"]));
     expect(yield* SubscriptionRef.get(retryPlans.open)).toEqual(new Set(["thread-old"]));
+    expect(yield* SubscriptionRef.get(retryPlans.settled)).toEqual(
+      new Map([[threadId, { is: "session", sessionId: "planned-1" }]]),
+    );
     expect(world.plans.rows).toEqual(
       new Map([
         [otherKey, other],
@@ -604,4 +607,46 @@ it.effect("YX-04 a plan from a round needs the rounds, and one from a saved mome
     });
     expect(w.bridge.journal.posts).toMatchObject([{ params: { snapshotId } }]);
   }),
+);
+
+it.effect.each([
+  { by: "this window", record: true, end: { is: "session", sessionId: "planned-1" } },
+  { by: "this window", record: false, end: { is: "no_record" } },
+  { by: "a later window", record: true, end: { is: "session", sessionId: "planned-1" } },
+  { by: "a later window", record: false, end: { is: "no_record" } },
+] as const)(
+  "YX-04 a lost plan is settled only by its own record, by $by with record $record",
+  ({ by, record, end }) =>
+    Effect.gen(function* () {
+      const world = worldOf();
+      const { journal } = world.bridge;
+      const first = yield* openWindow(world);
+      journal.controls.afterPost = () => new Response("Lost answer");
+      expect(yield* first.session.retryPlans.plan(plan)).toEqual({ status: "unknown" });
+      const { operationId } = world.plans.rows.get(key)!;
+      if (!record) journal.expire(operationId);
+      const foreign = { ...session, sessionId: "a-foreign-session", outcome: null };
+      const made = journal.data.retry.sessions;
+      const own = record ? made : made.filter(({ sessionId }) => sessionId !== "planned-1");
+      journal.data.retry = { ...journal.data.retry, sessions: [foreign, ...own] };
+      yield* first.session.refreshTargets([retryTarget]);
+      expect(yield* SubscriptionRef.get(first.session.retryPlans.settled)).toEqual(new Map());
+      yield* TestClock.adjust("2 minutes");
+
+      if (by === "a later window") yield* first.session.release;
+      const w = by === "this window" ? first : yield* openWindow(world);
+      const { retryPlans, writes } = w.session;
+      if (by === "this window") yield* writes.lookAgain("retry");
+      else yield* retryPlans.lookAgain(threadId);
+      yield* SubscriptionRef.changes(retryPlans.settled).pipe(
+        Stream.filter((ends) => ends.size > 0),
+        Stream.runHead,
+      );
+      expect(yield* SubscriptionRef.get(retryPlans.settled)).toEqual(new Map([[threadId, end]]));
+      expect(world.plans.rows.has(key)).toBe(false);
+
+      // The next click is about another plan.
+      expect(yield* retryPlans.plan(plan)).toEqual({ status: "unknown" });
+      expect(yield* SubscriptionRef.get(retryPlans.settled)).toEqual(new Map());
+    }),
 );

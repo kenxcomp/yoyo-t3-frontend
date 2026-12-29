@@ -18,8 +18,8 @@ export interface RetryForm {
   readonly efforts: Readonly<Record<string, string>>;
   readonly comboName: string;
   readonly blind: boolean;
-  /** After a lost answer: the sessions that were there before the click. */
-  readonly awaited: ReadonlyArray<string> | null;
+  /** The last click has got no answer. */
+  readonly awaited: boolean;
 }
 
 export const EMPTY_FORM: RetryForm = {
@@ -32,7 +32,7 @@ export const EMPTY_FORM: RetryForm = {
   efforts: {},
   comboName: "",
   blind: false,
-  awaited: null,
+  awaited: false,
 };
 
 const forms = windowMemory<RetryForm>(EMPTY_FORM);

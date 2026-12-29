@@ -20,7 +20,7 @@ import type { WriteOutcome } from "../writes/write";
 import { actionPath } from "../writes/writeBody";
 import type { WriteChecks, WritePorts } from "../writes/writeChecks";
 import type { HeldWrite, WriteLocks } from "../writes/writeLocks";
-import { makeOpenPlans, plannedSession } from "./planOpen";
+import { makeOpenPlans, type PlanEnd, plannedSession } from "./planOpen";
 import { planKey, type PlanRow, PlanRows, sessionKey } from "./planRows";
 
 /** Where a retry starts from. */
@@ -78,6 +78,8 @@ export interface RetryPlans {
   readonly open: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>;
   /** Those of `open` whose look has ended without an answer. Nothing asks for them by itself. */
   readonly unanswered: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>;
+  /** How the last plan of a conversation has been settled in this window, by conversation. */
+  readonly settled: SubscriptionRef.SubscriptionRef<ReadonlyMap<string, PlanEnd>>;
   /** Looks for the outcome of the open plan of a conversation again. It never sends the plan. */
   readonly lookAgain: (threadId: string) => Effect.Effect<void>;
   /** One session and one message. Interrupting the caller does not stop it. */
@@ -205,6 +207,7 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
   ): Effect.fn.Return<PlanOutcome, PlanOutcome> {
     const { instanceId, target, start } = plan;
     const { checkoutId, threadId } = target;
+    yield* plans.forget(threadId);
     yield* checks.requireShown(plan);
     yield* locks.show(write, "sending");
     const environmentId = yield* threads.environmentId;
@@ -265,7 +268,7 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
         outcome.status !== "open"
       )
         return outcome;
-      // The bridge has made a session that it can't name here. The page lists it after the read.
+      // The bridge has made a session that it can't name here.
       write.operation = null;
       return UNKNOWN;
     }
@@ -317,6 +320,7 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
   const service: RetryPlans = {
     open: plans.open,
     unanswered: plans.unanswered,
+    settled: plans.settled,
     lookAgain: plans.lookAgain,
     plan: (plan) =>
       Effect.suspend(() => {
