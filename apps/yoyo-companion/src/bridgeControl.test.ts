@@ -1,5 +1,7 @@
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The fixture makes real repositories with Git.
+import * as NodeChildProcess from "node:child_process";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The fixture inspects or creates files directly through the OS.
 import * as NodeFSP from "node:fs/promises";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The fixture inspects or creates files directly through the OS.
@@ -10,6 +12,9 @@ import fixture from "../fixtures/context-register.json" with { type: "json" };
 import { bridgeScenario, approve, begin, sessionScenario } from "../testkit/scenario.ts";
 import { BridgeControl } from "./BridgeControl.ts";
 import { frontendDigest } from "./DesktopFrontend.ts";
+
+const GIT_CONFIG = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test"];
+const APART = { repository: "store", checkout: "apart", branch: "own" };
 
 it.effect.each([
   ["missing", "discovery_invalid"],
@@ -126,12 +131,62 @@ it.effect("YC-16 a registration names the skipped threads, and an unreadable rep
       const connection = yield* control.connect;
       const register = control.registerContexts(connection, fixture.contexts);
       env.bridge.answerRegistration({ ...reply, skipped: [project, row] });
-      expect(yield* register).toEqual([threadId]);
+      expect((yield* register).missing).toEqual([threadId]);
       for (const unreadable of [reply, { ...reply, skipped: [{ ...row, threadId: 1 }] }]) {
         env.bridge.answerRegistration(unreadable);
         expect(yield* Effect.flip(register)).toMatchObject({ reason: "bridge_failed" });
       }
     }).pipe(Effect.provide(env.bridgeLayer));
+  }),
+);
+
+/** Names as in the bridge: `common.parent.name` or `common.name`, and the real top folder. */
+it.effect("YC-16 a registration names the real checkout of each folder that the bridge has", () =>
+  Effect.gen(function* () {
+    const env = yield* bridgeScenario();
+    const at = (...parts: ReadonlyArray<string>) => NodePath.join(env.home.home, ...parts);
+    const git = (cwd: string, ...args: ReadonlyArray<string>) =>
+      NodeChildProcess.execFileSync("git", [...GIT_CONFIG, ...args], { cwd });
+    yield* Effect.promise(async () => {
+      await NodeFSP.mkdir(at("Main", "packages", "web"), { recursive: true });
+      git(at("Main"), "init", "-q", "-b", "trunk");
+      git(at("Main"), "commit", "-q", "--allow-empty", "-m", "first");
+      git(at("Main"), "worktree", "add", "-q", "-b", "feature/web", at("trees", "web"));
+      git(at("Main"), "worktree", "add", "-q", "--detach", at("trees", "loose"));
+      git(at("Main"), "init", "-q", "-b", "own", `--separate-git-dir=${at("store")}`, at("apart"));
+      await NodeFSP.symlink(at("trees", "web"), at("current"));
+      await NodeFSP.mkdir(at("plain"));
+      await NodeFSP.mkdir(at("broken"));
+      await NodeFSP.writeFile(at("broken", ".git"), `gitdir: ${at("nowhere")}\n`);
+    });
+    const main = { repository: "Main", checkout: "Main", branch: "trunk" };
+    const web = { repository: "Main", checkout: "web", branch: "feature/web" };
+    const cases = [
+      ["the main checkout", at("Main"), main],
+      ["a folder two levels below it", at("Main", "packages", "web"), main],
+      ["a linked worktree", at("trees", "web"), web],
+      ["a link to it", at("current"), web],
+      ["a detached one", at("trees", "loose"), { ...web, checkout: "loose", branch: null }],
+      ["a Git directory elsewhere", at("apart"), { ...main, ...APART }],
+      ["a folder outside Git", at("plain"), null],
+      ["a lost Git directory", at("broken"), null],
+      ["no folder", at("gone"), null],
+      ["a skipped one", at("Main"), null],
+    ] as const;
+    const threads = cases.map(([threadId, checkout]) => ({ threadId, projectId: null, checkout }));
+    const skipped = [{ projectId: null, threadId: "a skipped one", reason: "unreadable" }];
+    env.bridge.answerRegistration({ ok: true, repositories: [], skipped });
+    const { missing, places } = yield* Effect.gen(function* () {
+      const control = yield* BridgeControl;
+      return yield* control.registerContexts(yield* control.connect, { projects: [], threads });
+    }).pipe(Effect.provide(env.bridgeLayer));
+    expect(missing).toEqual(["a skipped one"]);
+    for (const [threadId, , names] of cases) {
+      const found = places.filter((place) => place.threads.includes(threadId));
+      expect(found, threadId).toEqual(
+        names === null ? [] : [{ ...names, threads: expect.any(Array) }],
+      );
+    }
   }),
 );
 
@@ -163,13 +218,16 @@ it.effect("YC-16 oversized registration removes oldest threads before oldest pro
     const registrations = yield* Effect.gen(function* () {
       const control = yield* BridgeControl;
       const connection = yield* control.connect;
-      const lost = yield* control.registerContexts(connection, {
+      const { missing: lost } = yield* control.registerContexts(connection, {
         projects: someProjects,
         threads,
       });
       expect(lost).toEqual(["t0", "t1"]);
       const first = yield* env.bridge.next("context.register");
-      const allLost = yield* control.registerContexts(connection, { projects, threads });
+      const { missing: allLost } = yield* control.registerContexts(connection, {
+        projects,
+        threads,
+      });
       expect(allLost).toEqual(["t0", "t1", "t2"]);
       const second = yield* env.bridge.next("context.register");
       return [first, second] as const;

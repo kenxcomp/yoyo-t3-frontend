@@ -111,20 +111,28 @@ export const targetProjects = (
     .toSorted((left, right) => projectUsedAt(right) - projectUsedAt(left));
 };
 
+/** By checkout ID, with those that this bridge instance has listed before. */
+export type CheckoutKeys = ReadonlyMap<string, string>;
+
 /**
- * Names a checkout also for the next instance of the bridge, which gives every one a new ID. The T3
- * projects of a checkout can change while it stays the same, so they do not belong to the key.
+ * The keys after one more listing of the same bridge instance. The next instance gives every
+ * checkout a new ID, so a key is made of names, but only while they can mean no other checkout. A
+ * key never changes, whatever is listed later.
  */
-export const checkoutKey = (contexts: BridgeContexts, checkoutId: string): string => {
-  const keys = contexts.repositories.flatMap(({ name, checkouts }) =>
+export const nextCheckoutKeys = (keys: CheckoutKeys, contexts: BridgeContexts): CheckoutKeys => {
+  const listed = contexts.repositories.flatMap(({ name, checkouts }) =>
     checkouts.map((checkout) => ({
-      of: checkout.checkoutId,
-      key: JSON.stringify([name, checkout.name]),
+      id: checkout.checkoutId,
+      names: JSON.stringify([name, checkout.name]),
     })),
   );
-  const own = keys.find(({ of }) => of === checkoutId)?.key;
-  // Without a key of its own a checkout is only remembered as long as its ID.
-  return own === undefined || keys.filter(({ key }) => key === own).length > 1 ? checkoutId : own;
+  const taken = new Set(keys.values());
+  const isFree = (names: string) =>
+    !taken.has(names) && listed.filter((other) => other.names === names).length === 1;
+  const added = listed
+    .filter(({ id }) => !keys.has(id))
+    .map(({ id, names }) => [id, isFree(names) ? names : id] as const);
+  return added.length === 0 ? keys : new Map([...keys, ...added]);
 };
 
 /** Every candidate of a retry works in its own folder below this one. */

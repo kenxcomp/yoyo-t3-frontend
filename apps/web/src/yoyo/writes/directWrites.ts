@@ -5,7 +5,7 @@ import type * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { bridgeBody } from "../connection/bridgeConnection";
 import type { ModuleTarget } from "../target/target";
-import { newOperationId, type Operation, type Operations, TAKEN, WRITE_LIMIT } from "./operations";
+import { newOperationId, type Operation, type Operations, WRITE_LIMIT } from "./operations";
 import type {
   AdoptionLook,
   AdoptionRequest,
@@ -68,7 +68,7 @@ export const makeDirectWrites = (
 
   const writeNow = Effect.fnUntraced(function* (request: WriteRequest, write: HeldWrite) {
     const { instanceId, module, target } = request;
-    const expected = yield* checks.prepare(request).pipe(
+    const { expected, mayRepeat } = yield* checks.prepare(request).pipe(
       // The retry data was read for this check, and nothing was written since then.
       Effect.tapError((outcome) => (module === "retry" ? Effect.void : readAfter(target, outcome))),
     );
@@ -84,11 +84,10 @@ export const makeDirectWrites = (
     write.onKnown = (outcome) => readAfter(target, outcome);
     const outcome = yield* operations.run(operation, {
       onPhase: (phase) => locks.show(write, phase),
-      beforeRepeat: checks.beforeRepeat(request),
+      mayRepeat,
     });
-    const known = outcome === TAKEN ? UNKNOWN : outcome;
-    yield* readAfter(target, known);
-    return known;
+    yield* readAfter(target, outcome);
+    return outcome;
   });
 
   return {

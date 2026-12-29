@@ -1,5 +1,5 @@
 import type { BridgeService } from "@t3tools/yoyo-link/bridge";
-import type { YoyoContexts } from "@t3tools/yoyo-link/companion";
+import type { CompanionMessage, YoyoContexts } from "@t3tools/yoyo-link/companion";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import { BridgeStarter, BridgeUnavailable } from "./BridgeStarter.ts";
+import { checkoutPlaces } from "./checkoutPlace.ts";
 import { CompanionConfig } from "./CompanionConfig.ts";
 import { CompanionHost } from "./CompanionHost.ts";
 import { contextRegisterLine } from "./contextRequest.ts";
@@ -27,16 +28,21 @@ export interface BridgeConnection {
   readonly controlSocket: string;
 }
 
+/** What became of the conversations of one registration. */
+type RegisteredContexts = Pick<
+  Extract<CompanionMessage, { readonly type: "registered" }>,
+  "missing" | "places"
+>;
+
 export class BridgeControl extends Context.Service<
   BridgeControl,
   {
     /** Starts the bridge if needed and checks its discovery record. One start runs at a time. */
     readonly connect: Effect.Effect<BridgeConnection, BridgeUnavailable>;
-    /** Gives the IDs of the threads that the bridge does not have afterwards. */
     readonly registerContexts: (
       connection: BridgeConnection,
       contexts: YoyoContexts,
-    ) => Effect.Effect<ReadonlyArray<string>, BridgeUnavailable>;
+    ) => Effect.Effect<RegisteredContexts, BridgeUnavailable>;
     readonly issueLease: (
       connection: BridgeConnection,
       input: { readonly consumerId: string; readonly frontendDigest: string },
@@ -130,8 +136,11 @@ const make = Effect.gen(function* () {
     );
     const lost = new Set([...dropped, ...skipped.map(({ threadId }) => threadId)]);
     const sent = new Set(contexts.threads.map(({ threadId }) => threadId));
-    return [...sent].filter((threadId) => lost.has(threadId));
-  });
+    return {
+      missing: [...sent].filter((threadId) => lost.has(threadId)),
+      places: yield* checkoutPlaces(contexts.threads.filter(({ threadId }) => !lost.has(threadId))),
+    };
+  }, Effect.provideContext(services));
 
   const issueLease = Effect.fn("BridgeControl.issueLease")(function* (
     connection: BridgeConnection,

@@ -215,7 +215,7 @@ export const makeYoyoSession: Effect.Effect<
     deliveries,
     wrapUp,
     watchTargets: reader.watchTargets,
-    // The read of the contexts after a registration can have failed. The targets don't wait for it.
+    // All reads of the contexts after a registration can have failed. The targets don't wait for it.
     refreshTargets: (targets) =>
       connection.contexts.pipe(
         Effect.forkIn(scope),

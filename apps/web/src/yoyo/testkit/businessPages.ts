@@ -65,6 +65,7 @@ export function pageContext() {
           instanceId,
           capability,
           contexts: bridgeContexts(instanceId),
+          checkoutKeys: new Map(),
           hub: { status: "missing", registration: "never", data: null, complete: true },
           groups: null,
           targets: { ...NO_TARGET_READS, ...targets },

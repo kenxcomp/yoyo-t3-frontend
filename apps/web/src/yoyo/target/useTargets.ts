@@ -13,7 +13,7 @@ import {
 } from "../connection/runtime";
 import { isUnreadable } from "../hub/hubView";
 import { yoyoSearch } from "../modulePlaceSearch";
-import { checkoutKey, shownPlace, targetProjects, type TargetChoice } from "./target";
+import { shownPlace, targetProjects, type TargetChoice } from "./target";
 import type { TargetContext } from "./targetContext";
 import { useRemembered, windowMemory } from "./windowMemory";
 
@@ -33,7 +33,7 @@ export type TargetActionsOfSession = Pick<
   | "loadFiles"
 >;
 
-/** A project by its `checkoutKey`, because the choice outlives the bridge. */
+/** A project by its key in `checkoutKeys`, because the choice outlives the bridge. */
 const lastChoice = windowMemory<{ readonly threadId: string } | { readonly key: string } | null>(
   null,
 );
@@ -61,8 +61,7 @@ export function useTargets(connection: {
     view === null || view.groups === null || isUnreadable(view.groups.status)
       ? null
       : view.groups.data;
-  const keyOf = (checkoutId: string) =>
-    view === null ? checkoutId : checkoutKey(view.contexts, checkoutId);
+  const keyOf = (checkoutId: string) => view?.checkoutKeys.get(checkoutId) ?? checkoutId;
   const chosen =
     remembered === null
       ? undefined

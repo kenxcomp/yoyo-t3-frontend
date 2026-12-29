@@ -35,6 +35,9 @@ export const openWindow = Effect.fn("BusinessSession.openWindow")(function* (
   });
   test.respond(world.bridge.respond);
   test.registrations.atBridge = world.bridge.register;
+  const { placeOf } = test.registrations;
+  test.registrations.placeOf = (folder) =>
+    world.bridge.state.checkouts === null ? placeOf(folder) : world.bridge.placeOf(folder);
   prepare(test);
   const paired = yield* ready(test);
   const { session } = test;

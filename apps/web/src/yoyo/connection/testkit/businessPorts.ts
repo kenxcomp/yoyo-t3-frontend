@@ -6,6 +6,10 @@ import type { MessageLookup, ThreadGate, YoyoThreads } from "../../delivery/thre
 import { PlanRowsFailed, type PlanRows, type PlanRow } from "../../retry/planRows";
 
 export const environment = "fixture-environment";
+/** The newest run of an open gate comes from `lastRun`. */
+type FixtureGate =
+  | Extract<ThreadGate, { readonly open: false }>
+  | Omit<Extract<ThreadGate, { readonly open: true }>, "lastRun">;
 type Send = Parameters<YoyoThreads["Service"]["send"]>[0];
 
 export const fakeThreads = () => {
@@ -13,7 +17,9 @@ export const fakeThreads = () => {
   const gates: string[] = [];
   const lookups: Array<{ threadId: string; messageId: string }> = [];
   const behavior = {
-    gate: (_threadId: string): ThreadGate => ({ open: true, working: false }),
+    gate: (_threadId: string): FixtureGate => ({ open: true, working: false }),
+    /** Every round that begins gives another one. */
+    lastRun: "last-run",
     send: (_message: Send): ReturnType<YoyoThreads["Service"]["send"]> => Effect.void,
     find: (_threadId: string, _messageId: string): MessageLookup => ({ status: "missing" }),
   };
@@ -22,7 +28,8 @@ export const fakeThreads = () => {
     gate: (threadId) =>
       Effect.sync(() => {
         gates.push(threadId);
-        return behavior.gate(threadId);
+        const gate = behavior.gate(threadId);
+        return gate.open ? { ...gate, lastRun: behavior.lastRun } : gate;
       }),
     send: (message) =>
       Effect.suspend(() => {

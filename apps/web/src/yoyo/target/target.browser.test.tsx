@@ -32,7 +32,7 @@ import { ReviewModule } from "../review/ReviewModule";
 import { hub } from "../testkit/fixtures";
 import { moduleContext } from "../testkit/moduleContext";
 import { targetContext } from "../testkit/targetContext";
-import type { LocalThread, TargetProject } from "./target";
+import { type LocalThread, nextCheckoutKeys, type TargetProject } from "./target";
 import { type TargetActionsOfSession, useTargets } from "./useTargets";
 
 const conversation: LocalThread = {
@@ -69,6 +69,7 @@ const fixture = (initiallyDispatcher: boolean) => {
     instanceId: service.instanceId,
     capability,
     contexts,
+    checkoutKeys: new Map(),
     hub: hub(),
     facts: "published",
     groups: { status: "ok", complete: true, data: { groups: [group], focus: null, problems: [] } },
@@ -220,10 +221,12 @@ const viewOf = (instanceId: string): YoyoConnectionView => {
   const [main] = repository!.checkouts;
   const topic = { ...main!, checkoutId: `${instanceId}-topic`, name: "topic", threads: [] };
   const target = { ...modelsTarget, checkoutId: topic.checkoutId };
+  const listed = { repositories: [{ ...repository!, checkouts: [main!, topic] }] };
   return {
     ...fixture(false).props.view,
     instanceId,
-    contexts: { repositories: [{ ...repository!, checkouts: [main!, topic] }] },
+    contexts: listed,
+    checkoutKeys: nextCheckoutKeys(new Map(), listed),
     targets: {
       ...NO_TARGET_READS,
       models: {

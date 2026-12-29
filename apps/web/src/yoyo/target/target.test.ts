@@ -7,7 +7,7 @@ import { bridgeContexts, service } from "../connection/testkit/fixtures";
 import { checkoutId, modelsTarget, threadId } from "../connection/testkit/moduleFixtures";
 import type { ModelsWrite } from "../writes/write";
 import { placeKey } from "./shownRead";
-import { checkoutKey, type LocalThread, shownPlace, targetProjects } from "./target";
+import { type LocalThread, nextCheckoutKeys, shownPlace, targetProjects } from "./target";
 
 const repositoryId = bridgeContexts(service.instanceId).repositories[0]!.repositoryId;
 const task = taskOf("design", { workerThreadId: "worker", finished: false });
@@ -83,36 +83,52 @@ it("YT-01 URL, remembered project, newest, gone and Worker use the visible conve
 });
 
 it("YT-01 a checkout keeps its key in the next instance and shares it with no other one", () => {
-  const app = { projectId: "app", title: null };
-  const contextsOf = (instance: string, inMain: ReadonlyArray<typeof app> = [app]) => {
-    const of = (id: string, name: string, projects: ReadonlyArray<typeof app>) => ({
-      ...checkout,
-      checkoutId: `${instance}-${id}`,
+  const listingOf = (...checkouts: ReadonlyArray<readonly [id: string, repository: string]>) => ({
+    repositories: checkouts.map(([checkoutId, name]) => ({
+      ...repo,
       name,
-      projects,
-    });
-    return {
-      repositories: [
-        // The conversations of the worktree bring the project of the main checkout along.
-        { ...repo, checkouts: [of("main", "app", inMain), of("worktree", "topic", [app])] },
-        { ...repo, name: "Other", checkouts: [of("other", "app", [])] },
-        { ...repo, name: "Twin", checkouts: [of("twin-1", "app", [])] },
-        { ...repo, name: "Twin", checkouts: [of("twin-2", "app", [])] },
-      ],
-    };
-  };
-  const keysOf = (instance: string) =>
-    ["main", "worktree", "other", "twin-1", "twin-2"].map((id) =>
-      checkoutKey(contextsOf(instance), `${instance}-${id}`),
-    );
-  expect(keysOf("second").slice(0, 3)).toEqual(keysOf("first").slice(0, 3));
-  expect(new Set(keysOf("first")).size).toBe(5);
-  // A second project in the same folder changes nothing.
-  const more = contextsOf("first", [{ projectId: "a-smaller-id", title: null }, app]);
-  expect(checkoutKey(more, "first-main")).toBe(keysOf("first")[0]);
+      checkouts: [{ ...checkout, checkoutId, name: "app" }],
+    })),
+  });
+  const first = nextCheckoutKeys(new Map(), listingOf(["main-1", "Sample"], ["other-1", "Other"]));
+  const next = nextCheckoutKeys(new Map(), listingOf(["main-2", "Sample"], ["other-2", "Other"]));
+  expect(next.get("main-2")).toBe(first.get("main-1"));
+  expect(next.get("other-2")).toBe(first.get("other-1"));
+  expect(first.get("main-1")).not.toBe(first.get("other-1"));
+
   // Nothing tells these apart, so they are remembered only as long as their IDs.
-  expect(keysOf("first").slice(3)).toEqual(["first-twin-1", "first-twin-2"]);
+  const twins = nextCheckoutKeys(new Map(), listingOf(["twin-1", "Twin"], ["twin-2", "Twin"]));
+  expect([...twins.values()]).toEqual(["twin-1", "twin-2"]);
+  // Neither takes the names once the other one is gone, and one that comes alone does not either.
+  expect(nextCheckoutKeys(twins, listingOf(["twin-1", "Twin"])).get("twin-1")).toBe("twin-1");
+  const later = nextCheckoutKeys(first, listingOf(["main-3", "Sample"]));
+  expect(later.get("main-3")).toBe("main-3");
 });
+
+it.effect("YT-01 a checkout keeps its key while another one of the same name comes and goes", () =>
+  Effect.gen(function* () {
+    const world = worldOf();
+    const home = { checkoutId, path: "/sample/repo-worktree" };
+    const twin = { checkoutId: "twin", path: "/older/repo-worktree" };
+    world.bridge.state.checkouts = [home];
+    const w = yield* openWindowOn(world, modelsTarget);
+    const list = Effect.fnUntraced(function* (...checkouts: ReadonlyArray<typeof home>) {
+      world.bridge.state.checkouts = checkouts;
+      yield* w.session.refreshTargets([]);
+      const state = yield* w.test.state(
+        (now) =>
+          now.status === "ready" &&
+          now.view.contexts.repositories[0]?.checkouts.length === checkouts.length,
+      );
+      return state.status === "ready" ? state.view.checkoutKeys : new Map<string, string>();
+    });
+    const alone = (yield* list(home)).get(checkoutId);
+    expect(alone).toBe(JSON.stringify(["Sample", "repo-worktree"]));
+    const both = yield* list(home, twin);
+    expect([both.get(checkoutId), both.get("twin")]).toEqual([alone, "twin"]);
+    expect((yield* list(home)).get(checkoutId)).toBe(alone);
+  }),
+);
 
 it("YT-01 two folders of one repository are two places without a conversation", () => {
   const [project] = targetProjects(base, []);

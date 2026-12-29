@@ -204,61 +204,61 @@ it.effect("YR-04 reads fresh handles after a response from a new instance", () =
   }),
 );
 
-it.effect("YR-04 a conversation made after the connection becomes selectable without another", () =>
-  Effect.gen(function* () {
-    const test = yield* harness();
-    const bridge = fakeBusinessBridge();
-    const recent = contexts.threads.find(({ threadId }) => threadId === "thread-recent")!;
-    bridge.state.checkouts = [{ checkoutId: "made-later", path: recent.checkout }];
-    test.respond(bridge.respond);
-    test.registrations.atBridge = bridge.register;
-    yield* ready(test);
-    const reads = () =>
-      test.calls.filter(({ path, method }) => method === "GET" && path === "/v1/contexts");
-    expect(reads()).toHaveLength(1);
-
-    test.setContexts({
-      ...contexts,
-      threads: [...contexts.threads, { ...recent, threadId: "thread-new" }],
-    });
-    yield* test.session.setPageOpen(true);
-    yield* test.state(
-      (state) =>
-        state.status === "ready" &&
-        state.view.contexts.repositories.some(({ checkouts }) =>
-          checkouts.some(({ threads }) => threads.includes("thread-new")),
-        ),
-    );
-    expect(reads()).toHaveLength(2);
-    expect(test.attempts()).toBe(1);
-
-    // The one read after the next registration fails, and Refresh makes up for it.
-    const failed = yield* Deferred.make<void>();
-    test.respond((request) => {
-      if (request.method !== "GET" || request.path !== "/v1/contexts") {
-        return bridge.respond(request);
-      }
+it.effect.each([
+  { by: "Refresh", failures: 1, readsAfter: 2 },
+  { by: "a second read", failures: 1, readsAfter: 2 },
+  { by: "a third read", failures: 2, readsAfter: 3 },
+  { by: "nothing", failures: 9, readsAfter: 3 },
+])(
+  "YR-04 a conversation made after the connection becomes selectable without another, by $by",
+  ({ by, failures, readsAfter }) =>
+    Effect.gen(function* () {
+      const test = yield* harness();
+      const bridge = fakeBusinessBridge();
+      const recent = contexts.threads.find(({ threadId }) => threadId === "thread-recent")!;
+      bridge.state.checkouts = [{ checkoutId: "made-later", path: recent.checkout }];
       test.respond(bridge.respond);
-      Deferred.doneUnsafe(failed, Effect.void);
-      return new Response("Lost answer");
-    });
-    test.setContexts({
-      ...contexts,
-      threads: [...contexts.threads, { ...recent, threadId: "thread-newer" }],
-    });
-    yield* test.session.setPageOpen(true);
-    yield* Deferred.await(failed);
-    yield* test.session.refreshTargets([]);
-    yield* test.state(
-      (state) =>
-        state.status === "ready" &&
-        state.view.contexts.repositories.some(({ checkouts }) =>
-          checkouts.some(({ threads }) => threads.includes("thread-newer")),
-        ),
-    );
-    expect(reads()).toHaveLength(4);
-    expect(test.attempts()).toBe(1);
-  }),
+      test.registrations.atBridge = bridge.register;
+      yield* ready(test);
+      const isRead = ({ path, method }: { readonly path: string; readonly method: string }) =>
+        method === "GET" && path === "/v1/contexts";
+      const reads = () => test.calls.filter(isRead);
+      const make = Effect.fnUntraced(function* (threadId: string) {
+        test.setContexts({ ...contexts, threads: [...contexts.threads, { ...recent, threadId }] });
+        yield* test.session.setPageOpen(true);
+      });
+      const listed = (threadId: string) =>
+        test.state(
+          (state) =>
+            state.status === "ready" &&
+            state.view.contexts.repositories.some(({ checkouts }) =>
+              checkouts.some(({ threads }) => threads.includes(threadId)),
+            ),
+        );
+      expect(reads()).toHaveLength(1);
+      yield* make("thread-new");
+      yield* listed("thread-new");
+      expect(reads()).toHaveLength(2);
+      expect(test.attempts()).toBe(1);
+
+      // The first read after the next registration fails.
+      const failed = yield* Deferred.make<void>();
+      let left = failures;
+      test.respond((request) => {
+        if (!isRead(request) || left === 0) return bridge.respond(request);
+        left -= 1;
+        Deferred.doneUnsafe(failed, Effect.void);
+        return new Response("Lost answer");
+      });
+      yield* make("thread-newer");
+      yield* Deferred.await(failed);
+      if (by === "Refresh") yield* test.session.refreshTargets([]);
+      else yield* TestClock.adjust("10 seconds");
+      if (by !== "nothing") yield* listed("thread-newer");
+      yield* TestClock.adjust("20 seconds");
+      expect(reads()).toHaveLength(2 + readsAfter);
+      expect(test.attempts()).toBe(1);
+    }),
 );
 
 it.effect("YR-05 stops on unsupported credentials until manual reconnect", () =>

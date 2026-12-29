@@ -12,9 +12,9 @@ import { attemptKey, AttemptStore } from "../delivery/attempts";
 import type { Deliveries } from "../delivery/deliveries";
 import { deliveryKey, type Submission, type SubmitResult } from "../delivery/delivery";
 import { refused } from "../delivery/instructions";
-import type { ClosedGate } from "../delivery/threads";
+import type { ClosedGate, ThreadGate } from "../delivery/threads";
 import type { RetryTarget } from "../target/target";
-import { newOperationId, type Operation, type Operations, TAKEN } from "../writes/operations";
+import { newOperationId, type Operation, type Operations } from "../writes/operations";
 import { isSeenStartUnchanged } from "../writes/seenRetry";
 import type { WriteOutcome } from "../writes/write";
 import { actionPath } from "../writes/writeBody";
@@ -123,6 +123,18 @@ const startResultOf = (result: SubmitResult): StartResult => {
 
 const UNKNOWN = { status: "unknown" } as const;
 
+const notedAt = (step: ReturnType<PlanRows["Service"]["update"]>) =>
+  step.pipe(Effect.mapError((): PlanOutcome => ({ status: "not_recordable" })));
+
+const refusalOf = (gate: ThreadGate): PlanOutcome =>
+  gate.open ? { status: "working" } : { status: "blocked", gate: gate.reason };
+
+/** A plan with a row, so no other one of this conversation can be sent. */
+interface ReservedPlan {
+  readonly row: PlanRow;
+  readonly operation: Operation;
+}
+
 /** One plan makes one session, and its message goes through the deliveries like every other one. */
 export const makeRetryPlans = Effect.fnUntraced(function* (
   { connection, reader, places, threads }: WritePorts,
@@ -193,81 +205,74 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     return made === undefined ? undefined : made === sessionId ? open.folder : null;
   });
 
-  /** False if another plan of this conversation is open, in this window or in another one. */
-  const reserve = Effect.fnUntraced(function* (key: string, row: PlanRow) {
-    const written = yield* rows.update(key, (current) => current ?? row);
-    return written?.operationId === row.operationId;
-  });
-
-  /** This window's own row, with the time of the request that follows. */
-  const renew = Effect.fnUntraced(
-    function* (key: string, operationId: string) {
-      const at = yield* Clock.currentTimeMillis;
-      const row = yield* plans.updateOpen(key, operationId, (current) => ({ ...current, at }));
-      return row?.operationId === operationId;
-    },
-    Effect.orElseSucceed(() => false),
-  );
-
-  const requireFree = Effect.fnUntraced(function* (
-    threadId: string,
-  ): Effect.fn.Return<void, PlanOutcome> {
-    const gate = yield* threads.gate(threadId);
-    if (!gate.open) return yield* Effect.fail({ status: "blocked", gate: gate.reason } as const);
-    if (gate.working) return yield* Effect.fail({ status: "working" } as const);
-  });
-
   const planNow = Effect.fnUntraced(function* (
     plan: RetryPlan,
     write: HeldWrite,
   ): Effect.fn.Return<PlanOutcome, PlanOutcome> {
     const { instanceId, target, start } = plan;
     const { checkoutId, threadId } = target;
-    yield* plans.startClick(threadId);
     yield* checks.requireShown(plan);
     yield* locks.show(write, "sending");
     const environmentId = yield* threads.environmentId;
     if (environmentId === null) return { status: "blocked", gate: "offline" };
-    yield* requireFree(threadId);
-    yield* checks.requireFacts(checkoutId, threadId, "runId" in start ? "both" : "catalog");
-    const place = yield* places.placeOfClick(target, plan.folder);
-    if (place === null) return { status: "not_now" };
-    if (place.proof === "unknown") return { status: "unplaced" };
-    const { folder } = place;
-    if (place.proof === "elsewhere" || folder === null) return { status: "changed" };
-    // The place can take seconds, and the conversation can have begun to work.
-    yield* requireFree(threadId);
-    // The bridge compares this revision with its whole store, so nothing slow may follow.
-    const expected = yield* checks.readUnchanged(target, (now) =>
-      isSeenStartUnchanged(start, plan.seen, now),
-    );
-
     const key = planKey(environmentId, threadId);
-    const operationId = yield* newOperationId;
-    const at = yield* Clock.currentTimeMillis;
-    const operation: Operation = {
-      operationId,
-      instanceId,
-      path: actionPath("retry"),
-      body: planBody(plan, operationId, expected),
-      postedAt: null,
-    };
-    write.operation = operation;
-    plans.nameClick(threadId, operationId);
-    const row = { operationId, instanceId, checkoutId, threadId, folder, sessionId: null, at };
-    const isReserved = yield* reserve(key, row).pipe(
-      Effect.mapError((): PlanOutcome => ({ status: "not_recordable" })),
-    );
-    // This click has planned nothing, so the end of the other plan is worth saying here too.
-    if (!isReserved) plans.endClick(threadId);
-    yield* plans.sync;
-    if (!isReserved) return { status: "busy" };
-    if ((yield* places.folderNow(threadId)) !== folder) {
-      yield* plans.updateOpen(key, operationId, () => null).pipe(Effect.ignore);
-      yield* plans.sync;
-      return { status: "changed" };
-    }
+    let reserved = null as ReservedPlan | null;
 
+    const reserve = Effect.fnUntraced(function* (request: {
+      readonly folder: string;
+      readonly expected: string;
+    }): Effect.fn.Return<ReservedPlan, PlanOutcome> {
+      const { folder, expected } = request;
+      const operationId = yield* newOperationId;
+      const at = yield* Clock.currentTimeMillis;
+      const row = { operationId, instanceId, checkoutId, threadId, folder, sessionId: null, at };
+      const body = planBody(plan, operationId, expected);
+      const operation = {
+        operationId,
+        instanceId,
+        path: actionPath("retry"),
+        body,
+        postedAt: null,
+      };
+      // No look of this window may ask for the row, so the write has it first.
+      write.operation = operation;
+      const written = yield* notedAt(rows.update(key, (current) => current ?? row));
+      if (written?.operationId === operationId) {
+        reserved = { row, operation };
+        yield* plans.takeOver(threadId, operationId);
+      }
+      yield* plans.sync;
+      return reserved ?? (yield* Effect.fail<PlanOutcome>({ status: "busy" }));
+    });
+    /** With the time of the repeat that follows. Without the row it must not be sent. */
+    const renew = Effect.fnUntraced(function* (
+      own: ReservedPlan,
+    ): Effect.fn.Return<ReservedPlan, PlanOutcome> {
+      const { operationId } = own.row;
+      const at = yield* Clock.currentTimeMillis;
+      const left = yield* notedAt(plans.updateOpen(key, operationId, (row) => ({ ...row, at })));
+      return left?.operationId === operationId
+        ? own
+        : yield* Effect.fail<PlanOutcome>({ status: "busy" });
+    });
+    const check = checks.checkOfCode({
+      target,
+      shownFolder: plan.folder,
+      refuse: refusalOf,
+      facts: "runId" in start ? "both" : "catalog",
+      expected: (now) => isSeenStartUnchanged(start, plan.seen, now),
+      note: (request) => (reserved === null ? reserve(request) : renew(reserved)),
+    });
+
+    const { row, operation } = yield* check.pipe(
+      Effect.tapError(() =>
+        reserved === null
+          ? Effect.void
+          : plans
+              .updateOpen(key, reserved.row.operationId, () => null)
+              .pipe(Effect.ignore, Effect.andThen(plans.sync)),
+      ),
+    );
     const readAfter = reader.refreshTargets([reader.watchedTarget("retry") ?? target]);
     // A later look only finds the session. Its message then waits for a click on "Start".
     write.onKnown = (outcome) =>
@@ -276,33 +281,24 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
         .pipe(Effect.andThen(readAfter), Effect.andThen(plans.sync));
     const outcome = yield* operations.run(operation, {
       onPhase: (phase) => locks.show(write, phase),
-      beforeRepeat: Effect.gen(function* () {
-        const now = yield* places.placeOfClick(target, plan.folder);
-        if (now?.proof !== "here" || now.folder !== folder) return "look";
-        if (!(yield* renew(key, operationId))) return TAKEN;
-        // The conversation can have moved while another window held the row.
-        return (yield* places.folderNow(threadId)) === folder ? "repeat" : "look";
-      }),
+      mayRepeat: Effect.isSuccess(check),
     });
-    if (outcome === TAKEN) {
-      // The other window finds out what became of it, so this one frees its lock.
-      write.operation = null;
-      yield* plans.sync;
-      return UNKNOWN;
-    }
     if (outcome.status === "unknown") return outcome;
-    yield* plans.settle(environmentId, row, outcome);
+    const settled = yield* plans.settle(environmentId, row, outcome);
     yield* plans.sync;
-    const planned = plannedSession(outcome);
-    if (planned === null) {
+    if (
+      outcome.status !== "done" &&
+      outcome.status !== "unconfirmed" &&
+      outcome.status !== "open"
+    ) {
       if (outcome.status !== "reload") yield* readAfter;
-      if (
-        outcome.status !== "done" &&
-        outcome.status !== "unconfirmed" &&
-        outcome.status !== "open"
-      )
-        return outcome;
-      // The bridge has made a session that it can't name here.
+      return outcome;
+    }
+    const planned = plannedSession(outcome);
+    // Without a name, or if another window has settled it too and can have started it.
+    if (planned === null || settled === "gone") {
+      yield* plans.note(row, outcome);
+      yield* readAfter;
       write.operation = null;
       return UNKNOWN;
     }
@@ -316,7 +312,7 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
             threadId,
             sessionId,
             text,
-            folder,
+            folder: row.folder,
             shownAttempt: 0,
           })
         : { status: "moved" };
@@ -329,7 +325,9 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
       Effect.catch((ended) => Effect.succeed(ended)),
     );
     // The answer to an unknown one can only come later.
-    if (outcome.status !== "unknown") plans.endClick(plan.target.threadId);
+    if (outcome.status !== "unknown" && write.operation !== null) {
+      plans.answer(plan.target.threadId, write.operation.operationId);
+    }
     return outcome;
   });
 
@@ -346,10 +344,10 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     if (planned.value === undefined) return refused("no_answer");
     let folder = planned.value;
     if (folder === null) {
-      const place = yield* places.placeOfClick(target, request.folder);
+      const place = yield* places.placeAt(target, request.folder);
       if (place === null) return refused("no_answer");
       if (place.proof === "unknown") return refused("unplaced");
-      if (place.proof === "elsewhere" || place.folder === null) return { status: "moved" };
+      if (place.proof === "elsewhere") return { status: "moved" };
       folder = place.folder;
     } else {
       // The delivery compares a stored folder with the one of T3, so it needs no other proof.

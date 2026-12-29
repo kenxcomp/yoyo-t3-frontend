@@ -105,7 +105,8 @@ new click makes one.
 A retry plan also has a row in `localStorage`, for the same reason as a message: a reload or a second
 window must find the open plan instead of making another one. It is a store of its own, because its row
 is about an operation of the bridge and not about a message in T3. A window that finds a row only asks
-for the record, and a window whose row is gone does not repeat its request.
+for the record. A window whose own row is gone must not send again either, but its operation is still
+its own, so it asks for that record too and shows how it has ended.
 
 ## Why the retry page reads directly before it writes
 
@@ -118,9 +119,13 @@ somebody saves.
 
 A plan, a saved moment and an adoption also use the code of a checkout, so that one must be the folder
 where the conversation works now. The bridge learns of a move later than T3, and until then it lists
-the old folder. **Only the bridge's own word that it has registered the new folder proves the place, and
-a timer proves nothing**, because one slow registration can take longer than any wait. So the companion
-passes this word on, and without it the page refuses.
+the old folder. A timer proves nothing, because one slow registration can take longer than any wait, so
+the companion passes on the bridge's word that it has registered the new folder. **That word alone is
+not enough either:** another window can register an older folder right after it, and then the bridge
+lists the conversation there. The page has only a path and the bridge lists only names, and a link or
+a subfolder has other names than its checkout. The companion runs on the same Mac, so it says which
+checkout the folder really is. Without exactly one listed checkout that fits, and the conversation in
+it, the page refuses.
 
 The message that starts a retry goes to a conversation, and that one can have moved to another folder
 since the plan. Its candidates were made for the code of the first folder. So the folder is compared

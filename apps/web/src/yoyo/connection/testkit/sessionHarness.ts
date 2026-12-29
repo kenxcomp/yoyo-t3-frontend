@@ -2,6 +2,7 @@ import type { BridgeEnvelope, BridgeService } from "@t3tools/yoyo-link/bridge";
 import {
   decodeRendererMessage,
   encodeCompanionMessage,
+  type CheckoutNames,
   type CompanionMessage,
   type CredentialsPayload,
   type RendererMessage,
@@ -72,10 +73,21 @@ export const refusal = (instanceId: string, code: keyof typeof refusalStatus) =>
   );
 };
 
+/** The one checkout of `bridgeContexts`. */
+const listedPlace: CheckoutNames = {
+  repository: "Sample",
+  checkout: "Sample worktree",
+  branch: "topic",
+};
+
 const makeSocket = Effect.fn("SessionHarness.makeSocket")(function* (
   port: number,
   onClose: () => void,
-  register: (contexts: YoyoContexts) => Effect.Effect<ReadonlyArray<string>>,
+  register: (
+    contexts: YoyoContexts,
+  ) => Effect.Effect<
+    Pick<Extract<CompanionMessage, { readonly type: "registered" }>, "missing" | "places">
+  >,
 ) {
   const fromRenderer = yield* Queue.unbounded<string>();
   const toRenderer = yield* Queue.unbounded<string, CompanionSocketClosed>();
@@ -98,7 +110,7 @@ const makeSocket = Effect.fn("SessionHarness.makeSocket")(function* (
     contextsCount += 1;
     const count = contextsCount;
     yield* register(contexts).pipe(
-      Effect.flatMap((missing) => send({ type: "registered", count, missing })),
+      Effect.flatMap((registered) => send({ type: "registered", count, ...registered })),
       Effect.forkDetach({ startImmediately: true }),
     );
   });
@@ -245,12 +257,19 @@ export const harness = Effect.fn("SessionHarness.make")(function* (ports?: {
     /** The conversations that the bridge skips. */
     missing: [] as ReadonlyArray<string>,
     atBridge: (_threads: YoyoContexts["threads"]): void => {},
+    /** The checkout that the companion finds for a folder. */
+    placeOf: (_folder: string): CheckoutNames | null => listedPlace,
   };
   const register = Effect.fnUntraced(function* ({ threads }: YoyoContexts) {
     const { gate, missing } = registrations;
     if (gate !== null) yield* Deferred.await(gate);
-    registrations.atBridge(threads.filter(({ threadId }) => !missing.includes(threadId)));
-    return missing;
+    const known = threads.filter(({ threadId }) => !missing.includes(threadId));
+    registrations.atBridge(known);
+    const places = known.flatMap(({ threadId, checkout }) => {
+      const place = registrations.placeOf(checkout);
+      return place === null ? [] : [{ ...place, threads: [threadId] }];
+    });
+    return { missing, places };
   });
   let respond: (request: Request) => Response | Promise<Response> | undefined = () => undefined;
   const transport = Layer.succeed(YoyoTransport, {

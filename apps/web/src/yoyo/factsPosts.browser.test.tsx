@@ -31,6 +31,7 @@ const state: YoyoSessionState = {
     instanceId: service.instanceId,
     capability,
     contexts: bridgeContexts(service.instanceId),
+    checkoutKeys: new Map(),
     hub: { status: "missing", registration: "never", data: null, complete: true },
     groups: null,
     targets: {

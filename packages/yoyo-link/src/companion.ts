@@ -85,6 +85,21 @@ export const YoyoContexts = Schema.Struct({
 });
 export type YoyoContexts = typeof YoyoContexts.Type;
 
+/**
+ * How the bridge names a checkout. With these limits the places of all conversations stay below
+ * what one message may have.
+ */
+const CheckoutName = PlainText.check(Schema.isMaxLength(255));
+export const CheckoutNames = Schema.Struct({
+  repository: CheckoutName,
+  /** The last part of its real top folder. */
+  checkout: CheckoutName,
+  /** Null for a detached one. */
+  branch: Schema.NullOr(PlainText.check(Schema.isMaxLength(500))),
+});
+export type CheckoutNames = typeof CheckoutNames.Type;
+export const isCheckoutNames = Schema.is(CheckoutNames);
+
 export const RendererMessage = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("open"),
@@ -144,6 +159,16 @@ export const CompanionMessage = Schema.Union([
     count: Counter,
     /** Those of its conversations that the bridge does not have. */
     missing: Schema.Array(ContextId).check(Schema.isMaxLength(COMPANION_LIMITS.threads)),
+    /**
+     * In which checkout the folders of the other ones really are, a folder once for all of its
+     * conversations. One whose checkout can't be told is left out.
+     */
+    places: Schema.Array(
+      Schema.Struct({
+        ...CheckoutNames.fields,
+        threads: Schema.Array(ContextId).check(Schema.isMaxLength(COMPANION_LIMITS.threads)),
+      }),
+    ).check(Schema.isMaxLength(COMPANION_LIMITS.threads)),
   }),
   Schema.Struct({ type: Schema.Literal("credentials"), token: Compact }),
   Schema.Struct({

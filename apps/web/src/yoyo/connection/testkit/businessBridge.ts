@@ -1,5 +1,5 @@
 import type { BridgeErrorCode } from "@t3tools/yoyo-link/bridge";
-import type { YoyoContexts } from "@t3tools/yoyo-link/companion";
+import type { CheckoutNames, YoyoContexts } from "@t3tools/yoyo-link/companion";
 
 import type { BridgeGroups, SettlePreview } from "@t3tools/yoyo-link/groups";
 import type { BridgeHub } from "@t3tools/yoyo-link/hub";
@@ -23,7 +23,10 @@ export interface ListedCheckout {
   readonly path: string;
   /** The last part of its real path, if `path` is a link. */
   readonly name?: string;
+  readonly branch?: string;
   readonly repositoryId?: string;
+  /** The name of its repository. */
+  readonly repository?: string;
   /** The IDs of the T3 projects in it. */
   readonly projects?: ReadonlyArray<string>;
 }
@@ -39,19 +42,29 @@ export const fakeBusinessBridge = (initial: BridgeHub = hubOf()) => {
     /** With these a conversation is listed where it was registered last, and not in a fixed place. */
     checkouts: null as ReadonlyArray<ListedCheckout> | null,
   };
+  const nameOf = ({ name, path }: ListedCheckout) => name ?? path.slice(path.lastIndexOf("/") + 1);
+  const holds = ({ path }: ListedCheckout, folder: string) => `${folder}/`.startsWith(`${path}/`);
+  /** What the companion says about a folder: the deepest checkout around it. */
+  const placeOf = (folder: string): CheckoutNames | null => {
+    const [real] = (state.checkouts ?? [])
+      .filter((checkout) => holds(checkout, folder))
+      .toSorted((left, right) => right.path.length - left.path.length);
+    if (real === undefined) return null;
+    const { repository = "Sample", branch = null } = real;
+    return { repository, checkout: nameOf(real), branch };
+  };
   const folders = new Map<string, string>();
   const register = (threads: YoyoContexts["threads"]) => {
     for (const { threadId, checkout } of threads) folders.set(threadId, checkout);
   };
   const listed = (checkouts: ReadonlyArray<ListedCheckout>) => {
-    const holds = (path: string, folder: string) => `${folder}/`.startsWith(`${path}/`);
-    return checkouts.map(({ checkoutId, path, name, projects = [] }) => ({
-      checkoutId,
-      name: name ?? path.slice(path.lastIndexOf("/") + 1),
-      branch: null,
-      projects: projects.map((projectId) => ({ projectId, title: null })),
+    return checkouts.map((checkout) => ({
+      checkoutId: checkout.checkoutId,
+      name: nameOf(checkout),
+      branch: checkout.branch ?? null,
+      projects: (checkout.projects ?? []).map((projectId) => ({ projectId, title: null })),
       threads: [...folders].flatMap(([threadId, folder]) =>
-        holds(path, folder) ? [threadId] : [],
+        holds(checkout, folder) ? [threadId] : [],
       ),
     }));
   };
@@ -246,7 +259,7 @@ export const fakeBusinessBridge = (initial: BridgeHub = hubOf()) => {
       return ok({
         repositories: [...new Set(all.map(({ repositoryId }) => repositoryId))].map((id) => ({
           repositoryId: id,
-          name: "Sample",
+          name: all.find(({ repositoryId }) => repositoryId === id)?.repository ?? "Sample",
           status: "ok",
           checkouts: listed(all.filter(({ repositoryId }) => repositoryId === id)),
         })),
@@ -275,6 +288,7 @@ export const fakeBusinessBridge = (initial: BridgeHub = hubOf()) => {
   return {
     state,
     register,
+    placeOf,
     journal,
     previews,
     cleanupRefusals,

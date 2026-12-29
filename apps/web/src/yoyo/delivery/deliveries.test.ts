@@ -40,7 +40,7 @@ const already = { status: "already" };
 const waiting = { status: "waiting", passedOn: false };
 const generic = "OrchestratorDispatchError";
 const rejected = "OrchestratorCommandPreviouslyRejectedError";
-const allowed: ThreadGate = { open: true, working: false };
+const allowed: ThreadGate = { open: true, working: false, lastRun: null };
 
 it.effect("YD-01 simultaneous clicks and a click during a slow instruction send once", () =>
   Effect.gen(function* () {

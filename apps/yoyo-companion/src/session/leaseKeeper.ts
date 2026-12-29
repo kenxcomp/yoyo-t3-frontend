@@ -93,10 +93,9 @@ export const makeLeaseKeeper = (services: {
   });
 
   /**
-   * Waits for its turn and for the bridge. When the caller goes away, it leaves the line. A request
-   * that the bridge already has keeps its turn, so it does not finish after a newer one.
-   * After a timeout the bridge can still finish late and list a thread under its old checkout. It
-   * never reports that end, so the renderer compares the listed checkout as well.
+   * When the caller goes away, it leaves the line. A request that the bridge already has keeps its
+   * turn, so it does not finish after a newer one. After a timeout, or for another window, an older
+   * one still can, so the renderer compares what the bridge lists with the confirmed places.
    */
   const register = (pairing: Pairing, socket: PairedSocket, connection: BridgeConnection) =>
     Effect.uninterruptibleMask((restore) =>
@@ -110,10 +109,10 @@ export const makeLeaseKeeper = (services: {
         const turn = Effect.gen(function* () {
           if (!isActive(pairing, socket)) return;
           const { sent } = socket;
-          const missing = yield* bridge.registerContexts(connection, sent.contexts);
+          const registered = yield* bridge.registerContexts(connection, sent.contexts);
           socket.registered = sent;
           if (sent.count === 0 || !isActive(pairing, socket)) return;
-          socket.send({ type: "registered", count: sent.count, missing });
+          socket.send({ type: "registered", count: sent.count, ...registered });
         });
         services.fork(
           turn.pipe(

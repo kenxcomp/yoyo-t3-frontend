@@ -43,13 +43,7 @@ export interface CompanionLink {
   readonly consumerId: string;
   readonly isOpen: () => boolean;
   readonly sendContexts: (contexts: YoyoContexts) => Effect.Effect<void, AttemptEnded>;
-  /**
-   * Where the bridge has this conversation, from the contexts that were sent last. It waits a
-   * moment for the bridge, and null means that nothing proves a place.
-   */
-  readonly provenPlaceOf: Registration["placeOf"];
-  /** For the read of the contexts that makes a confirmation a proof. */
-  readonly beginListing: Registration["beginListing"];
+  readonly confirmed: Registration["confirmed"];
   /**
    * One attempt. `counter` must be higher than in every earlier one. `adopt` takes the credentials
    * before the next message is read, so a tick that follows them already finds them in use.
@@ -238,8 +232,7 @@ export const openCompanionLink = Effect.fnUntraced(function* (input: {
           return send({ type: "contexts", contexts: fitting });
         }).pipe(Effect.uninterruptible),
       ),
-    provenPlaceOf: registration.placeOf,
-    beginListing: registration.beginListing,
+    confirmed: registration.confirmed,
     connect: Effect.fnUntraced(function* <A>(
       counter: number,
       adopt: (credentials: CredentialsPayload) => A,

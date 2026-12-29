@@ -1,9 +1,8 @@
-import type { BridgeContexts } from "@t3tools/yoyo-link/bridge";
 import type { ModelLayer } from "@t3tools/yoyo-link/models";
 import { useState } from "react";
 
 import type { ModelsSummary } from "../connection/model";
-import { checkoutKey, type ShownPlace } from "../target/target";
+import type { CheckoutKeys, ShownPlace } from "../target/target";
 import type { TargetModuleProps } from "../target/targetContext";
 import { useWrite } from "../target/useWrite";
 import { useWindowMemory, windowMemory } from "../target/windowMemory";
@@ -27,14 +26,14 @@ const drafts = windowMemory<LayerDraft>(EMPTY_DRAFT);
 const draftKey = (
   { project, conversation, taskId }: ShownPlace,
   layer: ModelLayer,
-  contexts: BridgeContexts,
+  keys: CheckoutKeys,
 ): string => {
   const threadId = conversation?.threadId ?? null;
   switch (layer) {
     case "global":
       return JSON.stringify([layer]);
     case "project":
-      return JSON.stringify([layer, checkoutKey(contexts, project.checkoutId)]);
+      return JSON.stringify([layer, keys.get(project.checkoutId) ?? project.checkoutId]);
     case "thread":
       return JSON.stringify([layer, threadId]);
     case "task":
@@ -80,8 +79,8 @@ export function useModels(
   } | null>(null);
   /** The page starts again from what is saved after each "Undo". */
   const [undone, setUndone] = useState(0);
-  const { contexts } = props.view;
-  const key = draftKey(shown, layer, contexts);
+  const { checkoutKeys } = props.view;
+  const key = draftKey(shown, layer, checkoutKeys);
   const draft = entries.get(key) ?? EMPTY_DRAFT;
   const data = read?.data ?? null;
   const view = data === null ? null : modelsView(data, layer);
@@ -143,7 +142,7 @@ export function useModels(
     /** How much of the shown layer the last click has saved. */
     saved: saved?.key === key ? saved.result : null,
     sizeOf: (of: ModelLayer) =>
-      draftSize(entries.get(draftKey(shown, of, contexts)) ?? EMPTY_DRAFT),
+      draftSize(entries.get(draftKey(shown, of, checkoutKeys)) ?? EMPTY_DRAFT),
     change: changeDraft,
     undone,
     undo: () => {

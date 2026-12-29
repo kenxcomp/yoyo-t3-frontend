@@ -31,6 +31,20 @@ it.effect("YD-10 reports a request that a closed connection interrupts as not co
   }),
 );
 
+it.effect("YD-10 the gate names the newest run in whatever order T3 has them", () =>
+  Effect.gen(function* () {
+    const run = { userMessageId: null, state: "ended", held: false, endedAt: 1 } as const;
+    const runs = [2, 3, 1].map((ordinal) => ({ ...run, id: `run-${ordinal}`, ordinal }));
+    const port = makeT3Threads({
+      environmentId: () => EnvironmentId.make("gate-environment"),
+      canOperate: () => true,
+      readThread: () => Effect.succeed({ ...thread, runs }),
+      startTurn: () => Effect.void,
+    });
+    expect(yield* port.gate("recent")).toEqual({ open: true, working: false, lastRun: "run-3" });
+  }),
+);
+
 it.effect("YD-11 dispatches the full queued turn and preserves the thread's composer draft", () =>
   Effect.gen(function* () {
     const environmentId = EnvironmentId.make("draft-test-environment");

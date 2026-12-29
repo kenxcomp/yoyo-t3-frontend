@@ -9,32 +9,41 @@ const at = (...rows: ReadonlyArray<readonly [threadId: string, checkout: string]
   projects: [],
   threads: rows.map(([threadId, checkout]) => ({ threadId, checkout, projectId: null })),
 });
+const place = { repository: "repo", checkout: "topic", branch: null };
 const confirmed = (count: number, ...missing: ReadonlyArray<string>) =>
-  ({ type: "registered", count, missing }) as const;
+  ({
+    type: "registered",
+    count,
+    missing,
+    places: [{ ...place, threads: ["moved"] }],
+  }) as const;
 
 it.effect("YX-04 only the contexts that were sent last prove a folder", () =>
   Effect.gen(function* () {
     const registration = makeRegistration();
     registration.noteSent(at(["moved", "/old"]));
-    const waiting = yield* Effect.forkChild(registration.folderOf("moved"), {
+    const waiting = yield* Effect.forkChild(registration.confirmed, {
       startImmediately: true,
     });
-    registration.noteSent(at(["moved", "/new"], ["skipped", "/none"]));
+    registration.noteSent(at(["moved", "/new"], ["skipped", "/none"], ["placeless", "/none"]));
     registration.confirm(confirmed(1));
     yield* TestClock.adjust("9 seconds");
     expect(waiting.pollUnsafe()).toBeUndefined();
     registration.confirm(confirmed(2, "skipped"));
-    expect(yield* Fiber.join(waiting)).toBe("/new");
-    expect(yield* registration.folderOf("skipped")).toBeNull();
-    expect(yield* registration.folderOf("unsent")).toBeNull();
+    expect(yield* Fiber.join(waiting)).toEqual(
+      new Map([
+        ["moved", { folder: "/new", checkout: place }],
+        ["placeless", { folder: "/none", checkout: null }],
+      ]),
+    );
 
     registration.noteSent(at(["moved", "/new"]));
-    const late = yield* Effect.forkChild(registration.folderOf("moved"), {
+    const late = yield* Effect.forkChild(registration.confirmed, {
       startImmediately: true,
     });
     yield* TestClock.adjust("10 seconds");
     expect(yield* Fiber.join(late)).toBeNull();
-    const cut = yield* Effect.forkChild(registration.folderOf("moved"), {
+    const cut = yield* Effect.forkChild(registration.confirmed, {
       startImmediately: true,
     });
     registration.end();

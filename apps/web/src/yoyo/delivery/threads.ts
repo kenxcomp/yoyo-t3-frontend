@@ -22,6 +22,8 @@ export type ThreadGate =
       readonly open: true;
       /** A run is active or queued, so the message would wait. */
       readonly working: boolean;
+      /** The newest run. Another one says that a round was made, also if it has ended. */
+      readonly lastRun: string | null;
     }
   | { readonly open: false; readonly reason: Exclude<ClosedGate, "hub_working"> };
 

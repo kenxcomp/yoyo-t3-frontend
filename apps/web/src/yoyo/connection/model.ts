@@ -6,7 +6,13 @@ import type { BridgeHub } from "@t3tools/yoyo-link/hub";
 import type { BridgeModels } from "@t3tools/yoyo-link/models";
 import type { BridgeRetry } from "@t3tools/yoyo-link/retry";
 
-import type { ModelsTarget, ModuleTarget, RetryTarget, ReviewTarget } from "../target/target";
+import type {
+  CheckoutKeys,
+  ModelsTarget,
+  ModuleTarget,
+  RetryTarget,
+  ReviewTarget,
+} from "../target/target";
 
 export type ApprovalStep =
   | "queued"
@@ -108,6 +114,8 @@ export interface YoyoConnectionView {
   readonly instanceId: string;
   readonly capability: BridgeCapability;
   readonly contexts: BridgeContexts;
+  /** Under which key this window remembers what belongs to a checkout. */
+  readonly checkoutKeys: CheckoutKeys;
   readonly hub: YoyoHubSummary;
   /** Null until they were read once from this bridge instance. */
   readonly groups: YoyoGroupsSummary | null;

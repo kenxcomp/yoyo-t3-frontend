@@ -37,6 +37,8 @@ const OPEN_RUNS: ReadonlySet<OrchestrationV2Run["status"]> = new Set(
 );
 
 const localRun = (run: OrchestrationV2Run): LocalThread["runs"][number] => ({
+  id: run.id,
+  ordinal: run.ordinal,
   userMessageId: run.userMessageId,
   state: !OPEN_RUNS.has(run.status) ? "ended" : run.status === "queued" ? "queued" : "active",
   held: run.status === "queued" && run.queueHeld === true,

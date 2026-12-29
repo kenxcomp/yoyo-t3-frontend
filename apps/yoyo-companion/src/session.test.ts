@@ -445,7 +445,12 @@ it.effect("YC-15 contexts that the bridge refused are sent again with the next r
     expect(renderer.received.some(({ type }) => type === "registered")).toBe(false);
     yield* renderer.alive(tick);
     expect(yield* env.bridge.next("context.register")).toMatchObject(threadsOf("/moved"));
-    expect(yield* renderer.confirmation).toEqual({ type: "registered", count: 1, missing: [] });
+    expect(yield* renderer.confirmation).toEqual({
+      type: "registered",
+      count: 1,
+      missing: [],
+      places: [],
+    });
   }),
 );
 
@@ -470,6 +475,7 @@ it.effect("YC-15 contexts are confirmed after the bridge's reply and before the 
       type: "registered",
       count: 1,
       missing: ["thread"],
+      places: [],
     });
     yield* renderer.credentials;
   }),

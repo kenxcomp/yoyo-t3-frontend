@@ -30,6 +30,8 @@ export interface LocalThread {
   readonly busy: boolean;
   readonly messages: ReadonlyArray<{ readonly id: string; readonly text: string }>;
   readonly runs: ReadonlyArray<{
+    readonly id: string;
+    readonly ordinal: number;
     readonly userMessageId: string | null;
     readonly state: "queued" | "active" | "ended";
     /** The queue does not go on without the user. */
@@ -64,6 +66,11 @@ const readLocal = Effect.fnUntraced(function* (access: T3ThreadAccess, threadId:
 });
 
 const isOpenRun = ({ state }: LocalThread["runs"][number]) => state !== "ended";
+const newestRun = ({ runs }: LocalThread) =>
+  runs.reduce<LocalThread["runs"][number] | null>(
+    (newest, run) => (newest !== null && newest.ordinal > run.ordinal ? newest : run),
+    null,
+  );
 
 const startTurn = (access: T3ThreadAccess, target: Parameters<T3ThreadAccess["startTurn"]>[0]) =>
   // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- every error of T3 leaves the outcome open, and `sendFailure` reads what it proves
@@ -94,7 +101,11 @@ export const makeT3Threads = (access: T3ThreadAccess): YoyoThreads["Service"] =>
     if (thread.waitsForUser) return closed("waiting_for_user");
     if (thread.runs.some(({ held }) => held)) return closed("queue_held");
     if (thread.busy) return closed("thread_busy");
-    return { open: true, working: thread.runs.some(isOpenRun) };
+    return {
+      open: true,
+      working: thread.runs.some(isOpenRun),
+      lastRun: newestRun(thread)?.id ?? null,
+    };
   }),
 
   send: Effect.fn("YoyoThreads.send")(function* ({ threadId, text, commandId, messageId }) {

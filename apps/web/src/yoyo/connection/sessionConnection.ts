@@ -29,12 +29,15 @@ import {
   type YoyoConnectionView,
   type YoyoSessionState,
 } from "./model";
+import { type CheckoutKeys, nextCheckoutKeys } from "../target/target";
 import { readHubModule } from "./moduleRoutes";
-import type { ProvenPlace } from "./registration";
+import type { RegisteredThreads } from "./registration";
 import type { YoyoRequestError } from "./requestError";
 import { YoyoLocalState, YoyoTransport } from "./transport";
 
 const RETRY_AFTER = "30 seconds";
+/** The pauses before a failed read of new contexts is repeated: about 2 and 10 seconds later. */
+const READ_AGAIN_AFTER = ["2 seconds", "8 seconds"] as const;
 /** So many losses without one hello in between are no restart. The next attempts then wait. */
 const LOSSES_IN_A_ROW = 10;
 
@@ -73,11 +76,16 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
   let pin: CompanionPin | null = null;
   let link: { readonly to: CompanionLink; readonly scope: Scope.Closeable } | null = null;
   let sentContexts: YoyoContexts | null = null;
-  /** The bridge does not list what was sent, so equal contexts are sent once more. */
+  /** What was sent proves no place, so equal contexts are sent once more. */
   let isShareDue = false;
   /** Reads of the contexts can overtake each other, and an older one must not replace a newer one. */
   let listings = 0;
   let shownListing = 0;
+  /** The confirmed registrations, and how many of them were there before the last good read. */
+  let confirmations = 0;
+  let listedConfirmations = 0;
+  /** They stay for as long as the bridge instance, also while nothing is shown. */
+  let keyed: { readonly instanceId: string; readonly keys: CheckoutKeys } | null = null;
   let attempts = 0;
   let lossesInARow = 0;
   let offlineSince: number | null = null;
@@ -125,19 +133,18 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
   });
 
   const readListing = Effect.fnUntraced(function* (of: BridgeConnection) {
-    const note = link?.to.beginListing() ?? null;
+    const confirmed = confirmations;
     listings += 1;
     const order = listings;
-    const contexts = yield* readContexts(of).pipe(
-      Effect.tapError(() =>
-        Effect.sync(() => {
-          if (note !== null) isShareDue = true;
-        }),
-      ),
-    );
-    note?.(contexts);
+    const contexts = yield* readContexts(of);
+    listedConfirmations = Math.max(listedConfirmations, confirmed);
     return { contexts, order };
   });
+  const toView = ({ instanceId }: BridgeConnection, now: BridgeContexts) => {
+    const known = keyed?.instanceId === instanceId ? keyed.keys : new Map<string, string>();
+    keyed = { instanceId, keys: nextCheckoutKeys(known, now) };
+    return { contexts: now, checkoutKeys: keyed.keys };
+  };
   /** What the bridge lists now, for the page too. Null without an answer. */
   const contexts: Effect.Effect<BridgeContexts | null> = Effect.suspend(() => {
     const of = isReady ? bridge : null;
@@ -148,11 +155,24 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
         shownListing = order;
         return JSON.stringify(view?.contexts) === JSON.stringify(now)
           ? Effect.void
-          : updateView(of, { contexts: now });
+          : updateView(of, toView(of, now));
       }),
       Effect.map(({ contexts: now }) => now),
       Effect.orElseSucceed(() => null),
     );
+  });
+
+  /** A new conversation can be chosen once the bridge lists it, which is after its confirmation. */
+  const readRegistered = Effect.gen(function* () {
+    const of = bridge;
+    const confirmed = confirmations;
+    const isDue = () => isReady && bridge === of && listedConfirmations < confirmed;
+    if (isDue()) yield* contexts;
+    for (const pause of READ_AGAIN_AFTER) {
+      if (!isDue()) return;
+      yield* Effect.sleep(pause);
+      if (isDue()) yield* contexts;
+    }
   });
 
   const greet = Effect.fnUntraced(
@@ -220,8 +240,9 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
         if (bridge !== null) lose(offline("bridge_failed", "at_once"));
       },
       onRegistered: () => {
-        // During an attempt its own read follows.
-        if (isReady) runFork(contexts);
+        confirmations += 1;
+        // An attempt looks for this at its end.
+        if (isReady) runFork(readRegistered);
       },
       onClose: dropBridge,
       onEnd: (ending) => {
@@ -254,6 +275,7 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
         ...view,
         instanceId,
         contexts: { repositories: [] },
+        checkoutKeys: new Map(),
         hub: {
           status: "pending",
           registration: view.hub.registration,
@@ -279,7 +301,7 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     view = {
       instanceId,
       ...next,
-      contexts: listing.contexts,
+      ...toView(held, listing.contexts),
       groups: view?.groups ?? null,
       targets: view?.targets ?? NO_TARGET_READS,
       facts: "pending",
@@ -295,7 +317,7 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     );
     input.onReady(hubStartedAt);
     // The confirmation can have come after that read had started.
-    if (to.beginListing() !== null) runFork(contexts);
+    runFork(readRegistered);
   });
 
   /** Waits for the user, the page or the timer. True if the user has asked for a dialog. */
@@ -387,11 +409,10 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     shareAgain: () => {
       isShareDue = true;
     },
-    /** Where the bridge surely has this conversation. Null without proof. */
-    provenPlaceOf: (threadId: string): Effect.Effect<ProvenPlace | null> =>
-      Effect.suspend(() =>
-        link === null ? Effect.succeed(null) : link.to.provenPlaceOf(threadId),
-      ),
+    /** What the bridge has of the contexts that were sent last. Null if nothing says so. */
+    confirmed: Effect.suspend((): Effect.Effect<RegisteredThreads | null> =>
+      link === null ? Effect.succeed(null) : link.to.confirmed,
+    ),
     setPageOpen: Effect.fnUntraced(function* (open: boolean) {
       isPageOpen = open;
       if (!open) return rest?.stopTimer();

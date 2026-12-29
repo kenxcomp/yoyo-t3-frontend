@@ -396,13 +396,6 @@ const movedTo = (checkout: string) => ({
   ),
 });
 const moveTo = (w: Window, checkout: string) => w.test.setContexts(movedTo(checkout));
-/** Another window registers this folder before the page can read what its own message has done. */
-const overtakeWith = (w: Window, checkout: string) => {
-  w.test.registrations.atBridge = (threads) => {
-    w.bridge.register(threads);
-    w.bridge.register([{ ...recent, checkout }]);
-  };
-};
 /** The page shows the conversation in this checkout. */
 const showIn = Effect.fn("PlanRetryTest.showIn")(function* (w: Window, checkoutId: string) {
   const target = { ...retryTarget, checkoutId };
@@ -619,11 +612,16 @@ const START_UNPLACED = { status: "refused", reason: "unplaced" } as const;
 const adoption = { kind: "adopt", sessionId: session.sessionId, winnerId: "c1" } as const;
 const prepared = { expected: "retry-1", confirmation: { id: "confirmation-1" } };
 
-type Click = (w: Window, target: RetryPlan["target"]) => Effect.Effect<{ readonly status: string }>;
+type Click = (
+  w: Window,
+  target: RetryPlan["target"],
+  folder?: string,
+) => Effect.Effect<{ readonly status: string }>;
 const clicks: ReadonlyArray<{ of: string; click: Click; unplaced: object; at: object[] }> = [
   {
     of: "plan",
-    click: (w, target) => w.session.retryPlans.plan({ ...plan, target, folder: sibling }),
+    click: (w, target, folder = sibling) =>
+      w.session.retryPlans.plan({ ...planNow(w), target, folder }),
     unplaced: UNPLACED,
     at: [{ status: "changed" }, { status: "planned" }],
   },
@@ -765,46 +763,108 @@ it.effect("YX-04 a conversation that the bridge has skipped is in no proven fold
   }),
 );
 
-it.effect(
-  "YX-04 a later registration of an older folder is seen by the names of the checkouts",
-  () =>
+const topic = { checkoutId: "topic-checkout", path: "/worktrees/topic" };
+const older = { checkoutId: "older-checkout", path: "/older/topic" };
+const placeCases: ReadonlyArray<{
+  name: string;
+  folder: string;
+  /** The checkout around the folder, and the one in which an older registration has it. */
+  right: ListedCheckout;
+  wrong: ListedCheckout;
+  isProven?: false;
+}> = [
+  { name: "a normal folder", folder: topic.path, right: topic, wrong: siblingPlace },
+  {
+    name: "a link beside a worktree with its name",
+    folder: "/links/current",
+    right: { ...topic, path: "/links/current", name: "topic" },
+    wrong: { ...older, path: "/worktrees/current" },
+  },
+  {
+    name: "a subfolder beside a worktree with its name",
+    folder: `${topic.path}/web`,
+    right: topic,
+    wrong: { ...older, path: "/worktrees/web" },
+  },
+  {
+    name: "a deeper subfolder beside a worktree with the name of its parent",
+    folder: `${topic.path}/packages/web`,
+    right: topic,
+    wrong: { ...older, path: "/worktrees/packages" },
+  },
+  {
+    name: "one of two equal names with different branches",
+    folder: topic.path,
+    right: { ...topic, branch: "new" },
+    wrong: { ...older, branch: "old" },
+  },
+  {
+    name: "one of two equal names on one branch",
+    folder: topic.path,
+    right: { ...topic, branch: "main" },
+    wrong: { ...older, branch: "main", repositoryId: "a-second-clone" },
+    isProven: false,
+  },
+  {
+    name: "one of two equal names without a branch",
+    folder: topic.path,
+    right: topic,
+    wrong: older,
+    isProven: false,
+  },
+  {
+    name: "an equal name in another repository",
+    folder: topic.path,
+    right: topic,
+    wrong: { ...older, repositoryId: "another", repository: "Another" },
+  },
+];
+const codeClicks = clicks.filter(({ of }) =>
+  ["plan", "saved moment", "confirmed adoption"].includes(of),
+);
+
+it.effect.each(
+  placeCases.flatMap((place) =>
+    codeClicks.flatMap((row) =>
+      ["alone", "after an older registration"].map((when) => ({ ...place, ...row, when })),
+    ),
+  ),
+)(
+  "YX-04 a $of for $name only goes to its own checkout, $when",
+  ({ click, at, unplaced, folder, right, wrong, isProven, when }) =>
     Effect.gen(function* () {
-      const w = yield* openWindow(worldWith(homePlace, siblingPlace));
-      moveTo(w, sibling);
-      yield* w.session.setPageOpen(true);
-      // The registration of another window ends after the confirmed one.
-      w.bridge.register([recent]);
-      expect(yield* w.session.retryPlans.plan({ ...plan, folder: sibling })).toEqual(UNPLACED);
-      expect(yield* start(w, session.sessionId, sibling)).toMatchObject(START_UNPLACED);
-      expect(w.bridge.journal.posts).toHaveLength(0);
-      expect(w.threads.sends).toHaveLength(0);
-
-      // A project inside its checkout has another name too, and that says nothing.
-      const project = `${home}/packages/app`;
-      moveTo(w, project);
-      expect(yield* w.session.retryPlans.plan({ ...plan, folder: project })).toMatchObject({
-        status: "planned",
+      const world = worldWith(wrong, right);
+      const { journal, register } = world.bridge;
+      const w = yield* openWindow(world, (test) => {
+        test.setContexts(movedTo(folder));
+        // Another window registers an older folder before this one reads what its message has done.
+        if (when === "alone") return;
+        test.registrations.atBridge = (threads) => {
+          register(threads);
+          register([{ ...recent, checkout: wrong.path }]);
+        };
       });
-
-      // Now the older folder is listed from the first read after the confirmation on.
-      overtakeWith(w, sibling);
-      const inside = `${home}/packages/web`;
-      moveTo(w, inside);
-      const target = yield* showIn(w, siblingPlace.checkoutId);
-      expect(yield* w.session.retryPlans.plan({ ...planNow(w), target, folder: inside })).toEqual(
-        UNPLACED,
-      );
-      expect(w.bridge.journal.posts).toHaveLength(1);
-
-      // The names say nothing about a folder behind a link.
-      const link = "/links/current";
-      w.bridge.state.checkouts = [{ ...homePlace, path: link, name: "real-folder" }, siblingPlace];
-      w.test.registrations.atBridge = w.bridge.register;
-      moveTo(w, link);
-      yield* showIn(w, homePlace.checkoutId);
-      expect(yield* w.session.retryPlans.plan({ ...planNow(w), folder: link })).toMatchObject({
-        status: "planned",
-      });
+      const nothingIsSent = () => {
+        expect(journal.posts).toHaveLength(0);
+        expect(w.plans.rows.size).toBe(0);
+      };
+      if (when !== "alone") {
+        for (const { checkoutId } of [wrong, right]) {
+          expect(yield* click(w, yield* showIn(w, checkoutId), folder)).toMatchObject(unplaced);
+        }
+        nothingIsSent();
+        w.test.registrations.atBridge = register;
+      }
+      const target = yield* showIn(w, right.checkoutId);
+      const first = yield* click(w, target, folder);
+      const last = first.status === "unplaced" ? yield* click(w, target, folder) : first;
+      if (isProven === false) {
+        expect(last).toMatchObject(unplaced);
+        nothingIsSent();
+        return;
+      }
+      expect(last).toMatchObject(at[1]!);
+      expect(journal.posts).toMatchObject([{ target: { checkoutId: right.checkoutId } }]);
     }),
 );
 
@@ -821,68 +881,12 @@ const openSibling = Effect.fn("PlanRetryTest.openSibling")(function* (
   return w;
 });
 
-const olderPlace = { checkoutId: "older-checkout", path: "/older/sibling-worktree" };
 it.effect.each(
-  clicks.flatMap((row) =>
-    ["the same repository", "the same repository from the first read on", "another repository"].map(
-      (where) => ({ ...row, where }),
+  codeClicks.flatMap((row) =>
+    ["nothing", "a move", row.of === "plan" ? "a move while the row is renewed" : "work"].map(
+      (since) => ({ ...row, since }),
     ),
   ),
-)(
-  "YX-04 a $of does not go to an older checkout of the same name in $where",
-  ({ click, unplaced, at, where }) =>
-    Effect.gen(function* () {
-      const w = yield* openSibling(
-        where === "another repository" ? { ...olderPlace, repositoryId: "another" } : olderPlace,
-      );
-      const { journal } = w.bridge;
-      // Another window still has the older folder. The page then shows what the bridge lists.
-      if (where.endsWith("from the first read on")) {
-        overtakeWith(w, olderPlace.path);
-        const { threads } = movedTo(sibling);
-        w.test.setContexts({
-          ...contexts,
-          threads: [...threads, { ...recent, threadId: "thread-new" }],
-        });
-        yield* w.session.setPageOpen(true);
-      } else w.bridge.register([{ ...recent, checkout: olderPlace.path }]);
-      const older = yield* showIn(w, olderPlace.checkoutId);
-      expect(yield* click(w, older)).toMatchObject(unplaced);
-      expect(journal.posts).toHaveLength(0);
-      expect(w.plans.rows.size).toBe(0);
-      expect(w.threads.sends).toHaveLength(0);
-
-      const sent = () => w.paired.socket.sent.filter(({ type }) => type === "contexts").length;
-      const before = sent();
-      yield* showIn(w, siblingTarget.checkoutId);
-      if (where !== "another repository") {
-        // Nothing tells the two folders apart, so the right one is refused too.
-        expect(yield* click(w, siblingTarget)).toMatchObject(unplaced);
-        expect(journal.posts).toHaveLength(0);
-        expect(w.plans.rows.size).toBe(0);
-        expect(w.threads.sends).toHaveLength(0);
-        return;
-      }
-      expect(yield* click(w, siblingTarget)).toMatchObject(at[1]!);
-      expect(sent()).toBe(before + 1);
-      expect(journal.posts.length + w.threads.sends.length).toBeGreaterThan(0);
-      expect(
-        journal.posts.every(({ target }) => target.checkoutId === siblingTarget.checkoutId),
-      ).toBe(true);
-    }),
-);
-
-it.effect.each(
-  clicks
-    .filter(({ of }) => ["plan", "saved moment", "confirmed adoption"].includes(of))
-    .flatMap((row) =>
-      ["nothing", "a move", row.of === "plan" ? "a move while the row is renewed" : "work"].map(
-        (since) => ({
-          ...row,
-          since,
-        }),
-      ),
-    ),
 )("YX-04 a lost $of is only repeated where it still fits, after $since", ({ click, at, since }) =>
   Effect.gen(function* () {
     const w = yield* openSibling(homePlace);
@@ -921,58 +925,6 @@ it.effect.each(
     expect(journal.effects).toHaveLength(0);
     expect(journal.reads.map(({ path }) => path)).toContain(`/v1/operations/${first!.operationId}`);
     expect(yield* click(w, siblingTarget)).toEqual({ status: "busy" });
-  }),
-);
-
-const mainPlace = {
-  checkoutId: retryTarget.checkoutId,
-  path: "/sample/repo",
-  projects: ["sample-project"],
-};
-const webPlace = { checkoutId: "web-worktree", path: "/worktrees/web" };
-/** A conversation in a worktree brings its project along. */
-const topicPlace = {
-  checkoutId: "topic-worktree",
-  path: "/worktrees/topic",
-  projects: ["sample-project"],
-};
-const webProject = {
-  ...contexts,
-  projects: contexts.projects.map((project) => ({ ...project, workspaceRoot: "/sample/repo/web" })),
-};
-const worksIn = (checkout: string) => ({
-  ...webProject,
-  threads: webProject.threads.map((thread) => ({ ...thread, checkout })),
-});
-
-it.effect("YX-04 the root of a project can have the name of a worktree beside its checkout", () =>
-  Effect.gen(function* () {
-    const root = "/sample/repo/web";
-    const w = yield* openWindow(worldWith(mainPlace, webPlace, topicPlace), (test) =>
-      test.setContexts(worksIn(root)),
-    );
-    expect(yield* w.session.retryPlans.plan({ ...plan, folder: root })).toMatchObject({
-      status: "planned",
-    });
-    expect(w.bridge.journal.posts).toHaveLength(1);
-
-    // T3 has moved the conversation, and another window registers the root once more.
-    w.test.setContexts(worksIn(webPlace.path));
-    yield* w.session.setPageOpen(true);
-    w.bridge.register(worksIn(root).threads);
-    expect(yield* w.session.retryPlans.plan({ ...planNow(w), folder: webPlace.path })).toEqual(
-      UNPLACED,
-    );
-    expect(w.bridge.journal.posts).toHaveLength(1);
-
-    // T3 is back in the root, and another window registers an older worktree with this project.
-    overtakeWith(w, topicPlace.path);
-    w.test.setContexts(worksIn(root));
-    const target = yield* showIn(w, topicPlace.checkoutId);
-    expect(yield* w.session.retryPlans.plan({ ...planNow(w), target, folder: root })).toEqual(
-      UNPLACED,
-    );
-    expect(w.bridge.journal.posts).toHaveLength(1);
   }),
 );
 
@@ -1023,6 +975,130 @@ it.effect.each<{
     expect(w.bridge.journal.posts).toHaveLength(row.next === "works" ? 0 : 1);
     expect(w.plans.rows.size).toBe(0);
   }),
+);
+
+const waits = ["the place", "the facts", "the retry data", "the row", "the gate"] as const;
+type Wait = (typeof waits)[number];
+const changes: ReadonlyArray<{ does: string; change: (w: Window) => void }> = [
+  { does: "moves", change: (w) => moveTo(w, sibling) },
+  {
+    does: "begins to work",
+    change: (w) => {
+      w.threads.behavior.gate = () => ({ open: true, working: true });
+    },
+  },
+  {
+    does: "works and rests again",
+    change: (w) => {
+      w.threads.behavior.lastRun = "another-run";
+    },
+  },
+];
+const uses: ReadonlyArray<{
+  of: string;
+  click: (w: Window) => Effect.Effect<{ readonly status: string }>;
+  waits: ReadonlyArray<Wait>;
+}> = [
+  { of: "plan", click: planHere, waits },
+  {
+    of: "saved moment",
+    click: (w) => w.session.writes.write(write(save, retryFixture)),
+    waits: waits.filter((wait) => wait !== "the row"),
+  },
+  ...["adopt", "resume"].map((kind) => ({
+    of: `confirmed ${kind}`,
+    click: (w: Window) => w.session.writes.write(adopt(kind, retryFixture)),
+    waits: ["the place", "the gate"] as const,
+  })),
+];
+/** Runs `change` once, while the next check of this window waits for `wait`. */
+const changeDuring = (w: Window, wait: Wait, change: () => void) => {
+  let isDue = true;
+  let gates = 0;
+  const now = (at: Wait) => {
+    if (!isDue || at !== wait) return;
+    isDue = false;
+    change();
+  };
+  const { behavior } = w.threads;
+  const { gate } = behavior;
+  behavior.gate = (thread) => {
+    // The first look at the gate is before every wait.
+    gates += 1;
+    if (gates === 2) now("the gate");
+    return behavior.gate === seen ? gate(thread) : behavior.gate(thread);
+  };
+  const seen = behavior.gate;
+  const { planRows } = w.plans;
+  const { update } = planRows;
+  vi.spyOn(planRows, "update").mockImplementation((...step) =>
+    Effect.sync(() => now("the row")).pipe(Effect.andThen(update(...step))),
+  );
+  w.test.respond((request) => {
+    const { method, path } = request;
+    if (path === "/v1/contexts") now(method === "GET" ? "the place" : "the facts");
+    if (method === "GET" && path === "/v1/retry") now("the retry data");
+    return w.bridge.respond(request);
+  });
+  return () => !isDue;
+};
+
+it.effect.each(
+  uses.flatMap((use) =>
+    ["first request", "repeat"].flatMap((request) =>
+      use.waits.flatMap((wait) => changes.map((row) => ({ ...use, ...row, request, wait }))),
+    ),
+  ),
+)(
+  "YX-04 no $request of a $of follows if the conversation $does during the wait for $wait",
+  ({ click, change, request, wait }) =>
+    Effect.gen(function* () {
+      const w = yield* openWindow(worldWith(homePlace, siblingPlace));
+      const { posts, reads } = w.bridge.journal;
+      let isChanged = () => false;
+      const begin = () => {
+        isChanged = changeDuring(w, wait, () => change(w));
+      };
+      let lost = 0;
+      if (request === "first request") begin();
+      else {
+        // The bridge never gets the first request, and the connection stays.
+        w.test.respond((call) => {
+          if (call.path !== "/v1/retry/action") return w.bridge.respond(call);
+          lost += 1;
+          begin();
+          return new Response("Lost answer");
+        });
+      }
+      const { status } = yield* click(w);
+      expect(isChanged()).toBe(true);
+      expect(posts).toHaveLength(0);
+      expect(w.threads.sends).toHaveLength(0);
+      if (request === "first request") {
+        expect(["changed", "working", "unplaced"]).toContain(status);
+        expect(w.plans.rows.size).toBe(0);
+        return;
+      }
+      expect(lost).toBe(1);
+      expect(status).toBe("unknown");
+      expect(reads.at(-1)!.path).toMatch(/^\/v1\/operations\//);
+    }),
+);
+
+it.effect.each(uses)(
+  "YX-04 a lost $of is repeated with its ID and body while nothing changes",
+  (use) =>
+    Effect.gen(function* () {
+      const w = yield* openWindow(worldWith(homePlace, siblingPlace));
+      let lost: string | null = null;
+      w.test.respond((call) => {
+        if (call.path !== "/v1/retry/action" || lost !== null) return w.bridge.respond(call);
+        lost = String(call.init.body);
+        return new Response("Lost answer");
+      });
+      expect(["planned", "done"]).toContain((yield* use.click(w)).status);
+      expect(w.bridge.journal.posts).toEqual([JSON.parse(lost!)]);
+    }),
 );
 
 it.effect("YX-04 a change of another conversation does not refuse a plan", () =>
@@ -1088,7 +1164,10 @@ it.effect.each([
       const { journal } = world.bridge;
       const first = yield* openWindow(world);
       journal.controls.afterPost = () => new Response("Lost answer");
+      // A repeat is not safe once the plan has made its session, and nobody says that it has.
+      journal.controls.unreadableOperation = true;
       expect(yield* first.session.retryPlans.plan(plan)).toEqual({ status: "unknown" });
+      journal.controls.unreadableOperation = false;
       const { operationId } = world.plans.rows.get(key)!;
       if (!record) journal.expire(operationId);
       const foreign = { ...session, sessionId: "a-foreign-session", outcome: null };
@@ -1112,6 +1191,7 @@ it.effect.each([
       expect(world.plans.rows.has(key)).toBe(false);
 
       // The next click is about another plan.
+      journal.controls.unreadableOperation = true;
       expect(yield* retryPlans.plan(planNow(w))).toEqual({ status: "unknown" });
       expect(yield* SubscriptionRef.get(retryPlans.settled)).toEqual(new Map());
     }),
@@ -1123,18 +1203,102 @@ it.effect("YX-04 a later plan of another window does not say how the lost one he
     const { journal } = world.bridge;
     const w = yield* openWindow(world);
     journal.controls.afterPost = () => new Response("Lost answer");
+    journal.controls.unreadableOperation = true;
     expect(yield* w.session.retryPlans.plan(plan)).toEqual({ status: "unknown" });
+    journal.controls.unreadableOperation = false;
     yield* w.session.writes.lookAgain("retry");
     const ends = new Map([[threadId, { is: "session", sessionId: "planned-1" }]]);
     expect(yield* SubscriptionRef.get(w.session.retryPlans.settled)).toEqual(ends);
 
     const other = yield* openWindow(world);
+    journal.controls.unreadableOperation = true;
     expect(yield* other.session.retryPlans.plan(planNow(other))).toEqual({ status: "unknown" });
     yield* other.session.release;
+    journal.controls.unreadableOperation = false;
     yield* w.session.retryPlans.lookAgain(threadId);
     expect(world.plans.rows.has(key)).toBe(false);
     expect(journal.effects).toHaveLength(2);
     expect(yield* SubscriptionRef.get(w.session.retryPlans.settled)).toEqual(ends);
+  }),
+);
+
+it.effect.each(["at once", "after Look again"])(
+  "YX-04 a lost plan whose row another window has settled shows its own session $0",
+  (when) =>
+    Effect.gen(function* () {
+      const world = worldOf();
+      const { journal } = world.bridge;
+      const first = yield* openWindow(world);
+      const second = yield* openWindow(world);
+      const post = yield* holdResponse();
+      journal.controls.afterPost = async (_, response) => {
+        await post.reply(response);
+        return new Response("Lost answer");
+      };
+      const click = yield* first.session.retryPlans
+        .plan(plan)
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* awaitWrite(post.entered, click);
+      yield* second.session.retryPlans.lookAgain(threadId);
+      expect(world.plans.rows.has(key)).toBe(false);
+      journal.controls.unreadableOperation = when !== "at once";
+      post.release();
+      expect(yield* Fiber.join(click)).toEqual({ status: "unknown" });
+      if (when !== "at once") {
+        journal.controls.unreadableOperation = false;
+        yield* first.session.writes.lookAgain("retry");
+      }
+      expect(yield* SubscriptionRef.get(first.session.retryPlans.settled)).toEqual(
+        new Map([[threadId, { is: "session", sessionId: "planned-1" }]]),
+      );
+      expect((yield* SubscriptionRef.get(first.session.writes.state)).size).toBe(0);
+      expect(journal.posts).toHaveLength(1);
+      expect(world.threads.sends).toHaveLength(0);
+    }),
+);
+
+it.effect("YX-04 a plan that finds a third one reserved still shows the end of the second", () =>
+  Effect.gen(function* () {
+    const world = worldOf();
+    const { controls } = world.bridge.journal;
+    const other = yield* openWindow(world);
+    controls.afterPost = () => new Response("Lost answer");
+    controls.unreadableOperation = true;
+    expect(yield* other.session.retryPlans.plan(plan)).toEqual({ status: "unknown" });
+    yield* other.session.release;
+    const stored = world.plans.rows.get(key)!;
+
+    const w = yield* openWindow(world);
+    const { settled, plan: click } = w.session.retryPlans;
+    const facts = yield* Deferred.make<void>();
+    const waiting = yield* Deferred.make<void>();
+    w.test.setFacts(
+      Deferred.succeed(waiting, undefined).pipe(
+        Effect.andThen(Deferred.await(facts)),
+        Effect.as({ catalog, runs: [] }),
+      ),
+    );
+    const { snapshotId } = snapshot;
+    const third = yield* click({ ...planNow(w), start: { snapshotId } }).pipe(
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* awaitWrite(waiting, third);
+    controls.unreadableOperation = false;
+    yield* TestClock.adjust("5 seconds");
+    const ends = yield* SubscriptionRef.changes(settled).pipe(
+      Stream.filter((noted) => noted.size > 0),
+      Stream.runHead,
+      Effect.timeoutOption("1 second"),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* TestClock.adjust("1 second");
+    yield* Fiber.join(ends);
+    world.plans.rows.set(key, { ...stored, operationId: "of-a-third-window" });
+    yield* Deferred.succeed(facts, undefined);
+    expect(yield* Fiber.join(third)).toEqual({ status: "busy" });
+    expect(yield* SubscriptionRef.get(settled)).toEqual(
+      new Map([[threadId, { is: "session", sessionId: "planned-1" }]]),
+    );
   }),
 );
 

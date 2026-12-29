@@ -7,9 +7,8 @@ import type { SessionConnection } from "../connection/sessionConnection";
 import { readModels } from "../connection/targetRoutes";
 import type { ThreadPlaces } from "../connection/threadPlaces";
 import { isReadable } from "../delivery/moduleAccess";
-import type { YoyoThreads } from "../delivery/threads";
+import type { ThreadGate, YoyoThreads } from "../delivery/threads";
 import { isSameTarget, isTaskInPlace, type RetryTarget } from "../target/target";
-import type { NextStep } from "./operations";
 import { isSeenPartUnchanged } from "./seenRetry";
 import {
   changesCode,
@@ -36,6 +35,30 @@ type Stop = Extract<
   { readonly status: "reload" | "facts" | "changed" | "not_now" | "dispatcher" | "unplaced" }
 >;
 const stop = (status: Exclude<Stop["status"], "dispatcher">) => Effect.fail<Stop>({ status });
+
+/** One action that reads or changes the code of a conversation. */
+interface CodeUse<Noted, E> {
+  readonly target: RetryTarget;
+  /** The folder on the screen, if the click is also about that one. */
+  readonly shownFolder?: string | null;
+  /** What a conversation that does not rest gives. Null if it may work meanwhile. */
+  readonly refuse: ((gate: ThreadGate) => E) | null;
+  readonly facts: "catalog" | "runs" | "both" | null;
+  /** The revision of a preparation, or whether the data from just now still fits the click. */
+  readonly expected: string | ((now: BridgeRetry) => boolean);
+  /** Notes the request that follows. `folder` is the digest of the proven one. */
+  readonly note: (request: {
+    readonly folder: string;
+    readonly expected: string;
+  }) => Effect.Effect<Noted, E>;
+}
+
+interface Prepared {
+  /** The `expected` of the body. */
+  readonly expected: string;
+  /** Asked before each repeat. False if it is not safe any more. */
+  readonly mayRepeat: Effect.Effect<boolean>;
+}
 
 /** Every check fails with the outcome of a write of which nothing was sent. */
 export const makeWriteChecks = (ports: WritePorts) => {
@@ -86,58 +109,75 @@ export const makeWriteChecks = (ports: WritePorts) => {
     return isUnchanged(data) ? revision : yield* stop("changed");
   });
 
-  const requireIdle = Effect.fnUntraced(function* (threadId: string): Effect.fn.Return<void, Stop> {
-    const gate = yield* threads.gate(threadId);
-    if (!gate.open || gate.working) return yield* stop("changed");
-  });
-
   /** The bridge reads or changes the code in this checkout, so the conversation must work there. */
   const requirePlace = Effect.fnUntraced(function* (
     target: RetryTarget,
-  ): Effect.fn.Return<void, Stop> {
-    const place = yield* places.placeAt(target);
+    shownFolder?: string | null,
+  ): Effect.fn.Return<string, Stop> {
+    const place = yield* places.placeAt(target, shownFolder);
     if (place === null) return yield* stop("not_now");
     if (place.proof === "unknown") return yield* stop("unplaced");
     if (place.proof === "elsewhere") return yield* stop("changed");
+    return place.folder;
   });
 
-  /** Directly before each request that reads or changes the code of the conversation. */
-  const requireCode = Effect.fnUntraced(function* ({
+  /**
+   * All that must be true directly before a request that uses the code. The same check runs before
+   * the first request and before each repeat, and the rounds and the folder must then still be those
+   * of the first time.
+   */
+  const checkOfCode = <Noted, E>(use: CodeUse<Noted, E>): Effect.Effect<Noted, E | Stop> => {
+    const { target, refuse } = use;
+    const { checkoutId, threadId } = target;
+    let rested: { readonly lastRun: string | null } | null = null;
+    let proven: string | null = null;
+    /** A round that has begun and ended since the first look leaves another newest run. */
+    const requireRest = Effect.fnUntraced(function* (): Effect.fn.Return<void, E | Stop> {
+      if (refuse === null) return;
+      const gate = yield* threads.gate(threadId);
+      if (!gate.open || gate.working) return yield* Effect.fail(refuse(gate));
+      rested ??= gate;
+      if (gate.lastRun !== rested.lastRun) return yield* stop("changed");
+    });
+    return Effect.gen(function* () {
+      yield* requireRest();
+      const folder = yield* requirePlace(target, use.shownFolder);
+      proven ??= folder;
+      if (folder !== proven) return yield* stop("changed");
+      if (use.facts !== null) yield* requireFacts(checkoutId, threadId, use.facts);
+      const expected =
+        typeof use.expected === "string"
+          ? use.expected
+          : yield* readUnchanged(target, use.expected);
+      const noted = yield* use.note({ folder, expected });
+      yield* requireRest();
+      // Nothing slow may follow.
+      if ((yield* places.folderNow(threadId)) !== folder) return yield* stop("changed");
+      return noted;
+    });
+  };
+
+  const REPEATS_ALWAYS = Effect.succeed(true);
+
+  const prepareRetry = Effect.fnUntraced(function* ({
     target,
     change,
-  }: RetryWrite): Effect.fn.Return<void, Stop> {
-    if (change.action !== "snapshot.create" && change.action !== "adopt.confirm") return;
-    const needsIdle = change.action === "snapshot.create" || changesCode(change.params.kind);
-    if (needsIdle) yield* requireIdle(target.threadId);
-    yield* requirePlace(target);
-    // The place can take seconds, and the conversation can have begun to work.
-    if (needsIdle) yield* requireIdle(target.threadId);
-  });
-
-  /** Gives the revision that the bridge compares again under its lock. */
-  const checkRetry = Effect.fnUntraced(function* (
-    request: RetryWrite,
-  ): Effect.fn.Return<string, Stop> {
-    const { target, change } = request;
-    if (change.action === "adopt.confirm") {
-      yield* requireCode(request);
-      return change.prepared.expected;
+  }: RetryWrite): Effect.fn.Return<Prepared, Stop> {
+    if (change.action !== "adopt.confirm" && change.action !== "snapshot.create") {
+      const expected = yield* readUnchanged(target, (now) => isSeenPartUnchanged(change, now));
+      return { expected, mayRepeat: REPEATS_ALWAYS };
     }
-    if (change.action === "snapshot.create") {
-      yield* requireFacts(target.checkoutId, target.threadId, "runs");
-    }
-    const revision = yield* readUnchanged(target, (now) => isSeenPartUnchanged(change, now));
-    yield* requireCode(request);
-    return revision;
+    const isMoment = change.action === "snapshot.create";
+    const needsRest = isMoment || changesCode(change.params.kind);
+    const check = checkOfCode<string, Stop>({
+      target,
+      refuse: needsRest ? () => ({ status: "changed" }) : null,
+      facts: isMoment ? "runs" : null,
+      expected: isMoment ? (now) => isSeenPartUnchanged(change, now) : change.prepared.expected,
+      note: ({ expected }) => Effect.succeed(expected),
+    });
+    return { expected: yield* check, mayRepeat: Effect.isSuccess(check) };
   });
-
-  /** Since the first request the conversation can have moved or begun to work. */
-  const beforeRepeat = (request: WriteRequest): Effect.Effect<NextStep> =>
-    request.module === "retry"
-      ? requireCode(request).pipe(
-          Effect.match({ onFailure: () => "look" as const, onSuccess: () => "repeat" as const }),
-        )
-      : Effect.succeed("repeat");
 
   /** Only a thread in the target says to the bridge who asks, so a Dispatcher is found here. */
   const requireRole = Effect.fnUntraced(function* (
@@ -195,19 +235,19 @@ export const makeWriteChecks = (ports: WritePorts) => {
 
   return {
     requireShown,
-    requireFacts,
     requirePlace,
-    readUnchanged,
-    beforeRepeat,
-    /** The checks after `requireShown`. Gives the `expected` of the body. */
-    prepare: (request: WriteRequest): Effect.Effect<string, Stop> => {
+    checkOfCode,
+    /** The checks after `requireShown`. */
+    prepare: (request: WriteRequest): Effect.Effect<Prepared, Stop> => {
       switch (request.module) {
         case "review":
-          return Effect.succeed(request.expected);
+          return Effect.succeed({ expected: request.expected, mayRepeat: REPEATS_ALWAYS });
         case "retry":
-          return checkRetry(request);
+          return prepareRetry(request);
         case "models":
-          return checkModels(request);
+          return checkModels(request).pipe(
+            Effect.map((expected) => ({ expected, mayRepeat: REPEATS_ALWAYS })),
+          );
       }
     },
   };
