@@ -45,7 +45,7 @@ export function usePlan(props: RetryPageProps) {
       setRefusal(null);
       change({ awaited: null });
       const outcome = await targetActions
-        .planRetry({ instanceId, target, seen: data, ...wanted })
+        .planRetry({ instanceId, target, folder: conversation.folder, seen: data, ...wanted })
         .catch(() => null);
       setRunning(false);
       if (outcome === null || outcome.status === "unknown") {

@@ -22,10 +22,14 @@ import type { RetryWrite } from "../writes/write";
 import type { RetryPlan } from "./planRetry";
 import { planKey, sessionKey } from "./planRows";
 
+const recent = contexts.threads.find((thread) => thread.threadId === threadId)!;
+const home = recent.checkout;
+const sibling = "/sample/sibling-worktree";
 const route = { provider: "codex", model: "gpt-5.4", effort: "" };
 const plan = {
   instanceId: service.instanceId,
   target: retryTarget,
+  folder: home,
   seen: retryFixture,
   start: { runId: retryFixture.runs.at(-1)!.runId },
   candidates: [route],
@@ -121,6 +125,7 @@ it.effect("YX-04 a refused send leaves a prepared session and Start never plans 
       yield* w.session.retryPlans.start({
         instanceId: service.instanceId,
         target: retryTarget,
+        folder: home,
         sessionId: result.sessionId,
         shownAttempt: row?.attempt ?? 0,
       }),
@@ -366,10 +371,11 @@ const planBlocked = Effect.fn("PlanRetryTest.planBlocked")(function* (w: Window)
   return result.sessionId;
 });
 
-const start = (w: Window, sessionId: string) =>
+const start = (w: Window, sessionId: string, folder: string = home) =>
   w.session.retryPlans.start({
     instanceId: service.instanceId,
     target: retryTarget,
+    folder,
     sessionId,
     shownAttempt: 0,
   });
@@ -381,7 +387,6 @@ const moveTo = (w: Window, checkout: string) =>
       thread.threadId === threadId ? { ...thread, checkout } : thread,
     ),
   });
-const home = contexts.threads.find((thread) => thread.threadId === threadId)!.checkout;
 
 it.effect(
   "YX-04 a later plan leaves an earlier session in the folder that it was planned for",
@@ -394,7 +399,7 @@ it.effect(
         started: { status: "sent" },
       });
       expect(w.threads.sends).toHaveLength(1);
-      moveTo(w, "/sample/sibling-worktree");
+      moveTo(w, sibling);
       expect(yield* start(w, first)).toEqual({ status: "moved" });
       w.plans.faults.broken.add(sessionKey(environment, threadId, first));
       expect(yield* start(w, first)).toMatchObject({ status: "refused", reason: "not_recordable" });
@@ -416,7 +421,7 @@ it.effect("YX-04 the open plan keeps the folder until the session has a row of i
     expect(yield* planBlocked(w)).toBe("planned-1");
     expect([...w.plans.rows.keys()]).toEqual([key]);
     w.plans.faults.broken.clear();
-    moveTo(w, "/sample/sibling-worktree");
+    moveTo(w, sibling);
     expect(yield* start(w, "planned-1")).toEqual({ status: "moved" });
     expect(w.threads.sends).toHaveLength(0);
     yield* w.session.refreshTargets([retryTarget]);
@@ -441,13 +446,14 @@ it.effect("YX-04 the open plan lends its folder only to the session that it has 
     expect(yield* planBlocked(w)).toBe("planned-2");
     w.plans.faults.broken.clear();
     expect([...w.plans.rows.keys()]).toEqual([key]);
-    moveTo(w, "/sample/sibling-worktree");
+    moveTo(w, sibling);
     controls.unreadableOperation = true;
     expect(yield* start(w, first)).toMatchObject({ status: "refused", reason: "no_answer" });
     expect(w.threads.sends).toHaveLength(0);
     controls.unreadableOperation = false;
     expect(yield* start(w, "planned-2")).toEqual({ status: "moved" });
-    expect(yield* start(w, first)).toEqual({ status: "sent" });
+    // The bridge was told of the move at the clicks before, and this one is made in that folder.
+    expect(yield* start(w, first, sibling)).toEqual({ status: "sent" });
     expect(w.threads.sends).toHaveLength(1);
   }),
 );
@@ -499,5 +505,88 @@ it.effect("YX-04 a stored plan without an answer stays locked until a look by ha
     );
     expect(journal.posts).toHaveLength(1);
     expect(world.threads.sends).toHaveLength(0);
+  }),
+);
+
+/** The next read of the retry data ends only after `change`. */
+const duringChecks = (w: Window, change: () => void) => {
+  const { controls } = w.bridge.journal;
+  const { afterRead } = controls;
+  controls.afterRead = (request, response) => {
+    if (request.path === "/v1/retry") {
+      controls.afterRead = afterRead;
+      change();
+    }
+    return response;
+  };
+};
+
+it.effect("YX-04 a move while a click is checked plans nothing and sends nothing", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    duringChecks(w, () => moveTo(w, sibling));
+    // The bridge still lists the conversation under the shown checkout.
+    expect(yield* w.session.retryPlans.plan(plan)).toEqual({ status: "changed" });
+    expect(w.bridge.journal.posts).toHaveLength(0);
+    expect(w.plans.rows.size).toBe(0);
+    expect(w.threads.sends).toHaveLength(0);
+  }),
+);
+
+it.effect.each([
+  { of: "plan", expected: { status: "changed" } },
+  { of: "start of a session from elsewhere", expected: { status: "moved" } },
+] as const)("YX-04 a move just before the click stops a $of", ({ of, expected }) =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    moveTo(w, sibling);
+    // The page has the new folder from T3 and the old checkout from the bridge.
+    const click =
+      of === "plan"
+        ? w.session.retryPlans.plan({ ...plan, folder: sibling })
+        : start(w, session.sessionId, sibling);
+    expect(yield* click).toEqual(expected);
+    expect(w.bridge.journal.posts).toHaveLength(0);
+    expect(w.plans.rows.size).toBe(0);
+    expect(w.threads.sends).toHaveLength(0);
+    expect(w.paired.socket.sent.at(-1)).toMatchObject({
+      type: "contexts",
+      contexts: { threads: expect.arrayContaining([{ ...recent, checkout: sibling }]) },
+    });
+  }),
+);
+
+it.effect("YX-04 a change of another conversation does not refuse a plan", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    const elsewhere = { ...recent, threadId: "thread-new", checkout: "/sample/repo" };
+    const old = contexts.threads.find((thread) => thread.threadId === "thread-old")!;
+    const threads = [{ ...old, checkout: sibling }, recent, elsewhere];
+    duringChecks(w, () => w.test.setContexts({ ...contexts, threads }));
+    expect(yield* w.session.retryPlans.plan(plan)).toMatchObject({
+      status: "planned",
+      started: { status: "sent" },
+    });
+    expect(w.threads.sends).toHaveLength(1);
+  }),
+);
+
+it.effect("YX-04 a second start keeps the folder of a session whose first start is refused", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindow(worldOf());
+    const planned = yield* planBlocked(w);
+    const own = sessionKey(environment, threadId, planned);
+    const read = yield* holdResponse();
+    w.bridge.journal.controls.afterRead = (request, response) =>
+      request.path === "/v1/retry" ? read.reply(response) : response;
+    const first = yield* start(w, planned).pipe(Effect.forkScoped({ startImmediately: true }));
+    yield* awaitWrite(read.entered, first);
+    expect(yield* start(w, planned)).toEqual({ status: "already" });
+    expect([...w.plans.rows.keys()]).toEqual([own]);
+    w.threads.behavior.gate = () => ({ open: false, reason: "waiting_for_user" });
+    read.release();
+    expect(yield* Fiber.join(first)).toMatchObject({ status: "blocked" });
+    expect(w.store.rows.size).toBe(0);
+    expect([...w.plans.rows.keys()]).toEqual([own]);
   }),
 );

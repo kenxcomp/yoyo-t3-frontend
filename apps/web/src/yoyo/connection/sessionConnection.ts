@@ -71,7 +71,7 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
   let keys: WindowKeys | null = null;
   let pin: CompanionPin | null = null;
   let link: { readonly to: CompanionLink; readonly scope: Scope.Closeable } | null = null;
-  let sentContexts: string | null = null;
+  let sentContexts: YoyoContexts | null = null;
   let attempts = 0;
   let lossesInARow = 0;
   let offlineSince: number | null = null;
@@ -200,7 +200,7 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
     const to = link?.to.isOpen() === true ? link.to : yield* openLink(mayAsk);
     if (view === null) yield* show({ status: "connecting" });
     const contexts = yield* local.contexts;
-    sentContexts = contextsKey(contexts);
+    sentContexts = contexts;
     yield* to.sendContexts(contexts);
     attempts += 1;
     const held = yield* to.connect(attempts, adopt);
@@ -323,9 +323,9 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
   const shareContexts = Effect.gen(function* () {
     if (!isPageOpen || sentContexts === null) return;
     const contexts = yield* local.contexts;
-    const text = contextsKey(contexts);
-    if (link === null || sentContexts === null || text === sentContexts) return;
-    sentContexts = text;
+    if (link === null || sentContexts === null) return;
+    if (contextsKey(contexts) === contextsKey(sentContexts)) return;
+    sentContexts = contexts;
     yield* link.to.sendContexts(contexts).pipe(Effect.ignore);
   });
 
@@ -335,6 +335,9 @@ export const makeSessionConnection = Effect.fnUntraced(function* (input: {
       isReady && bridge !== null && view !== null ? { bridge, view } : null,
     updateView,
     shareContexts,
+    /** The folder of a conversation in the contexts that were sent last. */
+    sentFolderOf: (threadId: string): string | null =>
+      sentContexts?.threads.find((thread) => thread.threadId === threadId)?.checkout ?? null,
     setPageOpen: Effect.fnUntraced(function* (open: boolean) {
       isPageOpen = open;
       if (!open) return rest?.stopTimer();

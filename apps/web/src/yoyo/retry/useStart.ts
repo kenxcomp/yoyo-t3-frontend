@@ -81,6 +81,7 @@ export function useStart(props: SessionPageProps) {
         targetActions.startRetry({
           instanceId: view.instanceId,
           target: { module: "retry", checkoutId: shown.project.checkoutId, threadId },
+          folder: conversation.folder,
           sessionId,
           shownAttempt: delivery?.attempt ?? 0,
         }),

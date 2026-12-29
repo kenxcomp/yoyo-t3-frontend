@@ -176,6 +176,7 @@ it("YX-03 sends the edited visible text and extra request when retrying from a s
     [
       {
         ...target,
+        folder: "/sample/export",
         seen: data,
         start: { snapshotId: saved.snapshotId },
         candidates: [route("retry-model")],
@@ -453,6 +454,7 @@ it("YX-03 keeps the thirteenth model out of the selected combination", async () 
     [
       {
         ...target,
+        folder: "/sample/export",
         seen: data,
         start: { runId: "run-1" },
         candidates: catalog.slice(0, 12).map((model) => route(model.model)),

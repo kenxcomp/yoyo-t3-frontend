@@ -29,6 +29,8 @@ export type RetryStart = { readonly runId: string } | { readonly snapshotId: str
 export interface RetryPlan {
   readonly instanceId: string;
   readonly target: RetryTarget;
+  /** The folder of the conversation on the screen at the click. Only its digest is ever stored. */
+  readonly folder: string | null;
   readonly seen: BridgeRetry;
   readonly start: RetryStart;
   /** 1 to 12 different models. */
@@ -64,6 +66,8 @@ export type PlanOutcome =
 export interface StartRequest {
   readonly instanceId: string;
   readonly target: RetryTarget;
+  /** As for a plan. A session that has a stored folder keeps that one. */
+  readonly folder: string | null;
   readonly sessionId: string;
   /** The attempt of the delivery that the page shows, 0 for none. */
   readonly shownAttempt: number;
@@ -133,13 +137,23 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
   );
   const runFork = yield* FiberSet.makeRuntime<never>();
 
-  /** The delivery row has the folder now. Without a delivery the session's row keeps it for a start. */
+  /** The digest of the folder in the delivery row of a session. */
+  const sentFolder = Effect.fnUntraced(function* (
+    environmentId: string,
+    session: { readonly threadId: string; readonly sessionId: string },
+  ) {
+    const sent = yield* attempts.all;
+    return sent.get(attemptKey(environmentId, deliveryKey.retry(session)))?.folder;
+  });
+
+  /** The session's row keeps the folder until the delivery row has it. No result proves that. */
   const send = Effect.fnUntraced(function* (
     environmentId: string,
     submission: Extract<Submission, { readonly kind: "retry" }>,
   ) {
     const result = startResultOf(yield* deliveries.submit(submission));
-    if (result.status === "sent" || result.status === "already") {
+    const kept = yield* sentFolder(environmentId, submission).pipe(Effect.option);
+    if (Option.getOrUndefined(kept) !== undefined) {
       const { threadId, sessionId } = submission;
       yield* rows
         .update(sessionKey(environmentId, threadId, sessionId), () => null)
@@ -156,9 +170,7 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     environmentId: string,
     { target: { threadId }, sessionId }: StartRequest,
   ) {
-    const sent = yield* attempts.all;
-    const key = attemptKey(environmentId, deliveryKey.retry({ threadId, sessionId }));
-    const folder = sent.get(key)?.folder;
+    const folder = yield* sentFolder(environmentId, { threadId, sessionId });
     if (folder !== undefined) return folder;
     // An unreadable row must stop the start here, so they are not read with `all`.
     const read = (rowKey: string) => rows.update(rowKey, (row) => row);
@@ -204,7 +216,9 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     const expected = yield* checks.readUnchanged(target, (now) =>
       isSeenStartUnchanged(start, plan.seen, now),
     );
-    const folder = yield* places.folderOf(threadId);
+    const place = yield* places.placeOfClick(target, plan.folder);
+    if (place === null) return { status: "not_now" };
+    const folder = place.clicked;
     if (folder === null) return { status: "changed" };
 
     const key = planKey(environmentId, threadId);
@@ -281,13 +295,13 @@ export const makeRetryPlans = Effect.fnUntraced(function* (
     if (connection.ready()?.bridge.instanceId !== instanceId) return { status: "changed" };
     const environmentId = yield* threads.environmentId;
     if (environmentId === null) return { status: "blocked", gate: "offline" };
-    const place = yield* places.placeOf(threadId);
+    const place = yield* places.placeOfClick(target, request.folder);
     if (place === null) return refused("no_answer");
     if (place.checkoutId !== checkoutId) return { status: "moved" };
     const planned = yield* plannedFolder(environmentId, request).pipe(Effect.option);
     if (Option.isNone(planned)) return refused("not_recordable");
     if (planned.value === undefined) return refused("no_answer");
-    const folder = planned.value ?? place.folder;
+    const folder = planned.value ?? place.clicked;
     if (folder === null) return { status: "moved" };
     const text = retryInstruction(sessionId);
     return yield* send(environmentId, {

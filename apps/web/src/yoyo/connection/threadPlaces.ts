@@ -2,13 +2,14 @@ import * as Effect from "effect/Effect";
 
 import type { ThreadPlace } from "../delivery/moduleAccess";
 import { sha256Hex } from "../delivery/identity";
+import type { RetryTarget } from "../target/target";
 import { readContexts } from "./bridgeRoutes";
 import type { SessionConnection } from "./sessionConnection";
 import type { YoyoLocalState } from "./transport";
 
 /** Where the conversations are now. A read of the start of the connection can be hours old. */
 export const makeThreadPlaces = (
-  connection: Pick<SessionConnection, "ready" | "updateView">,
+  connection: Pick<SessionConnection, "ready" | "updateView" | "shareContexts" | "sentFolderOf">,
   local: YoyoLocalState["Service"],
 ) => {
   /** The contexts of the bridge now, for the page too. Null without an answer. */
@@ -33,17 +34,35 @@ export const makeThreadPlaces = (
     return folder === null ? null : yield* sha256Hex(folder);
   });
 
-  return {
-    folderOf,
-    placeOf: Effect.fnUntraced(function* (threadId: string) {
-      const now = yield* contexts;
-      if (now === null) return null;
-      const checkout = now.repositories
-        .flatMap(({ checkouts }) => checkouts)
-        .find(({ threads }) => threads.includes(threadId));
-      const folder = yield* folderOf(threadId);
-      return { checkoutId: checkout?.checkoutId ?? null, folder } satisfies ThreadPlace;
-    }),
-  };
+  const placeOf = Effect.fnUntraced(function* (threadId: string) {
+    const now = yield* contexts;
+    if (now === null) return null;
+    const checkout = now.repositories
+      .flatMap(({ checkouts }) => checkouts)
+      .find(({ threads }) => threads.includes(threadId));
+    const folder = yield* folderOf(threadId);
+    return { checkoutId: checkout?.checkoutId ?? null, folder } satisfies ThreadPlace;
+  });
+
+  /**
+   * The place of a conversation for a click on a retry. `clicked` is the digest of the folder that
+   * the page showed, or null if the conversation is not there any more. The bridge learns of a move
+   * later than T3. So its checkout proves something only if it was told of this folder before.
+   */
+  const placeOfClick = Effect.fnUntraced(function* (
+    { checkoutId, threadId }: Pick<RetryTarget, "checkoutId" | "threadId">,
+    shownFolder: string | null,
+  ) {
+    const sentFolder = connection.sentFolderOf(threadId);
+    yield* connection.shareContexts;
+    const place = yield* placeOf(threadId);
+    if (place === null) return null;
+    const shown = shownFolder === null ? null : yield* sha256Hex(shownFolder);
+    const isThere =
+      sentFolder === shownFolder && place.folder === shown && place.checkoutId === checkoutId;
+    return { ...place, clicked: isThere ? shown : null };
+  });
+
+  return { placeOf, placeOfClick };
 };
 export type ThreadPlaces = ReturnType<typeof makeThreadPlaces>;
