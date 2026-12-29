@@ -11,8 +11,9 @@ import {
   afterSave,
   draftSize,
   EMPTY_DRAFT,
-  hasMoved,
   type LayerDraft,
+  type MovedValues,
+  movedValues,
   saveChange,
   type SavedResult,
   savedResult,
@@ -42,6 +43,9 @@ const taskPlace = ({ group, taskId }: ShownPlace, layer: ModelLayer): ModelsWrit
         taskId,
       };
 
+const isSameValues = (left: MovedValues | null, right: MovedValues | null) =>
+  JSON.stringify(left) === JSON.stringify(right);
+
 /** The drafts of the layers, and what the page can write. */
 export function useModels(
   props: TargetModuleProps,
@@ -58,10 +62,12 @@ export function useModels(
     readonly key: string;
     readonly result: SavedResult;
   } | null>(null);
-  /** The change from elsewhere that the last click stopped at. Null for one that the bridge found. */
-  const [asked, setAsked] = useState<{
+  /** The values from elsewhere that were on the screen when a click has saved nothing. */
+  const [seen, setSeen] = useState<{
     readonly key: string;
-    readonly revision: string | null;
+    readonly values: MovedValues | null;
+    /** The bridge has found the change, so the values are those of the read after this one. */
+    readonly after?: ModelsSummary;
   } | null>(null);
   const key = draftKey(shown, layer);
   const draft = entries.get(key) ?? EMPTY_DRAFT;
@@ -98,11 +104,15 @@ export function useModels(
   const revision = read?.revision ?? null;
   const save = data === null ? null : saveChange(draft, { data, revision, layer });
   const canSave = save !== null && (isChangingRoles ? canChoose : canWrite);
-  const isMoved = data !== null && hasMoved(draft, data, layer);
-  const isAsked =
+  const moved = data === null ? null : movedValues(draft, data, layer);
+  if (seen?.after !== undefined && seen.key === key && read !== null && seen.after !== read) {
+    setSeen({ key, values: moved });
+  }
+  const isSeen =
     writing.outcome?.status === "changed" &&
-    asked?.key === key &&
-    (asked.revision === null || asked.revision === revision);
+    seen?.key === key &&
+    seen.after === undefined &&
+    isSameValues(seen.values, moved);
 
   return {
     view,
@@ -124,13 +134,15 @@ export function useModels(
     save: () => {
       if (save === null || !canSave) return;
       // A read has found it before the bridge could. The click may have come before the note.
-      if (isMoved && !isAsked) {
-        setAsked({ key, revision });
+      if (moved !== null && !isSeen) {
+        setSeen({ key, values: moved });
         writing.report({ status: "changed" });
         return;
       }
       send(save, (outcome) => {
-        if (outcome.status === "changed") setAsked({ key, revision: null });
+        if (outcome.status === "changed" && read !== null) {
+          setSeen({ key, values: null, after: read });
+        }
         if (outcome.status !== "done") return;
         const result = savedResult(outcome.result);
         change(key, (now) => afterSave(now, draft, result));

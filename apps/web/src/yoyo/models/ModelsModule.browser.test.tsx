@@ -425,7 +425,8 @@ it("YM-04 a role that changed elsewhere is not saved over by the first click", a
     .toBeVisible();
   await click(button("Save"));
   // Another change arrives between the two clicks.
-  await screen.rerender(view(elsewhere, "third-revision"));
+  const again = { ...elsewhere, layers: { ...data.layers, project: { BLUE: route("delta") } } };
+  await screen.rerender(view(again, "third-revision"));
   await click(button("Save"));
   expect(context.targetActions.write).not.toHaveBeenCalled();
   await click(button("Save"));
@@ -436,3 +437,78 @@ it("YM-04 a role that changed elsewhere is not saved over by the first click", a
     }),
   );
 });
+
+const withBrief = (prompt: string): BridgeModels => ({
+  ...data,
+  policy: {
+    ...data.policy,
+    revision: `policy of ${prompt}`,
+    layers: {
+      ...data.policy.layers,
+      project: { uiDesign: "external-handoff", uiDesignPrompt: prompt },
+    },
+  },
+});
+const briefSave = (prompt: string) => [
+  {
+    ...base,
+    expected: `policy of ${prompt}`,
+    change: { action: "uiDesign.save", params: { scope: "project", ...design } },
+  },
+];
+
+it("YM-04 a second design change stops the next click, although the models have the same revision", async () => {
+  const context = pageContext();
+  const view = (now: BridgeModels) => (
+    <ModelsModule {...context.props({ models: modelsRead(now) }, "project")} />
+  );
+  await using screen = await render(view(data));
+  await changeDesign();
+  await screen.rerender(view(withBrief("Second brief")));
+  await click(button("Save"));
+  await screen.rerender(view(withBrief("Third brief")));
+  await click(button("Save"));
+  expect(context.targetActions.write).not.toHaveBeenCalled();
+  await expect
+    .element(
+      screen.getByText(
+        "Changed elsewhere just now: Design method (Use an external tool, “Third brief”)",
+        { exact: true },
+      ),
+    )
+    .toBeVisible();
+  await click(button("Save"));
+  expect(context.targetActions.write.mock.calls).toEqual([briefSave("Third brief")]);
+});
+
+it.each(["before", "after"] as const)(
+  "YM-04 a change that the bridge has found is accepted if its read comes %s the answer, and a later one is not",
+  async (order) => {
+    const context = pageContext();
+    const answer = Promise.withResolvers<{ status: "changed" }>();
+    context.targetActions.write
+      .mockReturnValueOnce(answer.promise)
+      .mockResolvedValueOnce({ status: "changed" });
+    const view = (now: BridgeModels) => (
+      <ModelsModule {...context.props({ models: modelsRead(now) }, "project")} />
+    );
+    await using screen = await render(view(data));
+    await changeDesign();
+    await click(button("Save"));
+    expect(context.targetActions.write).toHaveBeenCalledOnce();
+    if (order === "before") await screen.rerender(view(withBrief("Second brief")));
+    answer.resolve({ status: "changed" });
+    await expect
+      .element(screen.getByText(/Something changed just now\. Nothing was saved\./))
+      .toBeVisible();
+    if (order === "after") await screen.rerender(view(withBrief("Second brief")));
+    await click(button("Save"));
+    expect(context.targetActions.write.mock.calls.slice(1)).toEqual([briefSave("Second brief")]);
+    await screen.rerender(view(withBrief("Third brief")));
+    await screen.rerender(view(withBrief("Fourth brief")));
+    await click(button("Save"));
+    expect(context.targetActions.write).toHaveBeenCalledTimes(2);
+    await click(button("Save"));
+    expect(context.targetActions.write.mock.calls.slice(2)).toEqual([briefSave("Fourth brief")]);
+  },
+);

@@ -335,10 +335,25 @@ export const draftProblems = (
   };
 };
 
-/** Something under the draft was changed elsewhere. */
-export const hasMoved = (draft: LayerDraft, data: BridgeModels, layer: ModelLayer): boolean => {
-  const problems = draftProblems(draft, data, layer);
-  return problems.moved.length > 0 || problems.isDesignMoved;
+/** What the layer itself has now for the parts of a draft that were changed elsewhere. */
+export interface MovedValues {
+  /** Null for a role that it has no value for any more. */
+  readonly roles: Partial<Readonly<Record<ModelRole, RoleValue | null>>>;
+  readonly design: OwnDesign | null;
+}
+
+/** Null if nothing under the draft was changed elsewhere. */
+export const movedValues = (
+  draft: LayerDraft,
+  data: BridgeModels,
+  layer: ModelLayer,
+): MovedValues | null => {
+  const { moved, isDesignMoved: isMoved } = draftProblems(draft, data, layer);
+  if (moved.length === 0 && !isMoved) return null;
+  return {
+    roles: Object.fromEntries(moved.map((role) => [role, data.layers[layer][role] ?? null])),
+    design: isMoved ? ownDesign(data, layer) : null,
+  };
 };
 
 /** The change that saves the draft, with its revision. Null if it is empty or can't be saved. */

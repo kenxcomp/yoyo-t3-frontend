@@ -11,6 +11,7 @@ import {
   draftSize,
   EMPTY_DRAFT,
   type LayerDraft,
+  movedValues,
   presetRoles,
   saveChange,
 } from "./draft";
@@ -173,4 +174,31 @@ it("YM-04 the page's own save is the base for what was typed after it", () => {
   expect(isMoved(partly, models)).toBe(false);
   expect(isMoved(partly, saved)).toBe(true);
   expect(afterSave(sent, sent, { saved: "all" })).toEqual(EMPTY_DRAFT);
+});
+
+it("YM-04 names the present values of exactly what moved under a draft", () => {
+  const withHost = (data: BridgeModels, value: BridgeModels["layers"]["project"][string]) => ({
+    ...data,
+    layers: { ...data.layers, project: { ...data.layers.project, HOST: value } },
+  });
+  const other = (prompt: string) =>
+    ({ uiDesign: "external-handoff", uiDesignPrompt: prompt }) as const;
+  const design = changeDesign(EMPTY_DRAFT, models, layer, external);
+  const role = changeRole(EMPTY_DRAFT, models, layer, "HOST", [b]);
+  const both = changeRole(design, models, layer, "HOST", [b]);
+  for (const draft of [EMPTY_DRAFT, design, role, both]) {
+    expect(movedValues(draft, models, layer)).toBeNull();
+  }
+  const once = withHost(withDesign(other("Once")), c);
+  // The second change of the design leaves the revision and the roles of the models as they were.
+  const twice = withHost(withDesign(other("Twice")), c);
+  const own = (prompt: string) => ({ mode: "external-handoff", prompt });
+  expect(movedValues(design, once, layer)).toEqual({ roles: {}, design: own("Once") });
+  expect(movedValues(role, once, layer)).toEqual({ roles: { HOST: c }, design: null });
+  expect(movedValues(role, twice, layer)).toEqual(movedValues(role, once, layer));
+  expect(movedValues(both, once, layer)).toEqual({ roles: { HOST: c }, design: own("Once") });
+  expect(movedValues(both, twice, layer)).toEqual({ roles: { HOST: c }, design: own("Twice") });
+  const { HOST: _gone, ...rest } = models.layers.project;
+  const removed = { ...models, layers: { ...models.layers, project: rest } };
+  expect(movedValues(both, removed, layer)).toEqual({ roles: { HOST: null }, design: null });
 });
