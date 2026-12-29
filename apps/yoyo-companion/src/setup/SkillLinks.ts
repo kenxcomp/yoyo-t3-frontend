@@ -10,7 +10,7 @@ import { isOwnLink, rootSpellings } from "./ownPaths.ts";
 import { YOYO_FOLDER, YOYO_PLUGINS } from "./payload.ts";
 import { packageSkills } from "./payloadFiles.ts";
 import { SetupError } from "./SetupError.ts";
-import type { SkillFolder } from "./skillFolders.ts";
+import { type SkillFolder, skillEntries } from "./skillFolders.ts";
 
 /** Name and text of each link of ours in one folder. */
 export type OwnLinks = ReadonlyMap<string, string>;
@@ -144,19 +144,29 @@ export const installLinks = Effect.fn("SkillLinks.install")(function* (
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const realVersion = yield* fileSystem.realPath(versionFolder).pipe(Effect.mapError(skillsFailed));
+  const skills = yield* packageSkills(versionFolder).pipe(Effect.mapError(skillsFailed));
   const targets = new Map(
-    (yield* packageSkills(versionFolder).pipe(Effect.mapError(skillsFailed))).map(
-      ({ plugin, name }) => [
-        name,
-        path.join(realVersion, YOYO_FOLDER, "plugins", plugin, "skills", name),
-      ],
-    ),
+    skills.map(({ plugin, name }) => [
+      name,
+      path.join(realVersion, YOYO_FOLDER, "plugins", plugin, "skills", name),
+    ]),
   );
   const links = yield* ownLinksIn(folder).pipe(Effect.mapError(skillsFailed));
   for (const [name, text] of links) {
     const target = targets.get(name);
     if (target === undefined || text === target) continue;
     yield* replaceLink(folder, name, target).pipe(Effect.mapError(skillsFailed));
+  }
+  const entries = yield* skillEntries(folder, skills, yield* rootSpellings).pipe(
+    Effect.mapError(skillsFailed),
+  );
+  // The installers refuse a link of the user into another version, and they don't name it.
+  const old = entries.find(
+    ({ kind, real }) => kind === "alias" && real?.startsWith(`${realVersion}/`) !== true,
+  );
+  if (old !== undefined) {
+    const subject = path.join(folder.path, old.name);
+    return yield* new SetupError({ reason: "foreign_file", subject });
   }
   yield* runInstallers(versionFolder, folder.real);
   for (const name of links.keys()) {

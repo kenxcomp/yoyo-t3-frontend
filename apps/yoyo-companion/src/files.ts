@@ -82,15 +82,39 @@ export const writeNewFile = Effect.fnUntraced(function* (
   if (!isExact) yield* fileSystem.chmod(path, mode);
 });
 
+/** The largest file of ours is the program itself. */
+const PROOF_LIMIT = { maxBytes: 16 * 1024 * 1024 };
+
 /**
- * Replaces a file in one step, and never writes through a link. The temporary name is fixed, so
- * that the next write or `removeFile` takes away what a crash left.
+ * What shows that a file is ours: its text, or `listed` for a file that a manifest of ours lists,
+ * which can be damaged.
  */
-export const writeFileAtomically = Effect.fnUntraced(function* (
+export type OwnershipProof = "listed" | ((text: string) => boolean);
+
+/** What is at a path. A file that can't be read is foreign and never absent. */
+export const ownershipAt = Effect.fnUntraced(function* (path: string, proof: OwnershipProof) {
+  const entry = yield* entryAt(path);
+  if (entry === null) return "absent";
+  if (entry.type !== "File") return "foreign";
+  if (proof === "listed") return "ours";
+  const text = yield* readOwnFile(path, PROOF_LIMIT).pipe(Effect.orElseSucceed(() => null));
+  return text !== null && proof(text) ? "ours" : "foreign";
+});
+
+/**
+ * Writes or replaces a file of ours in one step, and never writes through a link. Fails if somebody
+ * else's file is there. The temporary name is fixed, so that the next write or `removeOurs` takes
+ * away what a crash left.
+ */
+export const replaceOurs = Effect.fnUntraced(function* (
   path: string,
   data: Uint8Array | string,
   mode: number,
+  proof: OwnershipProof,
 ) {
+  if ((yield* ownershipAt(path, proof)) === "foreign") {
+    return yield* new FileRefusedError({ reason: "not_ours" });
+  }
   const fileSystem = yield* FileSystem.FileSystem;
   const temporary = `${path}${TEMPORARY_SUFFIX}`;
   yield* fileSystem.remove(temporary, { force: true });
@@ -104,7 +128,9 @@ export const writeFileAtomically = Effect.fnUntraced(function* (
   );
 });
 
-export const removeFile = Effect.fnUntraced(function* (path: string) {
+/** Removes a file of ours. Somebody else's file stays. */
+export const removeOurs = Effect.fnUntraced(function* (path: string, proof: OwnershipProof) {
+  if ((yield* ownershipAt(path, proof)) === "foreign") return;
   const fileSystem = yield* FileSystem.FileSystem;
   yield* fileSystem.remove(`${path}${TEMPORARY_SUFFIX}`, { force: true });
   yield* fileSystem.remove(path, { force: true });

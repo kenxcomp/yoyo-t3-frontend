@@ -23,8 +23,9 @@ export const pidOfClaim = (lockName: string, name: string) => {
 };
 
 const alreadyRunning = new SetupError({ reason: "already_running" });
+/** Null if it is gone. An empty lock counts as a stale one, so an unreadable one must not look so. */
 const readLock = (file: string) =>
-  readOwnFile(file, { maxBytes: 1024 }).pipe(Effect.orElseSucceed(() => ""));
+  readOwnFile(file, { maxBytes: 1024 }).pipe(Effect.orElseSucceed(() => "unreadable"));
 
 const acquire = Effect.fn("SetupLock.acquire")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;

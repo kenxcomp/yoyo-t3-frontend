@@ -154,6 +154,31 @@ it.live("YB-03 switches the plist and links while preserving the former version"
   }),
 );
 
+it.live("YB-03 names a link of the user into the former version and changes nothing", () =>
+  Effect.gen(function* () {
+    const env = yield* setupFixture();
+    const [agents, claude] = env.paths.skillFolders;
+    yield* env.install();
+    const name = "t3-branch-coordinator";
+    const alias = NodePath.join(claude, name);
+    const target = yield* Effect.promise(() => NodeFSP.realpath(NodePath.join(agents, name)));
+    yield* remove(alias);
+    yield* link(
+      NodePath.relative(yield* Effect.promise(() => NodeFSP.realpath(claude)), target),
+      alias,
+    );
+    const state = Effect.forEach([agents, claude, NodePath.dirname(env.paths.plist)], snapshot);
+    const before = yield* state;
+    const next = yield* env.update;
+    const update = env.install({ load: false }, { bundlePath: next.bundle });
+    yield* refusal(update, "foreign_file", alias);
+    expect(yield* state).toEqual(before);
+    yield* remove(alias);
+    yield* update;
+    yield* installedState(env, next);
+  }),
+);
+
 const requirements = [
   "not_macos",
   "run_as_root",

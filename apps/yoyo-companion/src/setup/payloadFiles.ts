@@ -3,7 +3,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import { CompanionHost } from "../CompanionHost.ts";
-import { entryAt, readOwnFile, writeFileAtomically, writeNewFile } from "../files.ts";
+import { entryAt, readOwnFile, replaceOurs, writeNewFile } from "../files.ts";
 import { installedPaths } from "../installedPaths.ts";
 import { sha256Hex } from "../sha256.ts";
 import { onPath } from "./onPath.ts";
@@ -123,7 +123,7 @@ const writeNewVersion = Effect.fnUntraced(function* (target: string, payload: Pa
   yield* Effect.gen(function* () {
     // First and in one step, because it proves to a later run which files here are ours.
     const manifest = path.join(staging, MANIFEST_FILE_NAME);
-    yield* writeFileAtomically(manifest, payload.manifestText, MANIFEST_MODE);
+    yield* replaceOurs(manifest, payload.manifestText, MANIFEST_MODE, "listed");
     for (const folder of payloadFolders(payload.manifest.files)) {
       yield* fileSystem.makeDirectory(path.join(staging, folder));
     }
@@ -148,7 +148,7 @@ const repairVersion = Effect.fnUntraced(function* (target: string, payload: Payl
   for (const file of damaged) {
     const at = path.join(target, file.path);
     yield* fileSystem.makeDirectory(path.dirname(at), { recursive: true });
-    yield* writeFileAtomically(at, yield* contentOf(payload, file), modeOf(file));
+    yield* replaceOurs(at, yield* contentOf(payload, file), modeOf(file), "listed");
   }
   if (damaged.length > 0) yield* requireIntact(target, payload);
 });

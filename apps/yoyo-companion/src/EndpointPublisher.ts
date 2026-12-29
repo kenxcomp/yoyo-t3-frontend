@@ -22,11 +22,12 @@ import { DESKTOP_SETTINGS_FILE_NAME, DesktopFrontend, settingsFolder } from "./D
 import {
   entryAt,
   FileRefusedError,
+  ownershipAt,
   PRIVATE_FILE,
   PRIVATE_FOLDER,
   readOwnFile,
-  removeFile,
-  writeFileAtomically,
+  removeOurs,
+  replaceOurs,
 } from "./files.ts";
 import { installedPaths } from "./installedPaths.ts";
 import { logEvent } from "./log.ts";
@@ -68,6 +69,7 @@ const PublishedRecord = Schema.Struct({
 });
 type PublishedRecord = typeof PublishedRecord.Type;
 const decodeRecord = Schema.decodeUnknownEffect(Schema.fromJsonString(PublishedRecord));
+const decodeRecordOption = Schema.decodeUnknownOption(Schema.fromJsonString(PublishedRecord));
 const encodeRecord = Schema.encodeSync(Schema.fromJsonString(PublishedRecord));
 const decodeEndpoint = Schema.decodeUnknownOption(Schema.fromJsonString(EndpointFile));
 const encodeEndpoint = Schema.encodeSync(Schema.fromJsonString(EndpointFile));
@@ -87,16 +89,18 @@ const readEndpointAt = Effect.fnUntraced(function* (path: string) {
   return text === null ? null : Option.getOrNull(decodeEndpoint(text));
 });
 
-/** Whether something else than an endpoint file of a helper is at the path. */
-export const isForeignEndpoint = Effect.fnUntraced(function* (path: string) {
-  return (yield* entryAt(path)) !== null && (yield* readEndpointAt(path)) === null;
-});
+const isRecordText = (text: string) => Option.isSome(decodeRecordOption(text));
+/** Whether the text is an endpoint file of a helper. */
+export const isEndpointText = (text: string) => Option.isSome(decodeEndpoint(text));
 
 /** Only a file that names the recorded key is ours. */
 const removeRecorded = Effect.fnUntraced(function* (record: PublishedRecord) {
   const found = yield* readEndpointAt(record.path);
   if (found === null || (yield* keyThumbprint(found.publicKey)) !== record.thumbprint) return;
-  yield* removeFile(record.path);
+  const checked = encodeEndpoint(found);
+  yield* removeOurs(record.path, (text) =>
+    Option.exists(decodeEndpoint(text), (endpoint) => encodeEndpoint(endpoint) === checked),
+  );
 });
 
 const toPublishError = (cause: unknown) => new EndpointPublishError({ cause });
@@ -111,7 +115,7 @@ export const retractEndpoint: Effect.Effect<
   const path = yield* Path.Path;
   const record = yield* readRecord();
   if (Option.isSome(record)) yield* removeRecorded(record.value);
-  yield* removeFile(installedPaths(host, path).published);
+  yield* removeOurs(installedPaths(host, path).published, isRecordText);
 }).pipe(Effect.mapError(toPublishError), Effect.withSpan("EndpointPublisher.retract"));
 
 /** A real folder with our marker. A link could lead out of what the user selected. */
@@ -156,25 +160,26 @@ const make = Effect.gen(function* () {
       const isRecorded = record?.path === target && record?.thumbprint === thumbprint;
       if (record !== null && !isRecorded) {
         yield* removeRecorded(record);
-        yield* removeFile(paths.published);
+        yield* removeOurs(paths.published, isRecordText);
       }
       if (target === null) return;
       // It stays, and the next run of the setup names it.
-      if (yield* isForeignEndpoint(target)) {
+      if ((yield* ownershipAt(target, isEndpointText)) === "foreign") {
         return yield* new FileRefusedError({ reason: "not_ours" });
       }
       if (!isRecorded) {
         // The record comes first, so that a crash between the two writes leaves no unknown file.
         yield* fileSystem.makeDirectory(paths.support, { recursive: true, mode: PRIVATE_FOLDER });
-        yield* writeFileAtomically(
+        yield* replaceOurs(
           paths.published,
           encodeRecord({ path: target, thumbprint }),
           PRIVATE_FILE,
+          isRecordText,
         );
       }
       const current = yield* readEndpointAt(target);
       if (current !== null && encodeEndpoint(current) === encodeEndpoint(endpoint)) return;
-      yield* writeFileAtomically(target, encodeEndpoint(endpoint), ENDPOINT_FILE_MODE);
+      yield* replaceOurs(target, encodeEndpoint(endpoint), ENDPOINT_FILE_MODE, isEndpointText);
       yield* logEvent("endpoint_published");
     },
     Effect.mapError(toPublishError),

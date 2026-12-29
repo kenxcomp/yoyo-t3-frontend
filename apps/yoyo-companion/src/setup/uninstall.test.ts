@@ -12,7 +12,16 @@ import * as NodePath from "node:path";
 import { expect } from "vite-plus/test";
 import { listing, realPackage } from "../../testkit/payload.ts";
 import { pythonStart, scriptAt, statusOf } from "../../testkit/pythonBridge.ts";
-import { absent, installedState, link, put, refusal, setupFixture } from "../../testkit/setup.ts";
+import {
+  absent,
+  installedState,
+  link,
+  put,
+  read,
+  refusal,
+  remove,
+  setupFixture,
+} from "../../testkit/setup.ts";
 import { LAUNCH_AGENT_LABEL } from "../LaunchControl.ts";
 import * as Log from "../log.ts";
 import { uninstallSummary } from "./summary.ts";
@@ -121,6 +130,62 @@ it.live.each(["keep my notes", "2026-01-01T00:00:00.000Z started\nTODO call", "a
       for (const file of own) {
         expect(report.foreignFiles.some((named) => file.startsWith(named))).toBe(true);
       }
+    }),
+);
+
+// Each one can't be read as ours, for another reason. A link is refused before.
+it.effect.each([
+  ["too large", "x".repeat(17 * 1024 * 1024), 0o600],
+  ["larger than settings", "x".repeat(65 * 1024), 0o600],
+  ["unreadable", "keep me\n", 0o000],
+] as const)("YB-06 keeps a file of others that is %s", ([, text, mode]) =>
+  Effect.gen(function* () {
+    const env = yield* setupFixture();
+    yield* env.install();
+    const { versions, support, logs } = env.paths;
+    const files = [
+      NodePath.join(versions, env.payload.id, "config.json"),
+      NodePath.join(support, "companion.mjs"),
+      NodePath.join(support, "config.json"),
+      NodePath.join(logs, "companion.log"),
+    ];
+    for (const file of files) {
+      yield* remove(file);
+      yield* put(file, text);
+      yield* Effect.promise(() => NodeFSP.chmod(file, mode));
+    }
+    yield* Log.logEvent("started").pipe(
+      Effect.provide(Log.layer.pipe(Layer.provide(env.hostLayer()))),
+    );
+    const report = yield* env.uninstall;
+    expect(report.foreignFiles).toEqual(expect.arrayContaining(files));
+    for (const file of files) {
+      yield* Effect.promise(() => NodeFSP.chmod(file, 0o600));
+      expect((yield* read(file)) === text).toBe(true);
+    }
+  }),
+);
+
+it.effect(
+  "YB-12 finds a hook in a home with an apostrophe, as the installer of Yoyo quotes it",
+  () =>
+    Effect.gen(function* () {
+      const env = yield* setupFixture();
+      const home = NodePath.join(env.home, "o'connor");
+      const file = NodePath.join(home, ".claude/settings.json");
+      const script = scriptAt(
+        NodePath.join(home, ".local/share/yoyo-t3-frontend/versions/0123456789abcdef"),
+      );
+      const quoted = `'${script.replaceAll("'", `'"'"'`)}'`;
+      yield* put(file, JSON.stringify({ command: `python3 ${quoted} stop` }));
+      yield* refusal(
+        Setup.pipe(
+          Effect.flatMap((setup) => setup.uninstall({ load: false })),
+          Effect.provide(env.setup({ home })),
+        ),
+        "hooks_in_use",
+        file,
+      );
     }),
 );
 

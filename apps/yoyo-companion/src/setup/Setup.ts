@@ -7,7 +7,7 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { CompanionHost } from "../CompanionHost.ts";
 import { retractEndpoint } from "../EndpointPublisher.ts";
-import { entryAt, readOwnFile, removeFile, TEMPORARY_SUFFIX } from "../files.ts";
+import { entryAt, readOwnFile, removeOurs, TEMPORARY_SUFFIX } from "../files.ts";
 import { installedPaths } from "../installedPaths.ts";
 import { LaunchControl } from "../LaunchControl.ts";
 import { isOwnLog } from "../log.ts";
@@ -16,8 +16,9 @@ import { findYoyo, type FoundYoyo } from "./findYoyo.ts";
 import { switchVersion, withoutInterruption } from "./installSwitch.ts";
 import { onPath } from "./onPath.ts";
 import {
-  ownManualFiles,
+  isSetupFile,
   readInstalledAgent,
+  removeManualFiles,
   requireNoHooks,
   requireOurEndpoint,
   requireOurs,
@@ -139,7 +140,7 @@ const install = Effect.fnUntraced(function* (input: Parameters<Setup["Service"][
         load: input.load,
       });
       yield* endBridges({ t3Homes, keep: yoyo.root });
-      for (const file of yield* ownManualFiles()) yield* onPath(file, removeFile(file));
+      yield* removeManualFiles();
       yield* onPath(paths.versions, removeUnfinished());
       return { version, yoyo, skillsChanged } satisfies InstallReport;
     });
@@ -188,6 +189,7 @@ const uninstall = Effect.fnUntraced(function* (
 
   const run = Effect.gen(function* () {
     yield* requireRemovable;
+    const agent = yield* readInstalledAgent();
     if (input.load) {
       yield* launch.unload.pipe(
         Effect.mapError((cause) => new SetupError({ reason: "launch_failed", cause })),
@@ -204,10 +206,12 @@ const uninstall = Effect.fnUntraced(function* (
     const used = yield* versionsInUse(versions);
 
     for (const folder of folders) yield* onPath(folder.path, removeOwnLinks(folder));
-    const logs = (yield* onPath(paths.log, isOwnLog(paths.log))) ? [paths.log] : [];
-    for (const file of [paths.plist, ...(yield* ownManualFiles()), ...logs]) {
-      yield* onPath(file, removeFile(file));
-    }
+    yield* onPath(
+      paths.plist,
+      removeOurs(paths.plist, (text) => text === agent?.plist),
+    );
+    yield* removeManualFiles();
+    yield* onPath(paths.log, removeOurs(paths.log, isOwnLog));
     const foreignFiles = [
       ...(yield* onPath(paths.support, removeOwnFolder(paths.support))),
       ...(yield* onPath(paths.logs, removeOwnFolder(paths.logs))),
@@ -220,7 +224,7 @@ const uninstall = Effect.fnUntraced(function* (
     }
     if (used.length === 0) {
       if (hasVersions) yield* onPath(paths.versions, removeOwnFolder(paths.versions));
-      yield* onPath(paths.setup, removeFile(paths.setup));
+      yield* onPath(paths.setup, removeOurs(paths.setup, isSetupFile));
     }
     return {
       foreignFiles,

@@ -6,13 +6,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import { CompanionHost } from "./CompanionHost.ts";
-import {
-  entryAt,
-  PRIVATE_FILE,
-  PRIVATE_FOLDER,
-  readOwnFile,
-  writeFileAtomically,
-} from "./files.ts";
+import { ownershipAt, PRIVATE_FILE, PRIVATE_FOLDER, replaceOurs } from "./files.ts";
 import { installedPaths } from "./installedPaths.ts";
 
 const LOG_LIMIT_BYTES = 1024 * 1024;
@@ -50,15 +44,12 @@ const LOG_LINE = new RegExp(
   `^\\d{4}-\\d{2}-\\d{2}T[\\d:]{8}\\.\\d{3}Z (?:${[...EVENTS, UNEXPECTED].join("|")})(?: [a-z_]+)?$`,
   "u",
 );
-const READABLE_LOG = { maxBytes: 16 * LOG_LIMIT_BYTES };
 
 /** Whether the file has only complete lines of ours. */
-export const isOwnLog = Effect.fnUntraced(function* (log: string) {
-  const text = yield* readOwnFile(log, READABLE_LOG).pipe(Effect.orElseSucceed(() => null));
-  if (text === null) return false;
+export const isOwnLog = (text: string) => {
   const lines = text.split("\n");
   return lines.pop() === "" && lines.every((line) => LOG_LINE.test(line));
-});
+};
 
 const cutLog = Effect.fnUntraced(function* (log: string) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -73,7 +64,7 @@ const cutLog = Effect.fnUntraced(function* (log: string) {
   );
   if (Option.isNone(tail)) return;
   const line = tail.value.indexOf(0x0a) + 1;
-  yield* writeFileAtomically(log, tail.value.subarray(line), PRIVATE_FILE);
+  yield* replaceOurs(log, tail.value.subarray(line), PRIVATE_FILE, isOwnLog);
 });
 
 /** Writes the events of `serve` to the installed log, which starts with at most 1 MiB. */
@@ -82,11 +73,10 @@ export const layer = Layer.unwrap(
     const fileSystem = yield* FileSystem.FileSystem;
     const { log, logs } = installedPaths(yield* CompanionHost, yield* Path.Path);
     yield* fileSystem.makeDirectory(logs, { recursive: true, mode: PRIVATE_FOLDER });
-    if ((yield* entryAt(log)) !== null) {
-      // Better no log than lines in a file of somebody else.
-      if (!(yield* isOwnLog(log))) return Logger.layer([]);
-      yield* cutLog(log);
-    }
+    const owner = yield* ownershipAt(log, isOwnLog);
+    // Better no log than lines in a file of somebody else.
+    if (owner === "foreign") return Logger.layer([]);
+    if (owner === "ours") yield* cutLog(log);
     return Logger.layer([Logger.toFile(eventLogger, log, { mode: PRIVATE_FILE })]);
   }),
 );

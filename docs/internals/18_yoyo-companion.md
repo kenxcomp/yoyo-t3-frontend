@@ -71,9 +71,10 @@ looks at what is really there and finishes it.
   place since the check.
 - **A name or a place never proves that a file is ours, and neither does a file beside it.** Setup
   replaces or removes something only if its own content or the text of a link proves it, and keeps and
-  names the rest. For a version folder the manifest is that proof, so it is the first file that is written
-  and the last one that is removed. The only exceptions are the temporary names of setup itself,
-  `<file>.yoyo-tmp` and the ones of its lock.
+  names the rest. A file that can't be read is somebody else's and never a missing one. For a version
+  folder the manifest is that proof, so it is the first file that is written and the last one that is
+  removed. The only exceptions are the temporary names of setup itself, `<file>.yoyo-tmp` and the ones
+  of its lock.
 - **Python always runs without writing bytecode.** The bridge can be the user's own installation, and its
   owner may compare or update that folder with Git.
 

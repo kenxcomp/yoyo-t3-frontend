@@ -2,14 +2,26 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { CONFIG_FILE_NAME, type CompanionSettings, encodeSettings } from "../CompanionConfig.ts";
+import {
+  CONFIG_FILE_NAME,
+  type CompanionSettings,
+  encodeSettings,
+  isOwnSettings,
+} from "../CompanionConfig.ts";
 import { CompanionHost } from "../CompanionHost.ts";
-import { entryAt, PRIVATE_FILE, readOwnFile, removeFile, writeFileAtomically } from "../files.ts";
+import {
+  entryAt,
+  type OwnershipProof,
+  PRIVATE_FILE,
+  readOwnFile,
+  removeOurs,
+  replaceOurs,
+} from "../files.ts";
 import { installedPaths } from "../installedPaths.ts";
 import { renderLaunchAgent } from "../launchAgent.ts";
 import { LaunchControl } from "../LaunchControl.ts";
 import { onPath } from "./onPath.ts";
-import { renderSetupFile } from "./ownership.ts";
+import { isSetupFile, renderSetupFile } from "./ownership.ts";
 import { BUNDLE_FILE_NAME } from "./payload.ts";
 import { SetupError } from "./SetupError.ts";
 import { type SkillFolder, skillFolders } from "./skillFolders.ts";
@@ -55,17 +67,23 @@ const makeFolder = Effect.fnUntraced(function* (folder: string, undo: Undo) {
 });
 
 const replaceFile = Effect.fnUntraced(function* (
-  input: { readonly at: string; readonly text: string; readonly mode: number },
+  input: {
+    readonly at: string;
+    readonly text: string;
+    readonly mode: number;
+    readonly proof: OwnershipProof;
+  },
   undo: Undo,
 ) {
-  const { at, text, mode } = input;
+  const { at, text, mode, proof } = input;
   const before = yield* readOwnFile(at, { maxBytes: 64 * 1024 });
   const entry = yield* entryAt(at);
   const beforeMode = entry === null ? mode : entry.mode & 0o777;
   if (before === text && beforeMode === mode) return;
-  const restore = before === null ? removeFile(at) : writeFileAtomically(at, before, beforeMode);
+  const restore =
+    before === null ? removeOurs(at, proof) : replaceOurs(at, before, beforeMode, proof);
   undo.push(restore.pipe(Effect.ignore));
-  yield* writeFileAtomically(at, text, mode);
+  yield* replaceOurs(at, text, mode, proof);
 });
 
 const hasChanged = (before: OwnLinks, after: OwnLinks) =>
@@ -115,14 +133,16 @@ export const switchVersion = Effect.fn("InstallSwitch.run")(function* (input: Sw
 
   const change = Effect.gen(function* () {
     const skillsChanged = yield* switchSkills(versionFolder, input.useOwnYoyo, undo);
-    const write = (at: string, text: string, mode: number) =>
-      onPath(at, replaceFile({ at, text, mode }, undo));
+    const write = (at: string, text: string, mode: number, proof: OwnershipProof) =>
+      onPath(at, replaceFile({ at, text, mode, proof }, undo));
     yield* write(
       path.join(versionFolder, CONFIG_FILE_NAME),
       encodeSettings(input.settings),
       PRIVATE_FILE,
+      isOwnSettings,
     );
-    yield* write(paths.setup, renderSetupFile(paths.root, input.version), SETUP_FILE_MODE);
+    const setup = renderSetupFile(paths.root, input.version);
+    yield* write(paths.setup, setup, SETUP_FILE_MODE, isSetupFile);
 
     const { t3Home } = input.settings;
     const plist = renderLaunchAgent({
@@ -131,7 +151,8 @@ export const switchVersion = Effect.fn("InstallSwitch.run")(function* (input: Sw
       t3Home: t3Home === path.join(host.home, ".t3") ? null : t3Home,
     });
     yield* onPath(paths.plist, makeFolder(path.dirname(paths.plist), undo));
-    yield* write(paths.plist, plist, PRIVATE_FILE);
+    const isOurAgent = (text: string) => text === plist || text === input.previousPlist;
+    yield* write(paths.plist, plist, PRIVATE_FILE, isOurAgent);
     if (input.load) {
       // It runs when the files are back, so it loads the previous agent again.
       const previous = input.previousPlist === null ? launch.unload : launch.load(paths.plist);
