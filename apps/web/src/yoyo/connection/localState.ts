@@ -2,6 +2,7 @@ import type { BridgeCheckout } from "@t3tools/yoyo-link/bridge";
 import type { YoyoContexts } from "@t3tools/yoyo-link/companion";
 import { type EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
+import * as Clock from "effect/Clock";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -110,10 +111,11 @@ const readWorkspaceModels = ({ environmentId, instanceId, cwd }: SnapshotKey) =>
     })
     .pipe(
       Effect.timeout(SNAPSHOT_LIMIT),
-      Effect.map(({ providers }) =>
+      Effect.zipWith(Clock.currentTimeMillis, ({ providers }, now) =>
         scannedModels(
           providers.find((candidate) => candidate.instanceId === instanceId),
           cwd,
+          now,
         ),
       ),
       Effect.catchCause(() => Effect.succeed(null)),

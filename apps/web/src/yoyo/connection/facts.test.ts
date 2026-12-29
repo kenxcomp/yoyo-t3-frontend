@@ -97,15 +97,32 @@ it("YR-08 lists only runnable checkout providers and uses checkout-specific mode
 });
 
 it("YR-08 tells a driver without folder scans from a scan that failed", () => {
-  const scan = { cwd: "/checkout", checkedAt: "", slashCommands: [], skills: [] };
-  const { models } = provider("opencode");
-  const read = (workspaceSnapshots?: ServerProvider["workspaceSnapshots"]) =>
-    scannedModels(provider("opencode", workspaceSnapshots && { workspaceSnapshots }), "/checkout");
+  const now = Date.parse("2026-12-28T01:00:00.000Z");
+  const scan = {
+    cwd: "/checkout",
+    checkedAt: "2026-12-28T00:59:00.000Z",
+    slashCommands: [],
+    skills: [],
+  };
+  const { checkedAt, models } = provider("opencode");
+  const read = (workspaceSnapshots?: ServerProvider["workspaceSnapshots"], at = now) =>
+    scannedModels(
+      provider("opencode", workspaceSnapshots && { workspaceSnapshots }),
+      "/checkout",
+      at,
+    );
   expect(read()).toEqual({ models: undefined });
   expect(read([scan])).toEqual({ models: undefined });
   expect(read([{ ...scan, models }])).toEqual({ models });
+  expect(read([{ ...scan, slashCommandsPending: true }])).toEqual({ models: undefined });
+  expect(read([{ ...scan, models, slashCommandsPending: true }])).toEqual({ models });
   expect(read([{ ...scan, modelsPending: true }])).toBeNull();
   expect(read([{ ...scan, models, modelsPending: true }])).toBeNull();
+  // Too old, as after a new scan that failed.
+  expect(read([{ ...scan, models }], now + 5 * 60_000)).toBeNull();
+  // The answer of the server to a failed scan, also just after a check of the provider.
+  const standIn = { ...scan, checkedAt, slashCommandsPending: true };
+  expect(read([standIn], Date.parse(checkedAt) + 1_000)).toBeNull();
 });
 
 it("YR-08 sends only valid local context rows in recency order", () => {

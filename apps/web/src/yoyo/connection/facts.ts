@@ -5,6 +5,7 @@ import type {
 import {
   type EnvironmentId,
   isProviderAvailable,
+  isProviderWorkspaceSnapshotCurrent,
   latestProviderTurnForAttempt,
   type OrchestrationV2ThreadProjection,
   type ProjectId,
@@ -146,14 +147,28 @@ export const runnableProviders = (input: {
       );
 
 /**
- * What a scan of the checkout says about the models. Null if it failed. A pending snapshot keeps
- * the models of an older scan, and those can be gone. Not every driver scans folders. Then there
- * is no snapshot, and the machine's models are valid.
+ * What a scan of the checkout says about the models. Null if it failed or if it is too old: a
+ * pending snapshot keeps the models of an older scan, and those can be gone. Not every driver scans
+ * folders. Then there is no snapshot, and the machine's models are valid.
  */
-export const scannedModels = (provider: ServerProvider | undefined, cwd: string) => {
+export const scannedModels = (
+  provider: ServerProvider | undefined,
+  cwd: string,
+  nowMs: number,
+): { readonly models: ServerProvider["models"] | undefined } | null => {
   if (provider === undefined) return null;
   const snapshot = provider.workspaceSnapshots?.find((candidate) => candidate.cwd === cwd);
-  return snapshot?.modelsPending === true ? null : { models: snapshot?.models };
+  if (snapshot === undefined) return { models: undefined };
+  // The server answers a failed scan with the machine's lists, dated like the provider itself.
+  const isStandIn =
+    snapshot.models === undefined &&
+    snapshot.slashCommandsPending === true &&
+    snapshot.checkedAt === provider.checkedAt;
+  const isUsable =
+    !isStandIn &&
+    snapshot.modelsPending !== true &&
+    isProviderWorkspaceSnapshotCurrent(snapshot, nowMs);
+  return isUsable ? { models: snapshot.models } : null;
 };
 
 /**
