@@ -115,6 +115,20 @@ it("YX-01 saves only the newest finished round by its run ID", async () => {
   ]);
 });
 
+it("YX-02 never calls a conversation empty before the bridge has its rounds", async () => {
+  const context = pageContext();
+  const empty = (screen: Screen) =>
+    screen.getByRole("heading", { name: "Start over from here when a result isn't right" });
+  const unknown = { ...emptyRetry, facts: { catalog: "ok", runs: "missing" } } as const;
+  await using screen = await render(
+    <RetryModule {...context.props({ retry: retryRead(unknown) }, null, { facts: "pending" })} />,
+  );
+  await expect.element(screen.getByLabelText("Connecting")).toBeInTheDocument();
+  expect(empty(screen).query()).toBeNull();
+  await screen.rerender(<RetryModule {...context.props({ retry: retryRead(emptyRetry) })} />);
+  await expect.element(empty(screen)).toBeVisible();
+});
+
 it("YX-03 sends the edited visible text and extra request when retrying from a saved moment", async () => {
   const context = pageContext();
   const saved = snapshot("run-1");

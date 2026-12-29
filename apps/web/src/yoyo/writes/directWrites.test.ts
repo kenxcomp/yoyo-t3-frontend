@@ -275,6 +275,19 @@ it.effect.each(["missing", "expired"] as const)(
     }),
 );
 
+it.effect("YW-06 reads what the page shows again once the bridge has its facts", () =>
+  Effect.gen(function* () {
+    const w = yield* openWindowOn(worldOf(), retryTarget);
+    const start = w.test.calls.length;
+    const { checkoutId, threadId } = retryTarget;
+    expect(yield* w.session.publishFacts({ checkoutId, threadId })).toBe("published");
+    expect(w.test.calls.slice(start).map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "POST /v1/contexts",
+      expect.stringMatching(/^GET \/v1\/retry/),
+    ]);
+  }),
+);
+
 it.effect("YW-06 runs alone save a moment and a slow pending write keeps the connection", () =>
   Effect.gen(function* () {
     const w = yield* openWindowOn(worldOf(), retryTarget);

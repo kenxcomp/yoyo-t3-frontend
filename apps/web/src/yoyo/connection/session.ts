@@ -142,6 +142,19 @@ export const makeYoyoSession: Effect.Effect<
       Effect.orElseSucceed(() => "unavailable" as const),
     );
 
+  /** The bridge knows the rounds and the models only from here on, so what shows them is read again. */
+  const publishForPage: YoyoSession["publishFacts"] = Effect.fnUntraced(function* (target) {
+    const published = yield* publishFacts(target);
+    if (published === "unavailable") return published;
+    const shown = (["retry", "models"] as const).flatMap((module) => {
+      const watched = reader.watchedTarget(module);
+      return watched?.checkoutId === target.checkoutId ? [watched] : [];
+    });
+    // The page posts again after this, and the bridge forgets the rounds after a minute.
+    yield* reader.refreshTargets(shown).pipe(Effect.timeoutOption("5 seconds"));
+    return published;
+  });
+
   yield* local.contextChanges.pipe(
     // A burst of changes needs only one more look at the current contexts.
     Stream.buffer({ capacity: 1, strategy: "sliding" }),
@@ -210,7 +223,7 @@ export const makeYoyoSession: Effect.Effect<
     reconnect: connection.reconnect,
     release: connection.release,
     enableInstruction: whileReady(({ bridge }) => readEnableInstruction(bridge)),
-    publishFacts,
+    publishFacts: publishForPage,
     operation: (operationId) => whileReady(({ bridge }) => readOperation(bridge, operationId)),
   };
 });

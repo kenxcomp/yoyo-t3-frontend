@@ -75,7 +75,15 @@ function RetryContent(props: TargetModuleProps & Pick<RetryPageProps, "shown">) 
       </>
     );
   }
-  if (read === null) {
+  // A retry that ends here goes on to its result, although it is not an open one any more.
+  const part = place.part ?? (kept === null ? null : `session:${kept}`);
+  const retry = read === null ? null : retryView({ retry: read, local: localRounds, part });
+  // Without the rounds of T3 the bridge answers as for a conversation that has none.
+  const isWaiting =
+    retry?.page === "empty" &&
+    read?.data?.facts.runs !== "ok" &&
+    (props.facts === "pending" || localRounds.size > 0);
+  if (read === null || retry === null || isWaiting) {
     return (
       <div data-yoyo="state">
         <QuietLanes label={gt`Connecting`} />
@@ -84,9 +92,6 @@ function RetryContent(props: TargetModuleProps & Pick<RetryPageProps, "shown">) 
       </div>
     );
   }
-  // A retry that ends here goes on to its result, although it is not an open one any more.
-  const part = place.part ?? (kept === null ? null : `session:${kept}`);
-  const retry = retryView({ retry: read, local: localRounds, part });
   const shownId = place.part === null ? (retry.session?.sessionId ?? null) : null;
   if (shownId !== null && shownId !== kept) setKept(shownId);
   const { data } = read;
