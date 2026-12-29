@@ -112,16 +112,15 @@ export const targetProjects = (
 };
 
 /**
- * Names a checkout also for the next instance of the bridge, which gives every one a new ID. The
- * conversations of a worktree bring the T3 project of the main checkout along, so the names belong
- * to the key too.
+ * Names a checkout also for the next instance of the bridge, which gives every one a new ID. The T3
+ * projects of a checkout can change while it stays the same, so they do not belong to the key.
  */
 export const checkoutKey = (contexts: BridgeContexts, checkoutId: string): string => {
   const keys = contexts.repositories.flatMap(({ name, checkouts }) =>
-    checkouts.map((checkout) => {
-      const [projectId = null] = checkout.projects.map((project) => project.projectId).toSorted();
-      return { of: checkout.checkoutId, key: JSON.stringify([projectId, name, checkout.name]) };
-    }),
+    checkouts.map((checkout) => ({
+      of: checkout.checkoutId,
+      key: JSON.stringify([name, checkout.name]),
+    })),
   );
   const own = keys.find(({ of }) => of === checkoutId)?.key;
   // Without a key of its own a checkout is only remembered as long as its ID.

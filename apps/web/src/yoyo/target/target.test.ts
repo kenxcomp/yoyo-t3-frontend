@@ -84,7 +84,7 @@ it("YT-01 URL, remembered project, newest, gone and Worker use the visible conve
 
 it("YT-01 a checkout keeps its key in the next instance and shares it with no other one", () => {
   const app = { projectId: "app", title: null };
-  const contextsOf = (instance: string) => {
+  const contextsOf = (instance: string, inMain: ReadonlyArray<typeof app> = [app]) => {
     const of = (id: string, name: string, projects: ReadonlyArray<typeof app>) => ({
       ...checkout,
       checkoutId: `${instance}-${id}`,
@@ -94,7 +94,7 @@ it("YT-01 a checkout keeps its key in the next instance and shares it with no ot
     return {
       repositories: [
         // The conversations of the worktree bring the project of the main checkout along.
-        { ...repo, checkouts: [of("main", "app", [app]), of("worktree", "topic", [app])] },
+        { ...repo, checkouts: [of("main", "app", inMain), of("worktree", "topic", [app])] },
         { ...repo, name: "Other", checkouts: [of("other", "app", [])] },
         { ...repo, name: "Twin", checkouts: [of("twin-1", "app", [])] },
         { ...repo, name: "Twin", checkouts: [of("twin-2", "app", [])] },
@@ -107,6 +107,9 @@ it("YT-01 a checkout keeps its key in the next instance and shares it with no ot
     );
   expect(keysOf("second").slice(0, 3)).toEqual(keysOf("first").slice(0, 3));
   expect(new Set(keysOf("first")).size).toBe(5);
+  // A second project in the same folder changes nothing.
+  const more = contextsOf("first", [{ projectId: "a-smaller-id", title: null }, app]);
+  expect(checkoutKey(more, "first-main")).toBe(keysOf("first")[0]);
   // Nothing tells these apart, so they are remembered only as long as their IDs.
   expect(keysOf("first").slice(3)).toEqual(["first-twin-1", "first-twin-2"]);
 });
