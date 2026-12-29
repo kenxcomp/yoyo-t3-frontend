@@ -1,6 +1,6 @@
 import type { BridgeRetry } from "@t3tools/yoyo-link/retry";
 import { T, useGT } from "gt-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { StateActions } from "../states/StatePage";
 import type { LocalThread, ShownPlace } from "../target/target";
@@ -53,6 +53,7 @@ function RetryContent(props: TargetModuleProps & Pick<RetryPageProps, "shown">) 
   const { shown, place, view, targetActions, localRounds } = props;
   const read = shownRead("retry", view, shown, place);
   const writes = useRetryWrites(props, read);
+  const [kept, setKept] = useState<string | null>(null);
   const { conversation } = shown;
   const chooser = (
     <TargetChooser projects={props.projects} shown={shown} choose={targetActions.choose} />
@@ -83,7 +84,11 @@ function RetryContent(props: TargetModuleProps & Pick<RetryPageProps, "shown">) 
       </div>
     );
   }
-  const retry = retryView({ retry: read, local: localRounds, part: place.part });
+  // A retry that ends here goes on to its result, although it is not an open one any more.
+  const part = place.part ?? (kept === null ? null : `session:${kept}`);
+  const retry = retryView({ retry: read, local: localRounds, part });
+  const shownId = place.part === null ? (retry.session?.sessionId ?? null) : null;
+  if (shownId !== null && shownId !== kept) setKept(shownId);
   const { data } = read;
   if (data === null || retry.page === "damaged" || retry.page === "unreadable") {
     return (

@@ -17,7 +17,11 @@ export function PreparedPage(props: SessionPageProps) {
     <>
       <RetryTop {...props} back={<T>Another round</T>}>
         <ModuleTitle>
-          <T>Ready, but not started</T>
+          {starting.isStarting ? (
+            <T context="a retry whose message was sent">Starting…</T>
+          ) : (
+            <T>Ready, but not started</T>
+          )}
         </ModuleTitle>
       </RetryTop>
       <StartStatus starting={starting} />

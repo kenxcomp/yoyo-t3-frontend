@@ -22,7 +22,16 @@ export function PlanStatus(props: RetryPageProps & { readonly planning: Planning
       </StatusText>
     );
   }
-  if (planning.isAwaited && !planning.isRunning && writes.writing.open === undefined) {
+  if (planning.isRunning) {
+    return (
+      <StatusText>
+        <p>
+          <T>Preparing the copies…</T>
+        </p>
+      </StatusText>
+    );
+  }
+  if (planning.isAwaited && writes.writing.open === undefined) {
     return (
       <StatusText>
         <p>

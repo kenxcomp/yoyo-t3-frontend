@@ -73,7 +73,7 @@ export function LaneLink(props: {
   return (
     <Dots width={width} height={HEIGHT} dots={dots}>
       {selection.restores ? null : (
-        <text x={to} y={HEIGHT - 4} textAnchor="middle">
+        <text x={to - 24} y={CODE_Y + 20} textAnchor="end">
           {props.now}
         </text>
       )}

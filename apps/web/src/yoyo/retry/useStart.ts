@@ -62,6 +62,8 @@ export function useStart(props: SessionPageProps) {
         status === "refused_now" ||
         status === "not_recorded" ||
         status === "partly"),
+    /** The message is on its way, or the conversation has it and begins. */
+    isStarting: status === "sending" || status === "waiting" || status === "slow",
     /** The conversation can still begin with the models of this message. */
     isUnderWay:
       status === "sending" ||

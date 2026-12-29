@@ -250,8 +250,9 @@ it("YX-05 withholds identity and free text across reload and failed adoption unt
   expectBlindDocument();
   await screen.rerender(view(revealed, "reloaded"));
   expect(
-    screen.getByRole("heading", { level: 1, name: `${hiddenModel.label} adopted` }).element(),
+    screen.getByRole("heading", { level: 1, name: "Option A adopted" }).element(),
   ).toBeVisible();
+  expect(screen.getByText(new RegExp(`${hiddenModel.label} made them`)).element()).toBeVisible();
 });
 
 it("YX-06 adopts only the shown preparation and requires fresh confirmation after expiry and change", async () => {
@@ -311,6 +312,19 @@ it("YX-06 adopts only the shown preparation and requires fresh confirmation afte
       },
     ]),
   );
+
+  const ended = {
+    ...retrySession,
+    outcome: "selected" as const,
+    winnerId: candidate.candidateId,
+    adoption: { state: "adopted" as const, offers: [], cleanup: null },
+  };
+  await screen.rerender(
+    <RetryModule
+      {...context.props({ retry: retryRead({ ...recordedRetry, sessions: [ended] }) })}
+    />,
+  );
+  await expect.element(screen.getByRole("heading", { name: "Option A adopted" })).toBeVisible();
 });
 
 const steps = [

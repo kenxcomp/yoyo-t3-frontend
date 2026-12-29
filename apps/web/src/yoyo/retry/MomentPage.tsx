@@ -8,7 +8,7 @@ import type { RetryStart } from "./planRetry";
 import type { RetryPageProps } from "./RetryModule";
 import { useRetryForm } from "./retryMemory";
 import { FolderNote } from "./RetryTop";
-import { momentOf, type RetryView, ROUNDS_SHOWN, roundWindow } from "./retryView";
+import { firstStart, momentOf, type RetryView, ROUNDS_SHOWN, roundWindow } from "./retryView";
 import { SavedMoments } from "./SavedMoments";
 import { SessionLists } from "./SessionLists";
 import { Timeline } from "./Timeline";
@@ -26,11 +26,9 @@ export function MomentPage(props: RetryPageProps) {
   const { retry, conversation, shown } = props;
   const [form, change] = useRetryForm(conversation.threadId);
   const [removing, setRemoving] = useState<string | null>(null);
-  const [first] = retry.moments;
   const moment =
-    momentOf(retry, form.start) ??
-    momentOf(retry, null) ??
-    (first === undefined ? null : momentOf(retry, { snapshotId: first.snapshot.snapshotId }));
+    (form.start === null ? null : momentOf(retry, form.start)) ??
+    momentOf(retry, firstStart(retry));
   const choose = (start: RetryStart, runId: string | null) => {
     change({ start, last: windowWith(retry, form.last, runId) });
     setRemoving(null);

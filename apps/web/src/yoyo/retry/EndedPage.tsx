@@ -1,5 +1,5 @@
 import type { RetrySession } from "@t3tools/yoyo-link/retry";
-import { Plural, T, Var } from "gt-react";
+import { Plural, T, useGT, Var } from "gt-react";
 import type { ReactNode } from "react";
 
 import { StateActions } from "../states/StatePage";
@@ -10,7 +10,7 @@ import { YoyoButton } from "../ui/YoyoButton";
 import { AdoptionSlab } from "./AdoptionSlab";
 import { useCandidateName } from "./CandidateLane";
 import type { SessionPageProps } from "./RetryModule";
-import { adoptionSteps } from "./retryView";
+import { adoptionSteps, optionOf } from "./retryView";
 import { useAdoption } from "./useAdoption";
 
 const GLYPH_SIZE = 44;
@@ -25,6 +25,8 @@ export function EndedPage(props: SessionPageProps) {
   const adopting = useAdoption(props);
   const winner = session.candidates.find(({ candidateId }) => candidateId === session.winnerId);
   const name = winner === undefined ? null : nameOf(winner);
+  // The text below says which model it was.
+  const option = winner === undefined ? "" : optionOf(winner);
   const isDone = name !== null && session.outcome !== "all_rejected";
   const canCleanUp = adoptionSteps(session).includes("cleanup");
   return (
@@ -46,7 +48,7 @@ export function EndedPage(props: SessionPageProps) {
           <PlaceLine shown={shown} />
         </div>
         <ModuleTitle>
-          <EndedTitle session={session} name={name} />
+          <EndedTitle session={session} name={name} option={option} />
         </ModuleTitle>
         <EndedLead session={session} model={winner?.model === null ? null : name} />
         {adopting.look === null ? (
@@ -80,14 +82,19 @@ export function EndedPage(props: SessionPageProps) {
   );
 }
 
-function EndedTitle(props: { readonly session: RetrySession; readonly name: string | null }) {
-  const { session, name } = props;
+function EndedTitle(props: {
+  readonly session: RetrySession;
+  readonly name: string | null;
+  readonly option: string;
+}) {
+  const gt = useGT();
+  const { session, name, option } = props;
   if (session.outcome === "all_rejected") return <T>No result was adopted</T>;
   if (session.outcome === "cancelled") return <T>This retry was cancelled</T>;
   if (name !== null && isAdopted(session)) {
     return (
       <T>
-        <Var>{name}</Var> adopted
+        <Var>{option === "" ? name : gt`Option ${{ letter: option }}`}</Var> adopted
       </T>
     );
   }

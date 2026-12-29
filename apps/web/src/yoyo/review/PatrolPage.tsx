@@ -18,7 +18,11 @@ export function PatrolPage(props: ReviewPageProps) {
         <BackToReview {...props} />
         <ReviewPlace {...props} isBelow />
         <ModuleTitle>
-          <PatrolState review={review} />
+          {review.isCalm && review.arePatrolsLastNight ? (
+            <T>All was well last night</T>
+          ) : (
+            <PatrolState review={review} />
+          )}
         </ModuleTitle>
         {review.patrolState === "unknown" ? null : (
           <p data-yoyo="lead">

@@ -6,6 +6,7 @@ import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2RunStatus,
 } from "@t3tools/contracts";
+import { isRetryInstruction } from "@t3tools/yoyo-link/retry";
 import { Atom } from "effect/reactivity";
 
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
@@ -74,11 +75,12 @@ const roundOf = (message: OrchestrationV2ConversationMessage): LocalRound => ({
     (message.context?.records ?? []).some(({ kind }) => !NAMED_IN_TEXT.has(kind)),
 });
 
-/** A round that T3 has started by itself has no request of the user. */
+/** A round that T3 or the retry page has started by itself has no request of the user. */
 const isRequest = (message: OrchestrationV2ConversationMessage) =>
   message.role === "user" &&
   message.notification === undefined &&
-  message.delegatedCompletion === undefined;
+  message.delegatedCompletion === undefined &&
+  !isRetryInstruction(message.text);
 
 const NO_ROUNDS: ReadonlyMap<string, LocalRound> = new Map();
 export const NO_ROUNDS_ATOM = Atom.make(NO_ROUNDS).pipe(Atom.withLabel("yoyo-local-rounds:none"));

@@ -177,3 +177,9 @@ export type PlannedSession = typeof PlannedSession.Type;
 /** What `session.plan` returns as its text. After a reload only the session ID is left. */
 export const retryInstruction = (sessionId: string): string =>
   `Run /t3-retry for existing session ${sessionId}. Dispatch its pending candidates only. Do not create another session.`;
+
+/** Whether a message of a conversation is one that starts a retry, and no request of the user. */
+export const isRetryInstruction = (text: string): boolean => {
+  const [, sessionId] = /^Run \/t3-retry for existing session (\S+)\. /.exec(text) ?? [];
+  return sessionId !== undefined && text.trim() === retryInstruction(sessionId);
+};

@@ -65,6 +65,7 @@ export interface ReviewView {
   readonly patrols: ReadonlyArray<AuditPatrol>;
   /** Every patrol has recovered and added nothing. False without a patrol. */
   readonly isCalm: boolean;
+  readonly arePatrolsLastNight: boolean;
   readonly patrolState: "hourly" | "stopped" | "unknown";
   /** Nobody can say what was seen, so nothing can be confirmed. */
   readonly areReceiptsDamaged: boolean;
@@ -87,6 +88,7 @@ const NOTHING: ReviewView = {
   moreUsesFrom: null,
   patrols: [],
   isCalm: false,
+  arePatrolsLastNight: false,
   patrolState: "unknown",
   areReceiptsDamaged: false,
   earlier: [],
@@ -116,16 +118,16 @@ export const pickSession = (
   return own.find(({ status }) => status === "active") ?? own.find((row) => !row.archived) ?? null;
 };
 
-const isLastNight = (decisions: ReadonlyArray<AuditDecision>, now: number): boolean => {
+const isLastNight = (times: ReadonlyArray<string>, now: number): boolean => {
   const from = new Date(now);
   from.setDate(from.getDate() - 1);
   from.setHours(18, 0, 0, 0);
   const to = new Date(now);
   to.setHours(12, 0, 0, 0);
   return (
-    decisions.length > 0 &&
-    decisions.every(({ decidedAt }) => {
-      const time = timeOf(decidedAt);
+    times.length > 0 &&
+    times.every((at) => {
+      const time = timeOf(at);
       return time >= from.getTime() && time < to.getTime();
     })
   );
@@ -241,7 +243,10 @@ export const reviewView = (given: {
     ...base,
     page: categories.length === 0 ? "empty" : open.length === 0 ? "seen" : "category",
     count: decisions.length,
-    isLastNight: isLastNight(decisions, given.now),
+    isLastNight: isLastNight(
+      decisions.map(({ decidedAt }) => decidedAt),
+      given.now,
+    ),
     tally: categories.map((row) => ({
       category: row.category,
       count: row.decisions.length,
@@ -255,6 +260,10 @@ export const reviewView = (given: {
     isCalm:
       patrols.length > 0 &&
       patrols.every((row) => row.forgottenReportsRecovered === 0 && row.pendingAdded === 0),
+    arePatrolsLastNight: isLastNight(
+      patrols.map(({ at }) => at),
+      given.now,
+    ),
     patrolState: patrolStateOf(session, detail.schedule),
     areReceiptsDamaged,
   };

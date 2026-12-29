@@ -148,7 +148,7 @@ function useWatchedModule(
   wanted: ReadonlyArray<ModuleTarget>,
   connection: YoyoRouteConnection,
 ) {
-  const { actions } = connection;
+  const { state, actions } = connection;
   const setPageOpen = useEffectEvent((open: boolean) => void actions.setPageOpen(open));
   const watch = useEffectEvent((module: "hub" | "groups" | null) => {
     void actions.watchModule(module);
@@ -184,16 +184,22 @@ function useWatchedModule(
   }, [supported, module]);
 
   const hasTarget = module === null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the visibility and the focus of the window
+  // A read before the connection is ready finds nothing, and nothing would repeat it.
+  const instanceId = state.status === "ready" ? state.view.instanceId : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the connection, and the visibility and the focus of the window
   useEffect(() => {
-    if (!supported || !hasTarget) return;
+    if (!supported || !hasTarget || instanceId === null) return;
     const follow = () => {
       if (document.visibilityState === "visible") readGroups();
     };
     follow();
+    document.addEventListener("visibilitychange", follow);
     window.addEventListener("focus", follow);
-    return () => window.removeEventListener("focus", follow);
-  }, [supported, hasTarget]);
+    return () => {
+      document.removeEventListener("visibilitychange", follow);
+      window.removeEventListener("focus", follow);
+    };
+  }, [supported, hasTarget, instanceId]);
 
   // Every render has a new list, and each call reads the targets again.
   const [seen, setSeen] = useState(wanted);

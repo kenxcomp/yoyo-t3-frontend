@@ -6,11 +6,7 @@ import { useElementWidth } from "../ui/useElementWidth";
 import { YoyoButton } from "../ui/YoyoButton";
 import { LaneLink, Lanes, roundX } from "./Lanes";
 import type { RetryStart } from "./planRetry";
-import { type Moment, type RetryView, type Round, roundWindow } from "./retryView";
-
-/** The code of a round comes back only from a saved moment, so that is what a click selects. */
-const startOf = ({ runId, saved: [newest] }: Round): RetryStart =>
-  newest === undefined ? { runId } : { snapshotId: newest.snapshotId };
+import { type Moment, type RetryView, type Round, roundWindow, startOf } from "./retryView";
 
 /** The rounds as a slider. */
 export function Timeline(props: {

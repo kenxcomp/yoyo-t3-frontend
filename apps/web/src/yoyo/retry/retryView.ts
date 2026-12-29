@@ -202,6 +202,10 @@ export const roundWindow = (
   };
 };
 
+/** The code of a round comes back only from a saved moment, so that is what a round selects. */
+export const startOf = ({ runId, saved: [newest] }: Round): RetryStart =>
+  newest === undefined ? { runId } : { snapshotId: newest.snapshotId };
+
 /** What the user has selected: a round, or a saved moment. */
 export interface Moment {
   readonly start: RetryStart;
@@ -212,6 +216,14 @@ export interface Moment {
   /** Only the newest round can still be saved, because the code of the others is gone. */
   readonly canSave: boolean;
 }
+
+/** What the page starts with: the newest round, with its code if it was saved. */
+export const firstStart = (view: RetryView): RetryStart | null => {
+  const round = view.rounds.at(-1);
+  if (round !== undefined) return startOf(round);
+  const [saved] = view.moments;
+  return saved === undefined ? null : { snapshotId: saved.snapshot.snapshotId };
+};
 
 /** Null if it is not listed any more. The newest round is selected for null. */
 export const momentOf = (view: RetryView, start: RetryStart | null): Moment | null => {
@@ -267,14 +279,17 @@ export const isHidden = (session: RetrySession): boolean => session.blind && !se
 /** The name of a model, or the letter of the option while it is hidden. */
 export type CandidateName = { readonly option: string } | { readonly model: string };
 
+/** The letter of a result. */
+export const optionOf = ({ alias }: RetryCandidate): string =>
+  alias.trim().split(/\s+/).at(-1) ?? "";
+
 export const candidateName = (
   session: RetrySession,
   candidate: RetryCandidate,
   catalog: ReadonlyArray<ModelChoice>,
 ): CandidateName => {
-  const { provider, model, alias } = candidate;
-  if (isHidden(session) || model === null)
-    return { option: alias.trim().split(/\s+/).at(-1) ?? "" };
+  const { provider, model } = candidate;
+  if (isHidden(session) || model === null) return { option: optionOf(candidate) };
   return { model: provider === null ? model : labelOf({ provider, model }, catalog) };
 };
 

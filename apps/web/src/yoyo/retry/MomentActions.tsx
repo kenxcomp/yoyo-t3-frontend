@@ -133,7 +133,11 @@ function MomentName(props: MomentProps & { readonly text: string }) {
     } else if (round !== null) {
       const anchor = { type: "run", runId: round.runId } as const;
       const label = name === "" ? gt`Round ${{ n }}` : name;
-      writes.change({ action: "snapshot.create", params: { anchor, label } }, after);
+      writes.change({ action: "snapshot.create", params: { anchor, label } }, (outcome) => {
+        // The newest round is now the saved moment.
+        if (outcome.status === "done") change({ start: null });
+        after(outcome);
+      });
     }
   };
   return (

@@ -18,23 +18,15 @@ import type { RetryPageProps } from "./RetryModule";
 import { modelKey, startKey, useRetryForm } from "./retryMemory";
 import { FolderNote, RetryTop } from "./RetryTop";
 import {
+  firstStart,
   momentOf,
   MODELS_LIMIT,
   promptOf,
-  type RetryView,
   requestOf,
   suggestedModels,
 } from "./retryView";
 import { picksOf } from "./picks";
 import { usePlan } from "./usePlan";
-
-const startAtFirst = (retry: RetryView) => {
-  const [saved] = retry.moments;
-  return (
-    momentOf(retry, null)?.start ??
-    (saved === undefined ? null : { snapshotId: saved.snapshot.snapshotId })
-  );
-};
 
 /** Which models try again, and what they are asked to do. */
 export function PickPage(props: RetryPageProps) {
@@ -42,7 +34,7 @@ export function PickPage(props: RetryPageProps) {
   const { retry, conversation, shown, view, data, localRounds, retryWrites: writes } = props;
   const [form, change] = useRetryForm(conversation.threadId);
   // A round that ends while the user is choosing must not become the start.
-  const [start] = useState(() => form.start ?? startAtFirst(retry));
+  const [start] = useState(() => form.start ?? firstStart(retry));
   const list = useNameList();
   const [missing, setMissing] = useState<ReadonlyArray<string>>([]);
   const moment = start === null ? null : momentOf(retry, start);
@@ -93,7 +85,8 @@ export function PickPage(props: RetryPageProps) {
           <T>Each one changes the code in its own copy.</T>
         </p>
       </RetryTop>
-      <FolderNote shown={shown} conversation={conversation} />
+      {/* The message of this retry is what makes the conversation work. */}
+      {planning.isRunning ? null : <FolderNote shown={shown} conversation={conversation} />}
       <PlanStatus {...props} planning={planning} />
       {moment === null ? (
         <StatusText>
