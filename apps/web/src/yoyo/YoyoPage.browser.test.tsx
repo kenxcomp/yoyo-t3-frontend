@@ -255,7 +255,7 @@ it("YP-01 shows the minimum T3 version and Back without module navigation", asyn
   );
   expect(
     screen
-      .getByRole("heading", { level: 1, name: "Needs T3 Code 0.1.17 or newer", exact: true })
+      .getByRole("heading", { level: 1, name: "Needs T3 Code 0.1.18 or newer", exact: true })
       .element(),
   ).toBeVisible();
   expect(

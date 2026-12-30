@@ -1,7 +1,5 @@
 /* One scene description, two renderers: inline SVG on screen and a 2D canvas for the PNG. */
 
-import { T3_WORDMARK_PATH } from "../t3WordmarkPath";
-
 /** A one-colour logo and the box its ink sits in. */
 export interface Mark {
   readonly x: number;
@@ -13,15 +11,6 @@ export interface Mark {
     readonly fillRule?: "evenodd" | "nonzero" | undefined;
   }>;
 }
-
-/* The T sits on y=93 and is 56 tall; the 3 overshoots that box slightly, as a round glyph should. */
-export const T3_MARK: Mark = {
-  x: 15.5309,
-  y: 37,
-  w: 94.3941,
-  h: 56,
-  paths: [{ d: T3_WORDMARK_PATH }],
-};
 
 export const SANS =
   '"Inter Variable","Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
@@ -240,7 +229,7 @@ export function ensureWrappedFonts(): Promise<void> {
 const EXPORT_SCALE = 2;
 
 export function exportFilename(year: number): string {
-  return `t3-code-wrapped-${year}.png`;
+  return `yoyo-wrapped-${year}.png`;
 }
 
 /* Rasterises a scene at 2x. The scene is built after the fonts load, so its text fits match the screen. */

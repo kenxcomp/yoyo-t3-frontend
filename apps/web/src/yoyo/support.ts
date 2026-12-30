@@ -1,6 +1,6 @@
 import { parseSemver } from "@t3tools/shared/semver";
 
-const MINIMUM = [0, 1, 17] as const;
+const MINIMUM = [0, 1, 18] as const;
 
 /**
  * Whether this app can use Yoyo. The companion runs only on macOS beside the desktop app. A
