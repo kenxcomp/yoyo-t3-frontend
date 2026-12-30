@@ -1,0 +1,51 @@
+{
+  "$schema": "https://t3extensions.com/schema/frontend.json",
+  "name": "yoyo",
+  "title": "Yoyo",
+  "tagline": "One page for the questions and progress of all your coding agents.",
+  "description": "When agents work on several projects at once, their questions are spread over many conversations. Yoyo adds one page that collects what needs you and shows how far everything else is. Answer open questions, follow each task from plan to delivery, see what was decided while you were away, let several models retry a round, and choose which model does what. Six themes in light and dark. In English and Simplified Chinese.\n\nmacOS only. After you choose the frontend, run one command in a terminal: it installs a small local helper that starts when you log in, and the Yoyo agent skills if you don't have them. It needs Node, Python 3.9 or newer and Git. The README has the exact versions, the command and how to remove everything.\n\nMade for T3 Code 0.1.18. Unofficial, not affiliated with or endorsed by T3 Tools, Inc.",
+  "author": {
+    "name": "kenxcomp",
+    "handle": "@kenxcomp",
+    "url": "https://github.com/kenxcomp"
+  },
+  "repo": "https://github.com/kenxcomp/yoyo-t3-frontend",
+  "t3Versions": ["0.1.18"],
+  "tags": ["multi-agent", "workflow", "productivity", "themes", "macos"],
+  "install": {
+    "type": "github-release",
+    "url": "https://github.com/kenxcomp/yoyo-t3-frontend/releases/download/yoyo-0.1.18/yoyo-t3-frontend-0.1.18.tar.gz",
+    "sha256": "aa0bd3d49ec503c6b5f96a1066cbafac7a1c0f65f974308044ffbdb8d84ff024",
+    "builds": {
+      "0.1.18": {
+        "url": "https://github.com/kenxcomp/yoyo-t3-frontend/releases/download/yoyo-0.1.18/yoyo-t3-frontend-0.1.18.tar.gz",
+        "sha256": "aa0bd3d49ec503c6b5f96a1066cbafac7a1c0f65f974308044ffbdb8d84ff024"
+      }
+    }
+  },
+  "highlights": [
+    "Open questions of all projects in one place",
+    "Progress of each task from plan to delivery",
+    "Retry a round with several models and adopt the best",
+    "Six themes, each in light and dark"
+  ],
+  "screenshots": [
+    {
+      "src": "https://raw.githubusercontent.com/kenxcomp/yoyo-t3-frontend/ab83841b6bbd0a70060629569a31f5aa790da3bf/docs/user/images/yoyo/hub.webp",
+      "alt": "The hub shows one question of a project with three possible answers"
+    },
+    {
+      "src": "https://raw.githubusercontent.com/kenxcomp/yoyo-t3-frontend/ab83841b6bbd0a70060629569a31f5aa790da3bf/docs/user/images/yoyo/groups.webp",
+      "alt": "The groups page shows tasks that wait, run and are finished"
+    },
+    {
+      "src": "https://raw.githubusercontent.com/kenxcomp/yoyo-t3-frontend/ab83841b6bbd0a70060629569a31f5aa790da3bf/docs/user/images/yoyo/retry.webp",
+      "alt": "The retry page compares the results of three models"
+    },
+    {
+      "src": "https://raw.githubusercontent.com/kenxcomp/yoyo-t3-frontend/ab83841b6bbd0a70060629569a31f5aa790da3bf/docs/user/images/yoyo/models.webp",
+      "alt": "The models page sets which model does which job"
+    }
+  ],
+  "updatedAt": "2026-12-30"
+}
