@@ -31,6 +31,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useWrapped } from "../../state/wrapped";
 import { useNavigateToMainApp } from "../sidebar/mainAppLocation";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
+import { YOYO_TITLE } from "../../yoyo/brand/brand";
 import { YOYO_SIGN_MARK } from "../../yoyo/brand/signMark";
 import { Button } from "../ui/button";
 import { ENDING } from "./slides";
@@ -109,7 +110,10 @@ function StartSlide({
       </div>
       <div className="absolute inset-x-0 bottom-0 flex flex-col gap-4 px-[inherit] pb-[clamp(20px,4vh,44px)]">
         <div className="max-h-[24vh] overflow-y-auto sm:hidden">{machines}</div>
-        {actions}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <p className="font-semibold">{YOYO_TITLE}</p>
+          {actions}
+        </div>
       </div>
     </div>
   );

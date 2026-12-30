@@ -66,12 +66,30 @@ it("YR-08 lists only runnable checkout providers and uses checkout-specific mode
     provider("missing-checkout-snapshot"),
   ];
   const checkoutModels = new Map(
-    providers
-      .slice(0, -1)
-      .map(({ instanceId }) => [
-        instanceId,
-        [{ slug: "gpt-5.4", name: "GPT-5.4 Codex", isCustom: false, capabilities: {} }],
-      ]),
+    providers.slice(0, -1).map(({ instanceId }) => [
+      instanceId,
+      [
+        {
+          slug: "gpt-5.4",
+          name: "GPT-5.4 Codex",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "effort",
+                label: "Effort",
+                type: "select" as const,
+                options: [
+                  { id: "high", label: "High", isDefault: true },
+                  { id: "ultrathink", label: "Ultrathink" },
+                ],
+                promptInjectedValues: ["ultrathink"],
+              },
+            ],
+          },
+        },
+      ],
+    ]),
   );
   const input = {
     providers,
@@ -93,7 +111,12 @@ it("YR-08 lists only runnable checkout providers and uses checkout-specific mode
     },
     checkoutModels,
   };
-  expect(buildYoyoCatalog(input)).toEqual(catalog);
+  const [codex] = catalog.providers;
+  // The server refuses a role with a level that only works when it is typed into a prompt.
+  const options = [{ id: "effort", values: ["high"], default: "high" }];
+  expect(buildYoyoCatalog(input)).toEqual({
+    providers: [{ ...codex, models: codex!.models.map((model) => ({ ...model, options })) }],
+  });
   expect(buildYoyoCatalog({ ...input, checkoutModels: new Map() })).toBeNull();
 });
 

@@ -17,7 +17,10 @@ import {
   resolveProjectProviderInstanceEnabled,
   type ServerSettings,
 } from "@t3tools/contracts/settings";
-import { getProviderOptionCurrentValue } from "@t3tools/shared/model";
+import {
+  getProviderOptionCurrentValue,
+  selectableProviderOptionChoices,
+} from "@t3tools/shared/model";
 import {
   BRIDGE_BODY_LIMIT_BYTES,
   BRIDGE_CONTRACT_VERSION,
@@ -114,6 +117,7 @@ const isRunnable = (provider: ServerProvider) =>
 
 type CatalogModel = BridgeCatalog["providers"][number]["models"][number];
 
+/** The options of `capabilityModelOption` in the server's OrchestratorMcpService: Yoyo checks saved roles against them. */
 const catalogModel = (model: ServerProvider["models"][number]): CatalogModel => {
   const options = (model.capabilities?.optionDescriptors ?? []).map((descriptor) => {
     const value = getProviderOptionCurrentValue(descriptor);
@@ -122,7 +126,7 @@ const catalogModel = (model: ServerProvider["models"][number]): CatalogModel => 
       values:
         descriptor.type === "boolean"
           ? [false, true]
-          : descriptor.options.map((choice) => choice.id),
+          : selectableProviderOptionChoices(descriptor).map((choice) => choice.id),
       ...(value === undefined ? {} : { default: value }),
     };
   });
