@@ -1,4 +1,4 @@
-import type { ScopedProjectRef } from "@t3tools/contracts";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { getMessages, msg } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "../components/ui/toast";

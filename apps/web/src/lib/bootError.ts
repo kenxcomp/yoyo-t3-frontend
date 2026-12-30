@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts/ipc";
 
 import { YOYO_NEW_ISSUE_URL, YOYO_TITLE } from "../yoyo/brand/brand";
 

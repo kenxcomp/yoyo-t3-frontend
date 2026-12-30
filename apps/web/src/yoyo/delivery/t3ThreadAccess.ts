@@ -1,12 +1,11 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
   isProviderNativeSubagentThread,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import {

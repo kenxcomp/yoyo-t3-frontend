@@ -1,12 +1,6 @@
 import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
-import {
-  CommandId,
-  type EnvironmentId,
-  MessageId,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, type EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 

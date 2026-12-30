@@ -2,7 +2,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import type { PlatformError } from "effect/PlatformError";
+import type * as PlatformError from "effect/PlatformError";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 const mutations = new Set<PropertyKey>([
@@ -52,7 +52,7 @@ export const cutServices = Effect.fn("SetupFixture.cutServices")(function* (
         if (methods.has(key)) {
           const mutate = property as (
             ...args: ReadonlyArray<unknown>
-          ) => Effect.Effect<void, PlatformError>;
+          ) => Effect.Effect<void, PlatformError.PlatformError>;
           return (...args: ReadonlyArray<unknown>) => cut(key, mutate.apply(value, [...args]));
         }
         if (key === "open") {

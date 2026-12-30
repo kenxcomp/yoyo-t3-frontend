@@ -1,4 +1,4 @@
-import type { ProjectReadFileInput } from "@t3tools/contracts";
+import type { ProjectReadFileInput } from "@t3tools/contracts/project";
 import { it as effectIt } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";

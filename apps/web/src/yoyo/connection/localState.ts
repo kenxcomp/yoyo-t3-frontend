@@ -1,6 +1,7 @@
 import type { BridgeCheckout } from "@t3tools/yoyo-link/bridge";
 import type { YoyoContexts } from "@t3tools/yoyo-link/companion";
-import { type EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Data from "effect/Data";

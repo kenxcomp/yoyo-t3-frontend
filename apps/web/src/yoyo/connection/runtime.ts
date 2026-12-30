@@ -1,12 +1,12 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { HubAnswer, HubItem } from "@t3tools/yoyo-link/hub";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";

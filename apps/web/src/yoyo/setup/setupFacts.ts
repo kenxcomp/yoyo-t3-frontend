@@ -1,4 +1,5 @@
-import type { ProjectReadFileInput, ProjectReadFileResult, ServerConfig } from "@t3tools/contracts";
+import type { ProjectReadFileInput, ProjectReadFileResult } from "@t3tools/contracts/project";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

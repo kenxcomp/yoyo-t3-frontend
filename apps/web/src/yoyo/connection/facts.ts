@@ -2,18 +2,21 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
-  isProviderAvailable,
-  isProviderWorkspaceSnapshotCurrent,
   latestProviderTurnForAttempt,
   type OrchestrationV2ThreadProjection,
-  type ProjectId,
-  type ProviderInstanceId,
-  resolveProjectProviderInstanceEnabled,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
+  isProviderAvailable,
+  isProviderWorkspaceSnapshotCurrent,
   type ServerProvider,
+} from "@t3tools/contracts/server";
+import {
+  resolveProjectProviderInstanceEnabled,
   type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { getProviderOptionCurrentValue } from "@t3tools/shared/model";
 import {
   BRIDGE_BODY_LIMIT_BYTES,

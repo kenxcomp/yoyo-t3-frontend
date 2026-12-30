@@ -5,9 +5,9 @@ import {
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2RunStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { isRetryInstruction } from "@t3tools/yoyo-link/retry";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { environmentProjects } from "../../state/projects";

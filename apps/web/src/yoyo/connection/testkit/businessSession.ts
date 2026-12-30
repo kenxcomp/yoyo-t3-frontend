@@ -1,4 +1,5 @@
-import { CommandId, OrchestrationV2DispatchCommandError } from "@t3tools/contracts";
+import { CommandId } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationV2DispatchCommandError } from "@t3tools/contracts/orchestrationV2";
 import type { HubItem } from "@t3tools/yoyo-link/hub";
 import { expect } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";

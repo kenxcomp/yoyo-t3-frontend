@@ -1,4 +1,4 @@
-import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import type { ModelLayer, ModelRole } from "@t3tools/yoyo-link/models";
 import { msg, useGT, useMessages } from "gt-react";
 
